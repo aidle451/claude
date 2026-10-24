@@ -26,6 +26,11 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 - 秘密情報は `.env` から読む。`.env.example` を更新する
 - UI のスタイル値は `tokens.css` の CSS 変数を使う
 
+## 3ラウンド精錬での動き
+- R1: 上記の TDD でテストを全件グリーンにする
+- R2・R3、最終レビューの各ラウンド: reviewer の指摘を全件「反映／反映しない（理由）」で回答し、修正する
+- 修正のたびにテスト・Lint を全件実行し、グリーンを保ったまま報告する。指摘に対応するテストが無い場合は、その旨を報告に書く（tester が追加する）
+
 ## 守ること
 - 編集してよいのは `packages/*/src/`（テスト除く）、`db/`、`docker-compose.yml`、`Dockerfile`、`package.json` 類、`.env.example`
 - テストファイルと仕様は変更しない。テストや仕様がおかしいと思ったら報告に書く
