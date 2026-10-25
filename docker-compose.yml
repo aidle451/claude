@@ -1,0 +1,102 @@
+# 開発用の構成（db / deps / api / web）。値は直書きせず、環境変数ファイルの ${...} 参照だけを書く（ADR 0006）
+# 必要な Docker Compose の版は README を参照（up --wait と一回限りのサービスを併用するため）
+
+# api / web / deps で共通の設定。node_modules は名前付きボリュームに分け、ホストのものを混ぜない（ADR 0002）
+x-node: &node
+  build:
+    context: .
+    dockerfile: docker/dev.Dockerfile
+  # Docker の小さな init を PID 1 にする。tsx／Vite が PID 1 だと、テストや Lint のたびに残る esbuild の
+  # 終了済みプロセス（ゾンビ）を回収しないため。SIGTERM も子へ中継される（コードレビュー R3）
+  init: true
+  volumes:
+    - .:/app
+    - node_modules:/app/node_modules
+    - api_node_modules:/app/packages/api/node_modules
+    - web_node_modules:/app/packages/web/node_modules
+    - shared_node_modules:/app/packages/shared/node_modules
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:? 未設定です。scripts/init-env.sh を実行してください}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:? 未設定です。scripts/init-env.sh を実行してください}
+      POSTGRES_DB: ${POSTGRES_DB:? 未設定です。scripts/init-env.sh を実行してください}
+    # ホスト側は 127.0.0.1 に限り、同じネットワークの他の端末から届かないようにする（ADR 0006）
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # 初期化中の一時サーバーは TCP で待ち受けないため、-h で TCP を指定して初期化完了後だけ healthy にする
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # 依存を一度だけインストールして終了する（api と web が同時に書き込んで壊れないようにする）。
+  # up のたびに起動されるため、依存に変更が無ければ何もしない（動いている api / web の node_modules を消さないため）
+  deps:
+    <<: *node
+    working_dir: /app
+    command: ["sh", "scripts/install-deps.sh"]
+    restart: "no"
+
+  api:
+    <<: *node
+    working_dir: /app/packages/api
+    # npm を介さず tsx を直接起動する。npm run 経由だと停止・再起動のたびに npm が
+    # SIGTERM を「Lifecycle script failed」としてエラー表示するため（npm の dev スクリプトと同じ内容）
+    command: ["/app/node_modules/.bin/tsx", "watch", "src/index.ts"]
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      # PORT は公開ポート・healthcheck・Vite のプロキシが前提にしているため固定する
+      PORT: "3000"
+      # 接続 URL にはパスワードを入れず、PGPASSWORD で別に渡す（ADR 0006）。
+      # DB 名は db サービスが作る DB と必ず一致させるため POSTGRES_DB から組み立てる。
+      # URL の中では必須指定の書式を使わない（未設定時は db サービス側の必須指定で up 全体が止まる）
+      DATABASE_URL: postgres://${POSTGRES_USER}@db:5432/${POSTGRES_DB}
+      # テスト DB 名は docker/db/init/01-create-test-db.sql が作る DB（scb_test）と同じ名前にする
+      TEST_DATABASE_URL: postgres://${POSTGRES_USER}@db:5432/scb_test
+      PGPASSWORD: ${POSTGRES_PASSWORD:? 未設定です。scripts/init-env.sh を実行してください}
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      # 開発用イメージには curl・wget が無いため node の fetch で確かめる。マイグレーション完了までは 503 なので unhealthy 扱い（ADR 0004）
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"]
+      # start_period は deps の npm ci 後の起動とマイグレーション完了までの猶予。
+      # start_interval は Compose v2.20 未満で使えないため使わず、interval を短めにする（README の最低版を下げるため）
+      interval: 3s
+      timeout: 3s
+      retries: 5
+      start_period: 120s
+
+  web:
+    <<: *node
+    working_dir: /app/packages/web
+    # api と同じ理由で npm を介さず Vite を直接起動する（npm の dev スクリプトと同じ内容）
+    command: ["/app/node_modules/.bin/vite", "--host", "0.0.0.0"]
+    environment:
+      # Windows のフォルダのバインドマウントでは変更の通知が届かないため、Vite の監視をポーリングにする（vite.config.ts）
+      WATCH_POLLING: "true"
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  pgdata:
+  node_modules:
+  api_node_modules:
+  web_node_modules:
+  shared_node_modules:

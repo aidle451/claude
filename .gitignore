@@ -2,6 +2,10 @@ node_modules/
 dist/
 coverage/
 .env
+# 退避したファイルや init-env.sh の一時ファイルも無視し、雛形だけを追跡する
+.env.*
+!.env.example
 .superpowers/
 playwright-report/
 test-results/
+.playwright-mcp/

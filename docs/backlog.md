@@ -6,10 +6,10 @@
 ## Sprint 0：開発基盤
 | ID | ストーリー | 受入条件 | 状態 |
 |---|---|---|---|
-| S0-1 | 開発者として `docker compose up` だけで環境が立ち上がる | db/api/web が起動し、web から API ヘルスチェックが見える | todo |
-| S0-2 | 開発者として仕様から型を生成できる | `spec/openapi.yaml` 変更 → `gen:types` で `packages/shared` が更新される | todo |
-| S0-3 | 開発者としてテスト・Lint を Docker 内で実行できる | api/web の `npm test` と `npm run lint` がグリーン | todo |
-| S0-4 | デモ担当としてダミーデータを投入できる | 約50人・約30タグ・複数サブネット・初期つながりが入る | todo |
+| S0-1 | 開発者として `docker compose up` だけで環境が立ち上がる | db/api/web が起動し、web から API ヘルスチェックが見える | done |
+| S0-2 | 開発者として仕様から型を生成できる | `spec/openapi.yaml` 変更 → `gen:types` で `packages/shared` が更新される | done |
+| S0-3 | 開発者としてテスト・Lint を Docker 内で実行できる | api/web の `npm test` と `npm run lint` がグリーン | done |
+| S0-4 | デモ担当としてダミーデータを投入できる | 約50人・約30タグ・複数サブネット・初期つながりが入る | done |
 
 ## Sprint 1：つながりを見る
 | ID | ストーリー | 受入条件 | 状態 |
@@ -32,6 +32,12 @@
 | S3-1 | 利用者としてメッセージ付きでつながり申請できる | 自分宛・既接続・重複は理由付きで拒否 | todo |
 | S3-2 | 利用者として届いた申請を承認・辞退できる | 承認で双方のグラフに反映、🔔バッジ件数 | todo |
 | S3-3 | 利用者として送った申請を取り消せる | 取消後は再申請可能 | todo |
+
+> Sprint 1 への申し送り（Sprint 0 コードレビューより）: 現在の `onError` は Hono が 4xx として投げる例外（壊れた JSON 本文の 400 など）も 500 `INTERNAL_ERROR` にする。JSON 本文を受け取る API を作る前に、`HTTPException` の status を保ったまま `{code,message}` で返すかを決め、ADR 0005 に追記する。
+
+> 将来（Linux ホストで開発する人が出たら）: 開発用コンテナを root ではなく node ユーザーで動かす。現在は Windows／macOS の Docker Desktop を前提とし、README に明記（Sprint 0 コードレビュー R3 の提案）。
+
+> Sprint 3 への申し送り（Sprint 0 設計より）: 2人の間の pending は DB 制約で向きを問わず1件まで。同時の相互申請で一意制約違反（23505）になった場合に、自動成立をやり直すか 409 にするかを Sprint 3 の設計で決める。
 
 ## Sprint 4：スマホ対応とデモ仕上げ
 | ID | ストーリー | 受入条件 | 状態 |

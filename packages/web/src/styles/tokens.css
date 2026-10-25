@@ -1,0 +1,204 @@
+/*
+ * SCB つながりマップ デザイントークン
+ *
+ * 状態: 確定（Sprint 0 デザイン R3）
+ *
+ * - 大きさの数え方: すべての要素を box-sizing: border-box にする（このファイルの :root の直後に記載）。
+ *   min-height / height / width は余白（padding）と枠（border）を含んだ値として書く。
+ *   例: --header-height 56px は上下の余白を含めたヘッダーの最小の高さ
+ * - Sprint 0 で定義し、Sprint 1 以降の画面（3ペイン・グラフ・下タブ・詳細シート）でも使う
+ * - 色は「役割」で名前を付ける（例: --color-text-sub）。画面側で生の色コードを書かない
+ * - 画面側では生の px も書かない。例外は @media の 1024px だけ（下のブレークポイントを参照）
+ * - コントラスト比は WCAG 2.x の相対輝度で計算した値（小数1桁に丸め）。文字は 4.5:1 以上、
+ *   文字以外の図形（アイコン・ノード・入力欄の枠）は 3:1 以上を目安にする
+ * - Sprint 0 R2 で reviewer が全組み合わせを WCAG 2.x の式で再計算し、下のコメントの値と
+ *   小数1桁で一致することを確認済み。文字に使う組み合わせはすべて 4.5:1 以上
+ *   - 余裕が少ないもの: 接続OK（success-fg / success-bg）4.8:1。14px の補足にも使うため -bg を濃くしない
+ *   - 4.5:1 未満は「図形専用」と書いたものだけ。文字には使わない
+ * - ダークモードは扱わない（Sprint 0 では不要。必要になったら別途検討）
+ *
+ * ブレークポイント（CSS 変数は @media の条件に使えないため、値をここに明記する）
+ *   - PC   : 幅 1024px 以上  → @media (min-width: 1024px) { ... }
+ *   - スマホ: 幅 1023px 以下（タブレットもスマホ構成。基準の幅は 375px、320px でも崩れないこと）
+ *   - 書き方はスマホを先に書き、PC を min-width で上書きする（モバイルファースト）
+ *   - JS で判定する場合は window.matchMedia('(min-width: 1024px)') を使い、値をここと一致させる
+ */
+
+:root {
+  /* ===== 色: 面（背景） ===== */
+  --color-bg: #ffffff;              /* ページの背景 */
+  --color-surface: #ffffff;         /* カード・ペインの面 */
+  --color-surface-muted: #f3f4f6;   /* 一段沈んだ面（ペインの区切り、読込中の面） */
+
+  /* ===== 色: 文字 ===== */
+  --color-text: #1f2937;            /* 本文。白に対して 14.7:1、--color-surface-muted に対して 13.3:1 */
+  --color-text-sub: #4b5563;        /* 補助文字。白に対して 7.6:1、--color-surface-muted に対して 6.9:1 */
+  --color-text-on-primary: #ffffff; /* 主色の上の文字。--color-primary に対して 10.4:1 */
+  --color-text-on-primary-sub: #bfdbfe; /* 主色の上の補助文字。--color-primary に対して 7.3:1 */
+
+  /* ===== 色: 枠線 ===== */
+  --color-border: #d1d5db;          /* 飾りの区切り線（情報を持たない線。白に対して 1.5:1） */
+  --color-border-strong: #6b7280;   /* 入力欄・ボタンの枠など見分ける必要がある線。白に対して 4.8:1 */
+
+  /* ===== 色: 主色（ヘッダーの濃い青） ===== */
+  --color-primary: #1e3a8a;         /* ヘッダー背景・主ボタン。白文字と 10.4:1 */
+  --color-primary-hover: #1e40af;   /* 主ボタンのホバー。白文字と 8.7:1 */
+  --color-link: #1d4ed8;            /* リンク文字。白に対して 6.7:1 */
+
+  /* ===== 色: フォーカス ===== */
+  --color-focus: #2563eb;           /* 白い面でのフォーカス枠。白に対して 5.2:1。--color-primary に対しては 2.0:1 のため、ヘッダー上では使わない */
+  --color-focus-on-primary: #facc15;/* ヘッダー上のフォーカス枠。--color-primary に対して 6.8:1 */
+
+  /* ===== 色: 自分（オレンジ） ===== */
+  --color-self: #ea580c;            /* 自分のノードの塗り（図形）。白に対して 3.6:1（図形の基準 3:1 を満たす） */
+  --color-self-strong: #c2410c;     /* 自分を示す文字・線。白に対して 5.2:1、白文字を載せても 5.2:1 */
+  --color-self-bg: #fff7ed;         /* 自分の行・カードの薄い背景。--color-self-strong の文字と 4.9:1 */
+
+  /* ===== 色: 検索候補の強調（黄） ===== */
+  --color-match: #facc15;           /* 候補ノードの塗り。--color-text の文字と 9.6:1。白との差が小さいので図形には必ず --color-match-strong の枠を付ける */
+  --color-match-strong: #a16207;    /* 候補ノードの枠・強調の文字。白に対して 4.9:1 */
+  --color-match-bg: #fef9c3;        /* 候補リストで強調する行の背景。--color-text の文字と 13.7:1 */
+
+  /* ===== 色: 状態（成功・警告・エラー・中立） ===== */
+  /* 文字色 -fg は対応する -bg の上で 4.5:1 以上。アイコンも -fg を使う */
+  --color-success-fg: #15803d;      /* 白に対して 5.0:1、--color-success-bg に対して 4.8:1 */
+  --color-success-bg: #f0fdf4;
+  --color-success-border: #15803d;
+
+  /* warning は Sprint 1 以降の「注意」用に残す。Sprint 0 の接続状態では使わない（DB不可も API不可も error にそろえる）。
+     -bg はデモモードの背景・検索候補・技術タグの黄系と近いため、使う時は文言とアイコンで区別する */
+  --color-warning-fg: #b45309;      /* 白に対して 5.0:1、--color-warning-bg に対して 4.8:1 */
+  --color-warning-bg: #fffbeb;
+  --color-warning-border: #b45309;
+
+  --color-error-fg: #b91c1c;        /* 白に対して 6.5:1、--color-error-bg に対して 5.9:1。接続状態の DB不可・API不可・その他のエラー */
+  --color-error-bg: #fef2f2;
+  --color-error-border: #b91c1c;
+
+  --color-neutral-fg: #4b5563;      /* 確認中などの中立の状態。--color-neutral-bg に対して 6.9:1 */
+  --color-neutral-bg: #f3f4f6;
+  --color-neutral-border: #6b7280;
+
+  /* ===== 色: デモモードの目印 ===== */
+  --color-demo-fg: #92400e;         /* --color-demo-bg に対して 6.4:1 */
+  --color-demo-bg: #fef3c7;
+
+  /* ===== 色: タグ種別（思い=緑系、技術=黄系、活動=紫系） ===== */
+  /* -fg は -bg の上の文字（4.5:1 以上）。-accent はグラフや目印の図形用（白に対して 3:1 以上） */
+  --color-tag-thought-fg: #166534;  /* 思い。--color-tag-thought-bg に対して 6.5:1 */
+  --color-tag-thought-bg: #dcfce7;
+  --color-tag-thought-accent: #16a34a; /* 白に対して 3.3:1 */
+
+  --color-tag-skill-fg: #854d0e;    /* 技術。--color-tag-skill-bg に対して 6.4:1 */
+  --color-tag-skill-bg: #fef9c3;
+  --color-tag-skill-accent: #ca8a04; /* 白に対して 2.9:1。図形に使う時は --color-tag-skill-fg の枠を付ける */
+
+  --color-tag-activity-fg: #6b21a8; /* 活動。--color-tag-activity-bg に対して 7.4:1 */
+  --color-tag-activity-bg: #f3e8ff;
+  --color-tag-activity-accent: #9333ea; /* 白に対して 5.4:1 */
+
+  /* ===== 色: グラフ（Sprint 1 以降。深さ=1次・2次・3次の濃淡、線） ===== */
+  /* 色だけに頼らない: 何次かは詳細ペインと候補リストに文字でも出す */
+  --color-depth-1: #1d4ed8;         /* 1次。白に対して 6.7:1 */
+  --color-depth-2: #3b82f6;         /* 2次。白に対して 3.7:1 */
+  --color-depth-3: #93c5fd;         /* 3次。白に対して 1.8:1 のため --color-depth-3-border の枠を付ける */
+  --color-depth-3-border: #3b82f6;
+  --color-edge: #6b7280;            /* つながりの線。白に対して 4.8:1 */
+  --color-node-label: #1f2937;      /* ノードの名前。白の背景に対して 14.7:1 */
+  /* ノードの塗りの上に名前を描くと 4.5:1 を割る（R2 再計算: --color-node-label と --color-self 4.1:1、
+     --color-depth-1 2.2:1、--color-depth-2 4.0:1。白文字と --color-self 3.6:1、--color-depth-2 3.7:1）。
+     名前はノードの外（下）に置き、白の文字背景を付ける（README「Sprint 1 で決めること」）。
+     --color-focus もノードの塗りとの差が小さい（1次 1.3:1、2次 1.4:1、自分 1.5:1）ため、
+     選択中の枠は二重枠などで塗りとの差を 3:1 以上にする方針を Sprint 1 で決める */
+
+  /* ===== 余白（4px 刻み） ===== */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* ===== 角丸 ===== */
+  --radius-sm: 4px;                 /* 入力欄・小さいボタン */
+  --radius-md: 8px;                 /* カード・状態表示 */
+  --radius-lg: 16px;                /* スマホの詳細シートの上の角 */
+  --radius-pill: 999px;             /* タグ・バッジ */
+
+  /* ===== 文字 ===== */
+  --font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "BIZ UDPGothic", Meiryo, "Noto Sans JP", sans-serif;
+  --font-size-xs: 0.75rem;          /* 12px: グラフの補足の数字のみ。文章には使わない */
+  --font-size-sm: 0.875rem;         /* 14px: 補助文字・バッジ */
+  --font-size-md: 1rem;             /* 16px: 本文・入力欄（iOS で入力時に拡大されない最小値） */
+  --font-size-lg: 1.125rem;         /* 18px: ヘッダーのタイトル（スマホ）・カード見出し（太字、--line-height-tight） */
+  --font-size-xl: 1.25rem;          /* 20px: ヘッダーのタイトル（PC）・状態の主文言 */
+  --font-size-2xl: 1.5rem;          /* 24px: ページ見出し */
+  --font-weight-normal: 400;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.3;         /* 見出し・1行のラベル */
+  --line-height-body: 1.6;          /* 本文（日本語は詰めすぎない） */
+
+  /* ===== 影 ===== */
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.08);
+  --shadow-md: 0 4px 12px rgba(17, 24, 39, 0.12);   /* カード・パネル */
+  --shadow-lg: 0 -4px 24px rgba(17, 24, 39, 0.16);  /* スマホの詳細シート（上向き） */
+
+  /* ===== 大きさ・配置 ===== */
+  --tap-min: 44px;                  /* タップ領域の最小（ボタン・タブ・リスト行） */
+  --focus-ring-width: 3px;
+  --header-height: 56px;            /* ヘッダーの最小の高さ（上下の余白を含む）。min-height で使い、height で固定しない（折り返し・文字の拡大で伸びる） */
+  --bottom-tab-height: 56px;        /* スマホの下タブ。下端の安全領域 env(safe-area-inset-bottom) を足して使う */
+  --pane-left-width: 320px;         /* PC 左「探す」 */
+  --pane-right-width: 360px;        /* PC 右「詳細」 */
+  --content-max-width: 480px;       /* Sprint 0 の接続状態カードの最大幅 */
+  --status-min-height: 56px;        /* 状態表示の最小の高さ（上下の余白を含む。--header-height とは別の意味。高さはそろえない） */
+  --status-accent-width: 4px;       /* 状態表示の左の線の太さ */
+  --icon-size-md: 24px;             /* 状態表示などのアイコン */
+  --sheet-max-height: 85vh;         /* スマホの詳細シートの最大の高さ */
+
+  /* グラフのノードの大きさ（多さ=直接つながり数に比例。下限・上限）と線の太さ（似ている度に比例） */
+  /* Cytoscape.js は CSS 変数を直接読めない。値を TS 側の定数に写すか、getComputedStyle で読む */
+  --graph-node-min: 24px;
+  --graph-node-max: 64px;
+  --graph-node-self: 72px;
+  --graph-edge-min: 1px;
+  --graph-edge-max: 8px;
+
+  /* ===== 重なり順 ===== */
+  --z-header: 100;
+  --z-bottom-tab: 100;
+  --z-sheet: 200;
+  --z-panel: 300;                   /* PC の通知パネル */
+  --z-toast: 400;
+
+  /* ===== 動き ===== */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-spin: 1s;              /* 回転アイコン1周の時間（下の @media では止まらない。画面側で止める） */
+  --easing: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 大きさの数え方をそろえる（上の冒頭コメントを参照）。画面側で書き直さない・消さない */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* 動きを減らす設定の利用者向け。
+   ここで止まるのは --duration-fast / --duration-base を使う動きだけ。
+   回転アイコン（--duration-spin の繰り返し）は止まらないので、画面側の
+   @media (prefers-reduced-motion: reduce) で animation: none にして止める。
+   注意（Sprint 1 への申し送り）: 時間が 0ms の transition では transitionend が起きない。
+   transitionend / animationend を待ってから部品を消す・次へ進む処理は書かない。
+   待つ必要がある時は、時間が 0 の場合にすぐ進む分岐を必ず入れる（README「アクセシビリティの原則」） */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}

@@ -80,6 +80,9 @@ scbplatform_v2/
 ├─ docker-compose.yml        db / api / web
 ├─ .env.example              DB接続情報、Cookie署名鍵
 ├─ spec/openapi.yaml         API仕様（論理モデルの正本）
+├─ db/migrations/            drizzle-kit が生成するマイグレーション
+├─ docker/                   開発用イメージと DB 初期化 SQL
+├─ scripts/                  init-env.sh（環境変数ファイルの生成）など
 ├─ packages/
 │  ├─ shared/                openapi-typescript で生成した型
 │  ├─ api/                   Hono + Drizzle ORM + zod
@@ -93,7 +96,7 @@ scbplatform_v2/
 ### 3.2 コンテナ
 | サービス | イメージ | ポート | 備考 |
 |---|---|---|---|
-| db | postgres:16 | 5432 | 名前付きボリューム |
+| db | postgres:16-alpine | 5432 | 名前付きボリューム |
 | api | node:22 | 3000 | ソースをマウント、tsx watch、起動時にマイグレーション |
 | web | node:22 | 5173 | ソースをマウント、Vite dev server、`/api` を api にプロキシ |
 
@@ -132,7 +135,8 @@ network の応答:
 
 ### 3.5 エラー
 - 形式は `{ "code": "ALREADY_CONNECTED", "message": "すでにつながっています" }`
-- 400（入力不正・zod）、401（未ログイン）、403（権限外）、404（存在しない）、409（状態競合）
+- 400（入力不正・zod）、401（未ログイン）、403（権限外）、404（存在しない）、409（状態競合）、503（DB に接続できない）
+- 未定義のパス（404 `NOT_FOUND`）や想定外の例外（500 `INTERNAL_ERROR`）も同じ `{code, message}` 形式で返す
 - Web は message をトーストで表示。予期しないエラーは「時間をおいて再度お試しください」
 
 ### 3.6 認証（デモ用）
@@ -180,7 +184,7 @@ network の応答:
 | レビュー | `reviewer` | 批評役。設計・UI・テスト・コードへの重大度付き指摘（読み取り専用） |
 
 ### 5.2 スプリントの流れ
-計画（**人の承認**）→ 設計 → デザイン → テスト → 開発 → 最終レビュー → 機能レビュー会（**人のフィードバック**）→ コミット・ふりかえり。
+計画（**人の承認**）→ 設計（設計レビュー）→ デザイン（デザインレビュー）→ テスト設計（テスト設計レビュー）→ 開発 → 動作確認・デバッグ → 最終レビュー → 機能レビュー会（**人のフィードバック**）→ コミット・ふりかえり。
 
 ### 5.3 3ラウンド精錬
 設計・デザイン・テスト・開発・レビューの各フェーズは、精度を上げるため必ず3ラウンド回す。
@@ -197,6 +201,7 @@ network の応答:
 | デザイン | ui-designer | reviewer（UIレビュー） |
 | テスト | tester | reviewer（テストレビュー） |
 | 開発 | developer | tester（実行検証）＋ reviewer（コードレビュー） |
+| 動作確認・デバッグ | tester（Docker で実機確認：正常系 → 異常系 → ゼロからの再現）、不具合は developer がデバッグ | tester（再確認） |
 | 最終レビュー | reviewer（R1 受入条件／R2 セキュリティ・整合性／R3 保守性・劣化確認） | — 指摘は developer が修正、tester が再検証 |
 
 各ラウンドの指摘数と主な変更は `docs/sprints/sprint-N.md` の精錬ログに残し、ふりかえりで効果を確認する。

@@ -1,0 +1,2 @@
+# Windows で checkout してもコンテナ内のスクリプト・設定・生成型の比較が壊れないよう、作業ツリーを LF に固定する（ADR 0003）
+* text=auto eol=lf

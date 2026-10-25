@@ -1,0 +1,166 @@
+/* 接続状態画面のスタイル（docs/design/ui/connection-status.md §4）。
+   値はすべて tokens.css の CSS 変数を使う。生の値は @media の 1024px だけ（CSS 変数は条件に使えないため） */
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-body);
+}
+
+/* ===== ヘッダー（スマホ基準） ===== */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* 高さは固定しない。折り返しや文字の拡大で本文に重ならないように min-height にする */
+  min-height: var(--header-height);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+.app-header__brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.app-header__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  /* nowrap は付けない。収まらない時はタイトル自体を折り返す（UI 仕様 §4） */
+  overflow-wrap: anywhere;
+}
+
+.demo-badge {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-demo-bg);
+  color: var(--color-demo-fg);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+/* ===== 本文とカード ===== */
+.app-main {
+  padding: var(--space-5) var(--space-4) var(--space-0);
+}
+
+.status-card {
+  padding: var(--space-4);
+  /* 枠の太さのトークンは無いため、太さだけ枠の既定（thin）を使う */
+  border: thin solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.status-card__title {
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+/* ===== 状態表示。色は data-state のセレクタだけで切り替える（状態ごとのクラス名は作らない） ===== */
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--status-min-height);
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--status-border);
+  border-radius: var(--radius-md);
+  background: var(--status-bg);
+  color: var(--status-fg);
+}
+
+.status[data-state='checking'] {
+  --status-fg: var(--color-neutral-fg);
+  --status-bg: var(--color-neutral-bg);
+  --status-border: var(--color-neutral-border);
+}
+
+.status[data-state='ok'] {
+  --status-fg: var(--color-success-fg);
+  --status-bg: var(--color-success-bg);
+  --status-border: var(--color-success-border);
+}
+
+.status[data-state='db-error'],
+.status[data-state='api-error'] {
+  --status-fg: var(--color-error-fg);
+  --status-bg: var(--color-error-bg);
+  --status-border: var(--color-error-border);
+}
+
+.status__icon {
+  flex: none;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+}
+
+.status[data-state='checking'] .status__icon {
+  animation: spin var(--duration-spin) linear infinite;
+}
+
+.status__body {
+  min-width: 0;
+}
+
+.status__message {
+  margin: var(--space-0);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.status__hint {
+  margin: var(--space-1) var(--space-0) var(--space-0);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* tokens.css の動きを減らす設定では回転が止まらないため、ここで止める（UI 仕様 §2.2） */
+@media (prefers-reduced-motion: reduce) {
+  .status[data-state='checking'] .status__icon {
+    animation: none;
+  }
+}
+
+/* ===== PC（1024px 以上） ===== */
+@media (min-width: 1024px) {
+  .app-header {
+    padding: var(--space-2) var(--space-5);
+  }
+
+  .app-header__title {
+    font-size: var(--font-size-xl);
+  }
+
+  .app-main {
+    padding: var(--space-7) var(--space-0) var(--space-0);
+  }
+
+  .status-card {
+    max-width: var(--content-max-width);
+    margin-inline: auto;
+    padding: var(--space-5);
+    box-shadow: var(--shadow-md);
+  }
+}

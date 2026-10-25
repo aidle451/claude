@@ -1,0 +1,482 @@
+{
+  "id": "76695416-68d9-499f-8f8f-d871aafea5b4",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.connection_requests": {
+      "name": "connection_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "from_peer_id": {
+          "name": "from_peer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_peer_id": {
+          "name": "to_peer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "responded_at": {
+          "name": "responded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "connection_requests_pending_uq": {
+          "name": "connection_requests_pending_uq",
+          "columns": [
+            {
+              "expression": "LEAST(\"from_peer_id\", \"to_peer_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "GREATEST(\"from_peer_id\", \"to_peer_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"connection_requests\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_requests_to_status_idx": {
+          "name": "connection_requests_to_status_idx",
+          "columns": [
+            {
+              "expression": "to_peer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_requests_from_status_idx": {
+          "name": "connection_requests_from_status_idx",
+          "columns": [
+            {
+              "expression": "from_peer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "connection_requests_from_peer_id_peers_id_fk": {
+          "name": "connection_requests_from_peer_id_peers_id_fk",
+          "tableFrom": "connection_requests",
+          "tableTo": "peers",
+          "columnsFrom": [
+            "from_peer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "connection_requests_to_peer_id_peers_id_fk": {
+          "name": "connection_requests_to_peer_id_peers_id_fk",
+          "tableFrom": "connection_requests",
+          "tableTo": "peers",
+          "columnsFrom": [
+            "to_peer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connection_requests_status_check": {
+          "name": "connection_requests_status_check",
+          "value": "\"connection_requests\".\"status\" IN ('pending', 'accepted', 'declined', 'cancelled')"
+        },
+        "connection_requests_not_self": {
+          "name": "connection_requests_not_self",
+          "value": "\"connection_requests\".\"from_peer_id\" <> \"connection_requests\".\"to_peer_id\""
+        },
+        "connection_requests_responded_at_check": {
+          "name": "connection_requests_responded_at_check",
+          "value": "(\"connection_requests\".\"status\" = 'pending') = (\"connection_requests\".\"responded_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.connections": {
+      "name": "connections",
+      "schema": "",
+      "columns": {
+        "peer_a": {
+          "name": "peer_a",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peer_b": {
+          "name": "peer_b",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "connections_peer_b_idx": {
+          "name": "connections_peer_b_idx",
+          "columns": [
+            {
+              "expression": "peer_b",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "connections_peer_a_peers_id_fk": {
+          "name": "connections_peer_a_peers_id_fk",
+          "tableFrom": "connections",
+          "tableTo": "peers",
+          "columnsFrom": [
+            "peer_a"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "connections_peer_b_peers_id_fk": {
+          "name": "connections_peer_b_peers_id_fk",
+          "tableFrom": "connections",
+          "tableTo": "peers",
+          "columnsFrom": [
+            "peer_b"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "connections_peer_a_peer_b_pk": {
+          "name": "connections_peer_a_peer_b_pk",
+          "columns": [
+            "peer_a",
+            "peer_b"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connections_order_check": {
+          "name": "connections_order_check",
+          "value": "\"connections\".\"peer_a\" < \"connections\".\"peer_b\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.peer_tags": {
+      "name": "peer_tags",
+      "schema": "",
+      "columns": {
+        "peer_id": {
+          "name": "peer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tag_id": {
+          "name": "tag_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "peer_tags_tag_id_idx": {
+          "name": "peer_tags_tag_id_idx",
+          "columns": [
+            {
+              "expression": "tag_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "peer_tags_peer_id_peers_id_fk": {
+          "name": "peer_tags_peer_id_peers_id_fk",
+          "tableFrom": "peer_tags",
+          "tableTo": "peers",
+          "columnsFrom": [
+            "peer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "peer_tags_tag_id_tags_id_fk": {
+          "name": "peer_tags_tag_id_tags_id_fk",
+          "tableFrom": "peer_tags",
+          "tableTo": "tags",
+          "columnsFrom": [
+            "tag_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "peer_tags_peer_id_tag_id_pk": {
+          "name": "peer_tags_peer_id_tag_id_pk",
+          "columns": [
+            "peer_id",
+            "tag_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.peers": {
+      "name": "peers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "affiliation": {
+          "name": "affiliation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "area": {
+          "name": "area",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "bio": {
+          "name": "bio",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "subnet": {
+          "name": "subnet",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "peers_subnet_idx": {
+          "name": "peers_subnet_idx",
+          "columns": [
+            {
+              "expression": "subnet",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "peers_name_not_empty": {
+          "name": "peers_name_not_empty",
+          "value": "\"peers\".\"name\" <> ''"
+        },
+        "peers_subnet_not_empty": {
+          "name": "peers_subnet_not_empty",
+          "value": "\"peers\".\"subnet\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tags": {
+      "name": "tags",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tags_category_name_unique": {
+          "name": "tags_category_name_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "category",
+            "name"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tags_category_check": {
+          "name": "tags_category_check",
+          "value": "\"tags\".\"category\" IN ('thought', 'skill', 'activity')"
+        },
+        "tags_name_not_empty": {
+          "name": "tags_name_not_empty",
+          "value": "\"tags\".\"name\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
