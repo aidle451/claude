@@ -59,6 +59,11 @@ services:
     environment:
       # PORT は公開ポート・healthcheck・Vite のプロキシが前提にしているため固定する
       PORT: "3000"
+      # Windows のフォルダのバインドマウントでは変更の通知が届かず tsx watch が再起動しないため、
+      # tsx が内蔵する chokidar の監視をポーリングにする（web の WATCH_POLLING と同じ理由。dev-api §5-1）
+      CHOKIDAR_USEPOLLING: "true"
+      # 既定の 100ms では待機中も CPU を使い続けるため、web（vite.config.ts）と同じ 300ms にする
+      CHOKIDAR_INTERVAL: "300"
       # 接続 URL にはパスワードを入れず、PGPASSWORD で別に渡す（ADR 0006）。
       # DB 名は db サービスが作る DB と必ず一致させるため POSTGRES_DB から組み立てる。
       # URL の中では必須指定の書式を使わない（未設定時は db サービス側の必須指定で up 全体が止まる）

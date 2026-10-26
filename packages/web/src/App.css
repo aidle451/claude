@@ -1,5 +1,6 @@
 /* 接続状態画面のスタイル（docs/design/ui/connection-status.md §4）。
-   値はすべて tokens.css の CSS 変数を使う。生の値は @media の 1024px だけ（CSS 変数は条件に使えないため） */
+   値はすべて tokens.css の CSS 変数を使う。生の値の例外は docs/design/ui/README.md「アクセシビリティの原則」の例外だけ
+   （@media の 1024px、visually-hidden の定型の値、CSS のキーワードなど） */
 
 body {
   margin: 0;
@@ -56,8 +57,7 @@ body {
 
 .status-card {
   padding: var(--space-4);
-  /* 枠の太さのトークンは無いため、太さだけ枠の既定（thin）を使う */
-  border: thin solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
@@ -162,5 +162,205 @@ body {
     margin-inline: auto;
     padding: var(--space-5);
     box-shadow: var(--shadow-md);
+  }
+}
+
+/* ===== Sprint 1: アプリ全体の枠（app-shell.md §6） ===== */
+.app {
+  display: grid;
+  /* ヘッダー・帯・本文。ヘッダーの高さを calc で引かず、grid の行で残りを割り当てる */
+  grid-template-rows: auto auto 1fr;
+  min-height: 100dvh;
+}
+
+/* 読み上げだけに残し、見た目では隠す。1px は隠すための定型の値（README「アクセシビリティの原則」の例外） */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: var(--space-0);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: var(--space-0);
+}
+
+/* tabindex="-1" の見出しは、クリックで来たわけではないので枠を出さない（app-shell.md §4） */
+[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* 白い面のフォーカス枠（ヘッダーの上は別の色。下の .header-button） */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ===== ヘッダーの右側（app-shell.md §5） ===== */
+.app-header {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.app-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.app-header__user {
+  margin: var(--space-0);
+  overflow-wrap: anywhere;
+}
+
+.app-header__user-label {
+  color: var(--color-text-on-primary-sub);
+  font-size: var(--font-size-sm);
+}
+
+.app-header__user-name {
+  color: var(--color-text-on-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.header-button {
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  border: var(--border-width) solid var(--color-text-on-primary-sub);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-on-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.header-button:hover:not([aria-disabled='true']) {
+  background: var(--color-primary-hover);
+}
+
+.header-button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-on-primary);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* 送信中は disabled ではなく aria-disabled（フォーカスをボタンに残すため。app-shell.md §5） */
+.header-button[aria-disabled='true'] {
+  color: var(--color-text-on-primary-sub);
+  cursor: progress;
+}
+
+/* ===== 状態表示: 出すものが無い時は中身を空にして高さ0にする（入れ物は残す。errors.md §2） ===== */
+.status[data-state='idle'] {
+  min-height: var(--space-0);
+  padding: var(--space-0);
+  border: var(--space-0);
+}
+
+/* ===== ボタン（主・副・再試行） ===== */
+.button-main,
+.button-sub,
+.button-retry {
+  min-height: var(--tap-min);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button-main {
+  padding: var(--space-0) var(--space-4);
+  border: none;
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.button-main:hover {
+  background: var(--color-primary-hover);
+}
+
+.button-sub,
+.button-retry {
+  padding: var(--space-0) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.button-sub:hover:not(:disabled),
+.button-retry:hover {
+  background: var(--color-surface-muted);
+}
+
+.button-sub:disabled {
+  color: var(--color-text-sub);
+  cursor: not-allowed;
+}
+
+/* 再試行のボタンは .status の外、すぐ下（errors.md §2） */
+.button-retry {
+  margin-top: var(--space-3);
+}
+
+/* ===== 起動中・起動エラー（app-shell.md §3） ===== */
+.boot-card__retry {
+  margin-top: var(--space-3);
+}
+
+/* ===== 帯（ログイン画面の案内・ログアウトの失敗） ===== */
+.notice-band__text {
+  margin: var(--space-0);
+  padding: var(--space-2) var(--space-4);
+  border-left: var(--status-accent-width) solid var(--color-neutral-border);
+  background: var(--color-neutral-bg);
+  color: var(--color-neutral-fg);
+}
+
+.alert-band__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--status-min-height);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-error-border);
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
+.alert-band__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.alert-band__message {
+  margin: var(--space-0);
+  font-weight: var(--font-weight-bold);
+}
+
+.alert-band__hint {
+  margin: var(--space-1) var(--space-0) var(--space-0);
+  font-size: var(--font-size-sm);
+}
+
+.alert-band__close {
+  flex: none;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: var(--font-size-xl);
+  cursor: pointer;
+}
+
+@media (min-width: 1024px) {
+  .notice-band__text,
+  .alert-band__inner {
+    padding-inline: var(--space-5);
   }
 }

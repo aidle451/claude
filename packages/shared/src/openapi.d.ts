@@ -26,6 +26,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ログイン候補の一覧
+         * @description ログイン画面で選ぶためのピアの一覧。全ピアを返す（件数の上限なし。想定は数百人まで）。ログイン不要。
+         *     並び順は `subnet` の文字コード順、同じなら `name` の文字コード順、さらに同じなら `id` の文字列順（文字コード順はどちらも Unicode のコードポイント順。DB の照合順序に依存しない）。
+         */
+        get: operations["listPeers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * デモユーザーとしてログインする
+         * @description 指定したピアとしてログインし、署名付き Cookie `scb_session` を発行する（ADR 0007）。パスワードは無い。ログイン不要。
+         *     すでにログインしている場合も、指定したピアに切り替える（Cookie を上書きする）。送られてきた Cookie の正しさは見ない。
+         *     本文の `peerId` 以外のプロパティは無視する。
+         *     本文の大きさの上限は 1024 バイト。超えたら `Content-Type` や中身にかかわらず 413 `REQUEST_REJECTED`（ちょうど 1024 バイトは受け付ける）。
+         *     400・404・413・503 の時は Cookie を発行しない（`Set-Cookie` を返さない）。
+         */
+        post: operations["createSession"];
+        /**
+         * ログアウトする
+         * @description Cookie `scb_session` を消す（`Max-Age=0` で上書きする）。ログイン不要で、Cookie が無い・不正な場合も同じく 204 を返す（何度呼んでも同じ結果）。
+         *     DB には問い合わせない。
+         */
+        delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ログイン中のピア
+         * @description ログイン中のピアと、自分宛の未処理の申請（status が pending）の件数を返す。
+         *     件数の表示（ヘッダーの🔔）は Sprint 3 で行う。Sprint 1 では値だけを返す。
+         */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/peers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ピアの詳細
+         * @description ピアのプロフィール・タグ・直接のつながり数と、自分（ログイン中のピア）との関係（何次か・似ている度・共通の知人）を返す。
+         *     `relationToMe` は常にログイン中のピアとの比較で、グラフの中心が誰であっても変わらない（`docs/design/network.md` §5）。
+         */
+        get: operations["getPeer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/peers/{id}/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ピアを中心にしたつながりのグラフ
+         * @description `id` のピアを中心に、中心からの最短ホップ数が `depth` 以下のピアと、それらのピアどうしのつながりを返す。
+         *     `nodes[].hop` は中心からのホップ数で、自分からではない。`edges[].strength` は線の両端の2人の似ている度で、自分とは関係しない。
+         *     自分がグラフに含まれるかどうか・どれが自分かは、画面が `GET /me` の id と比べて判断する。
+         *     範囲・並び順・計算の定義は `docs/design/network.md`。
+         */
+        get: operations["getPeerNetwork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -50,6 +165,21 @@ export interface components {
             db: "ok";
         };
         /**
+         * @description 機械判定用のエラーコード。api と web で共通に使う（`@scb/shared` から型と定数を公開する。T1-2）。
+         *     値と status・message の対応（message はこの文言で固定）:
+         *     - `VALIDATION_ERROR`（400）: 入力が正しくありません
+         *     - `UNAUTHENTICATED`（401）: ログインしてください
+         *     - `NOT_FOUND`（404）: 指定されたAPIは存在しません
+         *     - `PEER_NOT_FOUND`（404）: 指定された人が見つかりません
+         *     - `REQUEST_REJECTED`（上記以外の 4xx。status は例外の値を保つ。例: 本文が上限を超えた 413）: リクエストを受け付けられません
+         *     - `INTERNAL_ERROR`（500）: サーバーでエラーが発生しました
+         *     - `DB_UNAVAILABLE`（503）: データベースに接続できません
+         *     Web クライアントの内部で作る `API_UNREACHABLE` は API が返さないため含めない（ADR 0005）。
+         * @example PEER_NOT_FOUND
+         * @enum {string}
+         */
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "NOT_FOUND" | "PEER_NOT_FOUND" | "REQUEST_REJECTED" | "INTERNAL_ERROR" | "DB_UNAVAILABLE";
+        /**
          * @description エラー応答の共通形式。message は利用者にそのまま表示できる日本語。
          * @example {
          *       "code": "DB_UNAVAILABLE",
@@ -57,14 +187,342 @@ export interface components {
          *     }
          */
         Error: {
-            /** @description 機械判定用のエラーコード（大文字スネークケース）。Sprint 0 で使う値は DB_UNAVAILABLE / NOT_FOUND / INTERNAL_ERROR */
-            code: string;
-            /** @description 利用者向けの日本語メッセージ */
+            code: components["schemas"]["ErrorCode"];
+            /** @description 利用者向けの日本語メッセージ（`ErrorCode` の説明にある固定の文言） */
             message: string;
+        };
+        /**
+         * Format: uuid
+         * @description ピアの id（応答で返す形。小文字・ハイフン付きの uuid）
+         * @example 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+         */
+        PeerId: string;
+        /**
+         * Format: uuid
+         * @description ピアの id（入力で受け付ける形）。大文字・小文字を問わない。uuid のバージョン・バリアントの桁は検査しない
+         * @example 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+         */
+        PeerIdInput: string;
+        /**
+         * @description タグの種別。thought=思い、skill=技術、activity=活動
+         * @example skill
+         * @enum {string}
+         */
+        TagCategory: "thought" | "skill" | "activity";
+        /**
+         * @description 社会関係資本タグ
+         * @example {
+         *       "category": "skill",
+         *       "name": "データ分析"
+         *     }
+         */
+        Tag: {
+            category: components["schemas"]["TagCategory"];
+            /** @description タグ名 */
+            name: string;
+        };
+        /**
+         * @description ピアのタグ。並び順は種別（thought → skill → activity）、同じ種別の中は name の文字コード順。0件のこともある。
+         * @example [
+         *       {
+         *         "category": "thought",
+         *         "name": "地域を元気にしたい"
+         *       },
+         *       {
+         *         "category": "skill",
+         *         "name": "データ分析"
+         *       }
+         *     ]
+         */
+        TagList: components["schemas"]["Tag"][];
+        /**
+         * @description 一覧・共通の知人などで使うピアの要約
+         * @example {
+         *       "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *       "name": "山田 太郎",
+         *       "affiliation": "まちづくり NPO",
+         *       "subnet": "熊本ヴォルターズ"
+         *     }
+         */
+        PeerSummary: {
+            id: components["schemas"]["PeerId"];
+            /** @description 表示名 */
+            name: string;
+            /** @description 所属（未設定なら空文字） */
+            affiliation: string;
+            /** @description サブネット名 */
+            subnet: string;
+        };
+        /**
+         * @description ログイン候補の一覧
+         * @example {
+         *       "peers": [
+         *         {
+         *           "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *           "name": "山田 太郎",
+         *           "affiliation": "まちづくり NPO",
+         *           "subnet": "熊本ヴォルターズ"
+         *         }
+         *       ]
+         *     }
+         */
+        PeerList: {
+            peers: components["schemas"]["PeerSummary"][];
+        };
+        /**
+         * @description ログインの要求。`peerId` 以外のプロパティは無視する
+         * @example {
+         *       "peerId": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01"
+         *     }
+         */
+        CreateSessionRequest: {
+            peerId: components["schemas"]["PeerIdInput"];
+        };
+        /**
+         * @description ログイン中のピア
+         * @example {
+         *       "peer": {
+         *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *         "name": "山田 太郎",
+         *         "affiliation": "まちづくり NPO",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "pendingInboxCount": 3
+         *     }
+         */
+        Me: {
+            peer: components["schemas"]["PeerSummary"];
+            /** @description 自分宛で status が pending の申請の件数 */
+            pendingInboxCount: number;
+        };
+        /**
+         * @description 似ている度（2人のタグ集合の Jaccard 係数）。丸めずに返す（表示の丸めは画面が行う）。両者ともタグ0件なら 0
+         * @example 0.5
+         */
+        Similarity: number;
+        /**
+         * @description 最短ホップ数。0 は本人、1〜3 は 1次〜3次
+         * @example 2
+         */
+        Hop: number;
+        /**
+         * @description ログイン中のピア（自分）との関係。定義は `docs/design/network.md` §2〜§4
+         * @example {
+         *       "hop": 2,
+         *       "similarity": 0.5,
+         *       "mutualConnections": [
+         *         {
+         *           "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+         *           "name": "鈴木 一郎",
+         *           "affiliation": "地域の IT 企業",
+         *           "subnet": "IT"
+         *         }
+         *       ]
+         *     }
+         */
+        RelationToMe: {
+            /** @description 自分からの最短ホップ数。本人なら 0。4ホップ以上離れている、またはつながりをたどって届かない場合は null */
+            hop: components["schemas"]["Hop"] | null;
+            similarity: components["schemas"]["Similarity"];
+            /**
+             * @description 共通の知人。自分ともこのピアとも直接つながっている人（本人と自分は含めない）。並び順は name の文字コード順。
+             *     このピアが自分なら空配列
+             */
+            mutualConnections: components["schemas"]["PeerSummary"][];
+        };
+        /**
+         * @description ピアの詳細
+         * @example {
+         *       "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *       "name": "佐藤 花子",
+         *       "affiliation": "市民活動センター",
+         *       "area": "熊本市",
+         *       "bio": "子ども食堂の運営を手伝っています。",
+         *       "subnet": "パブリック",
+         *       "tags": [
+         *         {
+         *           "category": "thought",
+         *           "name": "地域を元気にしたい"
+         *         }
+         *       ],
+         *       "degree": 2,
+         *       "relationToMe": {
+         *         "hop": 2,
+         *         "similarity": 0.5,
+         *         "mutualConnections": [
+         *           {
+         *             "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+         *             "name": "鈴木 一郎",
+         *             "affiliation": "地域の IT 企業",
+         *             "subnet": "IT"
+         *           }
+         *         ]
+         *       }
+         *     }
+         */
+        PeerDetail: {
+            id: components["schemas"]["PeerId"];
+            /** @description 表示名 */
+            name: string;
+            /** @description 所属（未設定なら空文字） */
+            affiliation: string;
+            /** @description 地域（未設定なら空文字） */
+            area: string;
+            /** @description 自己紹介（未設定なら空文字） */
+            bio: string;
+            /** @description サブネット名 */
+            subnet: string;
+            tags: components["schemas"]["TagList"];
+            /** @description 直接のつながり数（全体での数） */
+            degree: number;
+            relationToMe: components["schemas"]["RelationToMe"];
+        };
+        /**
+         * @description グラフのノード（ピア）
+         * @example {
+         *       "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *       "name": "佐藤 花子",
+         *       "hop": 2,
+         *       "degree": 2,
+         *       "tags": [
+         *         {
+         *           "category": "skill",
+         *           "name": "データ分析"
+         *         }
+         *       ]
+         *     }
+         */
+        NetworkNode: {
+            id: components["schemas"]["PeerId"];
+            /** @description 表示名 */
+            name: string;
+            /** @description 中心からの最短ホップ数（自分からではない）。中心は 0 */
+            hop: components["schemas"]["Hop"];
+            /** @description 直接のつながり数（表示範囲内ではなく全体での数） */
+            degree: number;
+            tags: components["schemas"]["TagList"];
+        };
+        /**
+         * @description グラフの線（つながり）。無向で、`source` は2人の id のうち文字列として小さい方
+         * @example {
+         *       "source": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *       "target": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+         *       "strength": 0.4
+         *     }
+         */
+        NetworkEdge: {
+            source: components["schemas"]["PeerId"];
+            target: components["schemas"]["PeerId"];
+            /** @description 線の両端の2人の似ている度（自分とは関係しない） */
+            strength: components["schemas"]["Similarity"];
+        };
+        /**
+         * @description 中心ピアのつながりのグラフ。nodes は中心からの最短ホップ数が depth 以下のピア（中心を含む）、
+         *     edges は nodes のピアどうしのつながりすべて。並び順は `docs/design/network.md` §6
+         * @example {
+         *       "center": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *       "depth": 1,
+         *       "nodes": [
+         *         {
+         *           "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *           "name": "山田 太郎",
+         *           "hop": 0,
+         *           "degree": 1,
+         *           "tags": []
+         *         },
+         *         {
+         *           "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+         *           "name": "鈴木 一郎",
+         *           "hop": 1,
+         *           "degree": 2,
+         *           "tags": []
+         *         }
+         *       ],
+         *       "edges": [
+         *         {
+         *           "source": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *           "target": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+         *           "strength": 0
+         *         }
+         *       ]
+         *     }
+         */
+        Network: {
+            /** @description 中心のピアの id（小文字。パスの id を大文字で指定しても小文字で返す） */
+            center: components["schemas"]["PeerId"];
+            /** @description 実際に使った depth（省略時は 2） */
+            depth: number;
+            nodes: components["schemas"]["NetworkNode"][];
+            edges: components["schemas"]["NetworkEdge"][];
         };
     };
     responses: {
-        /** @description DB に問い合わせできない */
+        /** @description 入力が正しくない（壊れた JSON 本文・JSON でない本文・形の合わない値・途中までしか読めなかった本文を含む） */
+        ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "VALIDATION_ERROR",
+                 *       "message": "入力が正しくありません"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description ログインしていない。Cookie `scb_session` が送られてきたのに正しくない（署名が合わない・形が違う・期限切れ・そのピアが存在しない）場合は、
+         *     `Set-Cookie` で Cookie を消す（`Max-Age=0`）。Cookie が送られてこなかった場合は `Set-Cookie` を返さない
+         */
+        Unauthenticated: {
+            headers: {
+                /** @description Cookie が正しくなかった場合のみ。`scb_session=; Path=/api/v1; Max-Age=0; HttpOnly; SameSite=Lax` の形 */
+                "Set-Cookie"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "UNAUTHENTICATED",
+                 *       "message": "ログインしてください"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 指定した id のピアが存在しない */
+        PeerNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "PEER_NOT_FOUND",
+                 *       "message": "指定された人が見つかりません"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 本文が上限の大きさを超えた（上限はパスごとに記載） */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "REQUEST_REJECTED",
+                 *       "message": "リクエストを受け付けられません"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description DB に問い合わせできない（接続できない・起動時のマイグレーション未完了） */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -80,7 +538,14 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /**
+         * @description ピアの id。uuid の形（8-4-4-4-12 桁の16進数。大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+         *     形が正しくても該当するピアがいなければ 404 `PEER_NOT_FOUND`。応答の id は常に小文字。
+         * @example 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+         */
+        PeerIdPath: components["schemas"]["PeerIdInput"];
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -111,6 +576,345 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listPeers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ピアの一覧 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "peers": [
+                     *         {
+                     *           "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *           "name": "鈴木 一郎",
+                     *           "affiliation": "地域の IT 企業",
+                     *           "subnet": "IT"
+                     *         },
+                     *         {
+                     *           "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *           "name": "佐藤 花子",
+                     *           "affiliation": "市民活動センター",
+                     *           "subnet": "パブリック"
+                     *         },
+                     *         {
+                     *           "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *           "name": "山田 太郎",
+                     *           "affiliation": "まちづくり NPO",
+                     *           "subnet": "熊本ヴォルターズ"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PeerList"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "peerId": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description ログインした。本文は `GET /me` と同じ */
+            200: {
+                headers: {
+                    /**
+                     * @description `scb_session=<署名付きの値>; Path=/api/v1; Max-Age=604800; HttpOnly; SameSite=Lax` の形（属性の並び順は問わない）。
+                     *     値の作り方は ADR 0007。値そのものは仕様に書かない
+                     */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "peer": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "pendingInboxCount": 3
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            404: components["responses"]["PeerNotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ログアウトした（本文なし） */
+            204: {
+                headers: {
+                    /** @description `scb_session=; Path=/api/v1; Max-Age=0; HttpOnly; SameSite=Lax` の形（属性の並び順は問わない） */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ログイン中のピア */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "peer": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "pendingInboxCount": 3
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getPeer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアの id。uuid の形（8-4-4-4-12 桁の16進数。大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当するピアがいなければ 404 `PEER_NOT_FOUND`。応答の id は常に小文字。
+                 * @example 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                 */
+                id: components["parameters"]["PeerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ピアの詳細 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *       "name": "佐藤 花子",
+                     *       "affiliation": "市民活動センター",
+                     *       "area": "熊本市",
+                     *       "bio": "子ども食堂の運営を手伝っています。",
+                     *       "subnet": "パブリック",
+                     *       "tags": [
+                     *         {
+                     *           "category": "thought",
+                     *           "name": "地域を元気にしたい"
+                     *         },
+                     *         {
+                     *           "category": "skill",
+                     *           "name": "データ分析"
+                     *         },
+                     *         {
+                     *           "category": "activity",
+                     *           "name": "子ども食堂"
+                     *         }
+                     *       ],
+                     *       "degree": 2,
+                     *       "relationToMe": {
+                     *         "hop": 2,
+                     *         "similarity": 0.5,
+                     *         "mutualConnections": [
+                     *           {
+                     *             "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *             "name": "鈴木 一郎",
+                     *             "affiliation": "地域の IT 企業",
+                     *             "subnet": "IT"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PeerDetail"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["PeerNotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getPeerNetwork: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 中心から何ホップまで含めるか。`1`・`2`・`3` のいずれか（1文字の数字）。省略時は 2。
+                 *     それ以外（`0`、`4`、`01`、`1.5`、`abc`、空文字など）は 400 `VALIDATION_ERROR`。
+                 *     `depth` を2回以上指定した場合（例 `?depth=1&depth=3`）も、値にかかわらず 400 `VALIDATION_ERROR`。
+                 *     入力の検証は存在の確認より先のため、id が存在しない uuid でも `depth` が不正なら 400。
+                 * @example 3
+                 */
+                depth?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description ピアの id。uuid の形（8-4-4-4-12 桁の16進数。大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当するピアがいなければ 404 `PEER_NOT_FOUND`。応答の id は常に小文字。
+                 * @example 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                 */
+                id: components["parameters"]["PeerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description グラフ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "center": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *       "depth": 2,
+                     *       "nodes": [
+                     *         {
+                     *           "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *           "name": "山田 太郎",
+                     *           "hop": 0,
+                     *           "degree": 1,
+                     *           "tags": [
+                     *             {
+                     *               "category": "thought",
+                     *               "name": "地域を元気にしたい"
+                     *             },
+                     *             {
+                     *               "category": "skill",
+                     *               "name": "データ分析"
+                     *             },
+                     *             {
+                     *               "category": "activity",
+                     *               "name": "地域イベント運営"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "id": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *           "name": "鈴木 一郎",
+                     *           "hop": 1,
+                     *           "degree": 2,
+                     *           "tags": [
+                     *             {
+                     *               "category": "thought",
+                     *               "name": "地域を元気にしたい"
+                     *             },
+                     *             {
+                     *               "category": "skill",
+                     *               "name": "Web制作"
+                     *             },
+                     *             {
+                     *               "category": "skill",
+                     *               "name": "データ分析"
+                     *             },
+                     *             {
+                     *               "category": "activity",
+                     *               "name": "子ども食堂"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *           "name": "佐藤 花子",
+                     *           "hop": 2,
+                     *           "degree": 2,
+                     *           "tags": [
+                     *             {
+                     *               "category": "thought",
+                     *               "name": "地域を元気にしたい"
+                     *             },
+                     *             {
+                     *               "category": "skill",
+                     *               "name": "データ分析"
+                     *             },
+                     *             {
+                     *               "category": "activity",
+                     *               "name": "子ども食堂"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "edges": [
+                     *         {
+                     *           "source": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *           "target": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *           "strength": 0.4
+                     *         },
+                     *         {
+                     *           "source": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *           "target": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *           "strength": 0.75
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Network"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["PeerNotFound"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

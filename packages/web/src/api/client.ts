@@ -1,8 +1,5 @@
 // API クライアント。応答の形を ApiClientError にそろえ、画面側が分岐しやすくする（ADR 0005）
-import type { ApiError } from '@scb/shared';
-
-/** API のベースパス。Vite のプロキシ経由で同じオリジンから呼ぶ */
-const API_BASE = '/api/v1';
+import { API_BASE_PATH, type ApiError } from '@scb/shared';
 
 /** Web クライアントの内部で作るコード。API は返さないので openapi.yaml には載せない（ADR 0005） */
 export const API_UNREACHABLE = 'API_UNREACHABLE';
@@ -27,6 +24,11 @@ export class ApiClientError extends Error {
   }
 }
 
+/** ログインが切れた（または無い）ことを表す応答か。401 はどの API でも同じ扱いにする（app-shell.md §7） */
+export function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiClientError && err.status === 401;
+}
+
 function unreachable(status: number): ApiClientError {
   return new ApiClientError(status, API_UNREACHABLE, UNREACHABLE_MESSAGE);
 }
@@ -46,21 +48,32 @@ async function readJsonOrUndefined(res: Response): Promise<unknown> {
   }
 }
 
+type Method = 'GET' | 'POST' | 'DELETE';
+
 /**
- * GET で API を呼び、本文の JSON を返す。
+ * API を呼び、2xx の応答を read で読んで返す。
  * 非2xx は ApiClientError を投げる。本文が Error 形式でなければ API_UNREACHABLE とする
  * （api 停止時に Vite のプロキシが本文の無い 500 番台を返すため）。
  * 上限（FETCH_TIMEOUT_MS）までに応答が無ければ通信を中断し、API_UNREACHABLE（status 0）とする
  */
-export async function apiGet<T>(path: string): Promise<T> {
+async function request<T>(
+  method: Method,
+  path: string,
+  body: unknown,
+  read: (res: Response) => Promise<T>,
+): Promise<T> {
   // AbortSignal.timeout ではなく setTimeout で中断する（応答後に clearTimeout でき、テストの偽の時計でも進むため）
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}${path}`, {
-        headers: { Accept: 'application/json' },
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      res = await fetch(`${API_BASE_PATH}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
     } catch {
@@ -68,13 +81,30 @@ export async function apiGet<T>(path: string): Promise<T> {
       throw unreachable(0);
     }
     if (!res.ok) {
-      const body = await readJsonOrUndefined(res);
-      if (isApiError(body)) throw new ApiClientError(res.status, body.code, body.message);
+      const errBody = await readJsonOrUndefined(res);
+      if (isApiError(errBody)) throw new ApiClientError(res.status, errBody.code, errBody.message);
       throw unreachable(res.status);
     }
-    // 2xx で本文が JSON でない場合の SyntaxError は呼び出し側で扱う（UI 仕様 §6）
-    return (await res.json()) as T;
+    return await read(res);
   } finally {
     clearTimeout(timer);
   }
+}
+
+// 2xx で本文が JSON でない場合の SyntaxError は呼び出し側で扱う（UI 仕様 §6）
+const readJson = async <T>(res: Response): Promise<T> => (await res.json()) as T;
+
+/** GET で API を呼び、本文の JSON を返す */
+export function apiGet<T>(path: string): Promise<T> {
+  return request('GET', path, undefined, (res) => readJson<T>(res));
+}
+
+/** POST で JSON の本文を送り、応答の JSON を返す */
+export function apiPost<T>(path: string, body: unknown): Promise<T> {
+  return request('POST', path, body, (res) => readJson<T>(res));
+}
+
+/** DELETE で API を呼び、応答の状態コードを返す（本文は読まない） */
+export function apiDelete(path: string): Promise<number> {
+  return request('DELETE', path, undefined, async (res) => res.status);
 }

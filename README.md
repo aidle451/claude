@@ -20,7 +20,7 @@
 3. `docker compose exec api npm run db:seed`
    - デモ用のダミーデータ（ピア50人・タグ30個など）を投入する。何度実行しても同じ状態に戻る
 4. 画面を開く
-   - 画面: http://localhost:5173 （ヘッダーに「SCB つながりマップ」「デモモード」、本文に「接続OK」と出れば成功）
+   - 画面: http://localhost:5173 （ログイン画面にデモユーザーの一覧が出て、下部の「サーバーとの接続」に「接続OK」と出れば成功。一覧から人を選ぶとログインし、同心円のグラフが出る）
    - API: http://localhost:3000/api/v1 （例: `curl -s localhost:3000/api/v1/health` → `{"status":"ok","db":"ok"}`）
 
 ## よく使うコマンド
@@ -50,7 +50,7 @@
 
 ## 困った時
 - `up` が「未設定です。scripts/init-env.sh を実行してください」で止まる → 起動手順 1 を実行する
-- 画面に「データベースに接続できません」 → `docker compose ps` で db が healthy か確かめる。DB が戻れば再読み込みで「接続OK」に戻る
+- 画面に「データベースに接続できません」 → `docker compose ps` で db が healthy か確かめる。DB が戻れば、画面の「もう一度読み込む」かページの再読み込みで元に戻る
 - 画面に「APIに接続できません」 → `docker compose logs api` で api が起動しているか確かめる
 - `up --wait` が約2分待ってから api の unhealthy で失敗し、`docker compose logs api` に「データベースの認証に失敗したため起動を中止します」 → 環境変数ファイルを作り直して DB のボリュームのパスワードと合わなくなっている。`docker compose down -v` で DB のボリュームも作り直し、起動手順 2〜3 を実行する（DB のデータは消えるので、シードで戻す）
 - 依存を追加・変更した後に api が「モジュールが見つからない」で止まる、または画面が崩れる → `docker compose restart api web`

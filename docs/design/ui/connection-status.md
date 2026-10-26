@@ -5,6 +5,7 @@
 - 実装: Task 6（`packages/web/src/App.tsx`）。トークンは `packages/web/src/styles/tokens.css`
 - 位置づけ: Sprint 0 の唯一の画面。Sprint 1 で3ペイン（PC）／全画面グラフ＋下タブ（スマホ）に発展させる。ヘッダーはそのまま引き継ぐ
 - 状態: **確定（Sprint 0 デザイン R3）**
+- Sprint 1 での扱い（Sprint 1 デザイン R1）: このカードは **ログイン画面の下部** に置く（`login.md`、`errors.md` §1）。見出し・主文言・補足・`data-state`・見た目は変えない。ログイン後の画面には置かず、`GET /health` も呼ばない。ヘッダーの右側（§5）には Sprint 1 で名前とログアウトを置く（`app-shell.md` §5。スマホも Sprint 1 だけ置く）
 - 改訂: R2（reviewer UI レビュー R2 の反映。失敗の行き先の統一、空の主文言の禁止、DB不可を赤にそろえる、値のトークン化）／R3（タイトルの折り返しを許す、`box-sizing: border-box` の明記、`data-state` の必須化、見出し・色・HTML 骨組みの追記）
 
 ## 1. 画面の構成
@@ -59,7 +60,8 @@ health の結果を4つの状態に分ける。主文言は受入条件と完全
 | API不可（`api-error`） | `ApiClientError` の `code` が `API_UNREACHABLE`（fetch の失敗、`fetch` が5秒以内に応答しない（打ち切り。ADR 0005、受入条件 S0-1-46）、非2xx で本文が `{code,message}` でない：空・テキスト・HTML） | `APIに接続できません`（固定） | `しばらくしてから、ページを再読み込みしてください` | 文字 `--color-error-fg`、背景 `--color-error-bg`、左の線 `--color-error-border` | 丸の中に× |
 | その他のエラー（`api-error`） | (1) 上記以外の `code` の `ApiClientError`（例 `INTERNAL_ERROR`）、(2) `ApiClientError` 以外の例外（例: 200 だが本文が JSON でなく `res.json()` が投げる `SyntaxError`、想定外の `TypeError`） | (1) `message` が空でなければ `message`、空なら `APIに接続できません`。(2) `APIに接続できません` | `しばらくしてから、ページを再読み込みしてください` | API不可と同じ | API不可と同じ（丸の中に×） |
 
-- 「その他のエラー」は独自の状態を作らず、`api-error` の見た目で出す。`data-state` の値は `checking | ok | db-error | api-error` の4つのまま
+- 「その他のエラー」は独自の状態を作らず、`api-error` の見た目で出す。このカードの `data-state` の値は `checking | ok | db-error | api-error` の4つのまま
+- （Sprint 1 サイクル2で追記）同じ部品 `.status` を Sprint 1 の一覧・グラフ・詳細で使い回す時は、出すものが無い時の値 **`idle`** を加えた5つになる（`errors.md` §2）。このカードでは `idle` を使わない
 - 文字の注意
   - `確認中…` の「…」は1文字の三点リーダー（U+2026）。ピリオド3つや中黒にしない
   - `接続OK` の `OK` は半角英大文字。`APIに接続できません` の `API` も半角

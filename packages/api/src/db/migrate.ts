@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type pg from 'pg';
+import { errorChain } from '../error-chain';
 import { LOCK_KEYS, acquireLock, releaseLock } from './advisory-lock';
 
 /** drizzle-kit が生成した SQL の置き場所（リポジトリ直下の db/migrations） */
@@ -57,27 +58,8 @@ function isSingleConnectionError(err: Error): boolean {
 
 /**
  * DB に接続できないことによる失敗なら true（起動を続けて再試行する）。
- * Node.js の接続処理や Drizzle はエラーを包むため、cause と AggregateError の errors もたどる。
- * 循環した参照で止まらないよう、一度見たエラーは飛ばす
+ * Node.js の接続処理や Drizzle はエラーを包むため、cause と AggregateError の errors もたどる（errorChain。T1-3）
  */
 export function isConnectionError(err: unknown): boolean {
-  const seen = new Set<unknown>();
-  const stack: unknown[] = [err];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!(current instanceof Error) || seen.has(current)) {
-      continue;
-    }
-    seen.add(current);
-    if (isSingleConnectionError(current)) {
-      return true;
-    }
-    if (current.cause !== undefined) {
-      stack.push(current.cause);
-    }
-    if (current instanceof AggregateError && Array.isArray(current.errors)) {
-      stack.push(...(current.errors as unknown[]));
-    }
-  }
-  return false;
+  return errorChain(err).some((current) => current instanceof Error && isSingleConnectionError(current));
 }

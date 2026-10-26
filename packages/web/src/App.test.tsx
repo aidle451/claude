@@ -1,8 +1,11 @@
 // 接続状態画面のテスト。fetch をモックする
 // 受入条件 S0-1-20〜24, 36, 37（docs/design/ui/connection-status.md §2・§3）
+// Sprint 1（T1-5-04 (1)）: 接続状態のカードはログイン画面の下部に移る。App 全体を描画する形のまま、
+// GET /me を 401（未ログイン）、GET /peers を一覧に差し替え、health だけを各テストの impl で決める
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { stubMatchMedia } from './test/fake-api';
 
 const HINT = 'しばらくしてから、ページを再読み込みしてください';
 
@@ -13,9 +16,35 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+/** ログイン画面を出すための応答（GET /me は 401、GET /peers は1人の一覧） */
+function loginScreenResponse(input: RequestInfo | URL): Response | undefined {
+  const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+  if (url === '/api/v1/me') {
+    return jsonResponse(401, { code: 'UNAUTHENTICATED', message: 'ログインしてください' });
+  }
+  if (url === '/api/v1/peers') {
+    return jsonResponse(200, {
+      peers: [
+        {
+          id: '3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01',
+          name: '山田 太郎',
+          affiliation: 'まちづくり NPO',
+          subnet: '熊本ヴォルターズ',
+        },
+      ],
+    });
+  }
+  return undefined;
+}
+
 function mockFetch(impl: typeof fetch) {
   // fetch の型を明示し、mock.calls の引数の型を fetch と同じにする（引数なしの impl から推論すると空の組になるため）
-  const fn = vi.fn<typeof fetch>(impl);
+  // /me・/peers はログイン画面を出すための固定の応答にし、それ以外（health）を impl に任せる（T1-5-04 (1)）
+  const fn = vi.fn<typeof fetch>((input, init) => {
+    const fixed = loginScreenResponse(input);
+    if (fixed) return Promise.resolve(fixed);
+    return impl(input, init);
+  });
   vi.stubGlobal('fetch', fn);
   return fn;
 }
@@ -24,6 +53,12 @@ function mockFetch(impl: typeof fetch) {
 function stateOf(el: HTMLElement): string | null {
   return el.closest('[role="status"]')?.getAttribute('data-state') ?? null;
 }
+
+// jsdom には matchMedia が無い。PC・スマホの判定を App の最上位で読む実装でも、
+// このファイルの Sprint 0 の確認が劣化と無関係の理由で落ちないよう、既定で PC 幅に差し替える
+beforeEach(() => {
+  stubMatchMedia(true);
+});
 
 afterEach(() => {
   cleanup();
@@ -58,7 +93,7 @@ describe('App', () => {
     expect(stateOf(msg)).toBe('ok');
     expect(screen.queryByText('確認中…')).toBeNull();
     expect(screen.queryByText(HINT)).toBeNull();
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/v1\/health$/);
+    expect(fetchMock.mock.calls.some((c) => /\/api\/v1\/health$/.test(String(c[0])))).toBe(true);
   });
 
   it('S0-1: health が 503（DB_UNAVAILABLE）なら応答の message「データベースに接続できません」を表示する（data-state=db-error）（S0-1-22）', async () => {

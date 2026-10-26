@@ -1,0 +1,656 @@
+/* ログイン・グラフ・詳細の画面のスタイル（docs/design/ui/login.md §5、graph.md §5、detail-pane.md §7）。
+   値は tokens.css の CSS 変数を使う。生の値の例外は docs/design/ui/README.md「アクセシビリティの原則」の例外だけ
+   （@media の 1024px・1023px、CSS のキーワードなど）。1本線の枠の太さは --border-width */
+
+/* ===== ログイン画面（login.md §5） ===== */
+.login-main {
+  padding: var(--space-5) var(--space-4) var(--space-6);
+}
+
+.login-card {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.login-card__title {
+  margin: var(--space-0) var(--space-0) var(--space-2);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.login-card__lead {
+  margin: var(--space-0) var(--space-0) var(--space-4);
+  color: var(--color-text-sub);
+}
+
+.login-filter__label {
+  display: block;
+  font-weight: var(--font-weight-bold);
+}
+
+.login-filter__input {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.login-filter__example,
+.login-count {
+  margin: var(--space-1) var(--space-0) var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.login-error > p {
+  margin: var(--space-0);
+}
+
+.login-error:not(:empty) {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--color-error-border);
+  border-radius: var(--radius-md);
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
+.login-error__message {
+  font-weight: var(--font-weight-bold);
+}
+
+.login-error__hint {
+  font-size: var(--font-size-sm);
+}
+
+.login-error .button-sub {
+  margin-top: var(--space-2);
+}
+
+.login-card .status:not([data-state='idle']) {
+  margin-top: var(--space-3);
+}
+
+.login-empty {
+  margin: var(--space-4) var(--space-0) var(--space-0);
+  color: var(--color-text-sub);
+}
+
+.peer-group__title {
+  margin: var(--space-4) var(--space-0) var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.peer-list,
+.person-list,
+.chip-list,
+.tag-list {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.peer-list > li + li {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.peer-option {
+  display: block;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.peer-option:hover {
+  background: var(--color-surface-muted);
+}
+
+.peer-option__name {
+  display: block;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.peer-option__sub {
+  display: block;
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* 送信中（二重送信を防ぐ）。フォーカス枠は出したまま */
+.peer-option[aria-disabled='true'] {
+  color: var(--color-text-sub);
+  cursor: not-allowed;
+}
+
+.peer-option[aria-disabled='true']:hover {
+  background: var(--color-surface);
+}
+
+.login-main .status-card {
+  margin-top: var(--space-5);
+}
+
+/* ===== メイン画面の本文（graph.md §5）。スマホは縦に並べ、ページ全体をスクロールする ===== */
+.main-layout {
+  display: block;
+}
+
+.graph-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.graph-center {
+  margin: var(--space-0);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.graph-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.graph-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.graph-summary__title {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.graph-summary__loading {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+}
+
+.graph-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-0);
+}
+
+.graph-summary__item {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.graph-summary dt,
+.graph-summary dd {
+  margin: var(--space-0);
+}
+
+.graph-summary dd {
+  font-weight: var(--font-weight-bold);
+}
+
+/* 重ねる台。大きさ・枠はここに付け、キャンバスは台いっぱい（graph.md §2.3） */
+.graph-stage {
+  position: relative;
+  height: var(--graph-height-mobile);
+  min-height: var(--graph-min-height);
+  /* 縦向きは左右いっぱい（図は幅で大きさが決まるため、ペインの余白も図に回す） */
+  margin-inline: calc(-1 * var(--space-4));
+  border-block: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.graph-canvas {
+  position: absolute;
+  inset: var(--space-0);
+}
+
+/* 状態の重ね場所。キャンバスの操作を邪魔しないよう、中のボタンだけ押せるようにする */
+.graph-state {
+  position: absolute;
+  inset: var(--space-0) var(--space-0) auto;
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.graph-state button {
+  pointer-events: auto;
+}
+
+.graph-message {
+  color: var(--color-text-sub);
+}
+
+.graph-message__empty {
+  display: block;
+  margin-top: var(--space-2);
+  text-align: center;
+}
+
+.graph-selection {
+  margin: var(--space-0);
+  overflow-wrap: anywhere;
+}
+
+.graph-legend {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-0);
+  padding: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
+  list-style: none;
+}
+
+/* 開閉の印（▶）を残すため display は既定（list-item）のままにする */
+.graph-people__summary {
+  min-height: var(--tap-min);
+  padding-block: var(--space-2);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.graph-people__note {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+}
+
+.graph-people__title {
+  margin: var(--space-3) var(--space-0) var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.person-list__item {
+  display: flex;
+  align-items: stretch;
+}
+
+.person-option {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-0) var(--space-2);
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-left: var(--status-accent-width) solid transparent;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.person-option:hover {
+  background: var(--color-surface-muted);
+}
+
+/* 選択中は背景と左の線（色だけに頼らない） */
+.person-option[aria-current='true'] {
+  border-left-color: var(--color-text);
+  background: var(--color-selected-bg);
+}
+
+.person-option__sub {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.person-option__jump,
+.graph-selection__jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  color: var(--color-link);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+/* ===== 詳細ペイン（detail-pane.md §7） ===== */
+.detail-pane {
+  min-width: 0;
+  padding: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.detail-pane__title {
+  margin: var(--space-0) var(--space-0) var(--space-2);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.detail-pane__empty {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+}
+
+.detail__name {
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.self-badge {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-self-bg);
+  color: var(--color-self-strong);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.detail__note {
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  color: var(--color-text-sub);
+}
+
+.detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.detail__actions .button-main {
+  width: 100%;
+}
+
+.detail__heading {
+  margin: var(--space-5) var(--space-0) var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.relation,
+.relation-self {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+}
+
+.relation {
+  background: var(--color-relation-bg);
+}
+
+.relation .detail__heading {
+  margin-top: var(--space-0);
+}
+
+.relation-self {
+  margin-bottom: var(--space-0);
+  background: var(--color-self-bg);
+  color: var(--color-self-strong);
+  font-weight: var(--font-weight-bold);
+}
+
+.relation__list,
+.profile,
+.tag-groups {
+  margin: var(--space-0);
+}
+
+.relation__item + .relation__item {
+  margin-top: var(--space-4);
+}
+
+.relation__list dt,
+.profile dt,
+.tag-groups dt {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.relation__list dd,
+.profile dd,
+.tag-groups dd {
+  margin: var(--space-0);
+  overflow-wrap: anywhere;
+}
+
+.relation__main {
+  display: block;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.relation__sub {
+  display: block;
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.meter {
+  display: block;
+  width: 100%;
+  max-width: var(--meter-max-width);
+  height: var(--meter-height);
+  margin: var(--space-1) var(--space-0);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-meter-track);
+}
+
+.meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--color-meter-fill);
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.person-chip {
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.person-chip:hover {
+  background: var(--color-surface-muted);
+}
+
+.profile__item + .profile__item,
+.tag-groups__item + .tag-groups__item {
+  margin-top: var(--space-2);
+}
+
+.profile__value--multiline {
+  white-space: pre-line;
+}
+
+.value-unset,
+.value-none {
+  color: var(--color-text-sub);
+}
+
+p.value-unset {
+  margin: var(--space-0);
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.tag {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+}
+
+.tag[data-category='thought'] {
+  background: var(--color-tag-thought-bg);
+  color: var(--color-tag-thought-fg);
+}
+
+.tag[data-category='skill'] {
+  background: var(--color-tag-skill-bg);
+  color: var(--color-tag-skill-fg);
+}
+
+.tag[data-category='activity'] {
+  background: var(--color-tag-activity-bg);
+  color: var(--color-tag-activity-fg);
+}
+
+/* ===== スマホの横向き（スマホを横にした時と、PC の画面を大きく拡大した時。graph.md §5） ===== */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .graph-stage {
+    width: min(var(--graph-height-landscape), calc(100% - 2 * var(--graph-scroll-gutter)));
+    height: var(--graph-height-landscape);
+    margin-inline: auto;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+}
+
+/* ===== PC（1024px 以上）: グラフ｜詳細 の2ペイン。各ペインが自分の中で縦にスクロールする ===== */
+@media (min-width: 1024px) {
+  .login-main {
+    padding: var(--space-7) var(--space-0) var(--space-6);
+  }
+
+  .login-card,
+  .login-main .status-card {
+    max-width: var(--login-max-width);
+    margin-inline: auto;
+  }
+
+  .login-card {
+    padding: var(--space-5);
+    box-shadow: var(--shadow-md);
+  }
+
+  .login-card__title {
+    font-size: var(--font-size-2xl);
+  }
+
+  .app[data-screen='main'] {
+    height: 100dvh;
+  }
+
+  .main-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--pane-right-width);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .graph-pane {
+    padding: var(--space-4) var(--space-5);
+    overflow-y: auto;
+  }
+
+  .graph-center {
+    font-size: var(--font-size-xl);
+  }
+
+  .graph-toolbar__actions {
+    margin-left: auto;
+  }
+
+  /* キャンバスが残りの高さを使う */
+  .graph-stage {
+    flex: 1 1 auto;
+    height: auto;
+    margin-inline: var(--space-0);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  /* 選んでいない時も1行分の高さを残し、キャンバスの大きさが変わって図が作り直されるのを防ぐ */
+  .graph-selection {
+    min-height: calc(var(--font-size-md) * var(--line-height-body));
+  }
+
+  .graph-legend {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-5);
+    min-height: calc(var(--font-size-sm) * var(--line-height-body) * 2);
+  }
+
+  .graph-people[open] .graph-people__body {
+    max-height: var(--graph-people-max-height);
+    overflow-y: auto;
+  }
+
+  .detail-pane {
+    padding: var(--space-5);
+    border-top: none;
+    border-left: var(--border-width) solid var(--color-border);
+    overflow-y: auto;
+  }
+
+  .detail__name {
+    font-size: var(--font-size-2xl);
+  }
+
+  .detail__actions .button-main {
+    width: auto;
+  }
+
+  .relation__list,
+  .profile,
+  .tag-groups {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+  }
+
+  /* dt・dd の組の入れ物を grid の並びから外し、DOM の順のまま横に並べる */
+  .relation__item,
+  .profile__item,
+  .tag-groups__item {
+    display: contents;
+  }
+}

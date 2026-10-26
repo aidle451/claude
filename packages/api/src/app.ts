@@ -1,25 +1,54 @@
-// API アプリケーションの組み立て。依存（DB の確認など）は外から注入し、テストで差し替えられるようにする
-import type { ApiError } from '@scb/shared';
+// API アプリケーションの組み立て。依存（DB・時計・署名鍵など）は外から注入し、テストで差し替えられるようにする（ADR 0007）
+import { API_BASE_PATH, ERROR_CODE, apiError } from '@scb/shared';
 import { Hono } from 'hono';
+import type { Db } from './db/client';
+import { toErrorResponse } from './error-response';
 import { logError } from './log';
+import { createDbAccess } from './repo/guard';
 import { healthRoute, type CheckDb } from './routes/health';
+import { peerRoutes } from './routes/peers';
+import { sessionRoutes } from './routes/session';
 
-export type AppDeps = { checkDb: CheckDb };
+/** health だけを使う依存（Sprint 0 のテストはこれだけで createApp を呼ぶ） */
+type HealthDeps = { checkDb: CheckDb };
 
-export const API_BASE_PATH = '/api/v1';
+/** 業務 API の依存（ADR 0007「createApp の依存」） */
+export type BusinessDeps = {
+  /** 起動時のマイグレーションが終わったか。false の間、業務 API は問い合わせずに 503 */
+  isMigrated: () => boolean;
+  /** 業務 API が DB を読む入口（ログインの確認のピアの存在確認を含む） */
+  db: Db;
+  /** Cookie の署名鍵 */
+  sessionKey: string;
+  /** 現在時刻（UNIX 時刻のミリ秒。Date.now と同じ） */
+  now: () => number;
+};
 
-const NOT_FOUND: ApiError = { code: 'NOT_FOUND', message: '指定されたAPIは存在しません' };
-const INTERNAL_ERROR: ApiError = { code: 'INTERNAL_ERROR', message: 'サーバーでエラーが発生しました' };
+export type AppDeps = HealthDeps | (HealthDeps & BusinessDeps);
+
+function hasBusinessDeps(deps: AppDeps): deps is HealthDeps & BusinessDeps {
+  return 'db' in deps;
+}
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   app.route(`${API_BASE_PATH}/health`, healthRoute(deps.checkDb));
 
-  // Hono の既定は text/plain のため、全パス共通で Error 形式にそろえる（ADR 0005）
-  app.notFound((c) => c.json(NOT_FOUND, 404));
+  if (hasBusinessDeps(deps)) {
+    const { sessionKey, now } = deps;
+    const access = createDbAccess(deps.db, deps.isMigrated);
+    app.route(API_BASE_PATH, sessionRoutes({ access, sessionKey, now }));
+    app.route(API_BASE_PATH, peerRoutes({ access, sessionKey, now }));
+  }
+
+  // Hono の既定は text/plain のため、全パス共通で Error 形式にそろえる（ADR 0005）。未対応メソッドもここで 404
+  app.notFound((c) => c.json(apiError(ERROR_CODE.NOT_FOUND), 404));
   app.onError((err, c) => {
-    logError('捕捉されない例外が発生しました', err);
-    return c.json(INTERNAL_ERROR, 500);
+    const { status, code, log } = toErrorResponse(err);
+    if (log !== undefined) {
+      logError(log, err);
+    }
+    return c.json(apiError(code), status);
   });
   return app;
 }

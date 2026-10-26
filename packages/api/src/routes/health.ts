@@ -1,5 +1,5 @@
 // ヘルスチェック（ADR 0005）
-import type { ApiError, HealthResponse } from '@scb/shared';
+import { ERROR_CODE, apiError, type HealthResponse } from '@scb/shared';
 import { Hono } from 'hono';
 
 /** DB に問い合わせできるか。false も例外も「できない」とみなす */
@@ -7,7 +7,7 @@ export type CheckDb = () => Promise<boolean>;
 
 // 応答の形は spec/openapi.yaml から生成した型で縛る（仕様と実装のずれを型チェックで検知するため）
 const HEALTH_OK: HealthResponse = { status: 'ok', db: 'ok' };
-const DB_UNAVAILABLE: ApiError = { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' };
+const DB_UNAVAILABLE = apiError(ERROR_CODE.DB_UNAVAILABLE);
 
 /**
  * ping の上限（ミリ秒）。DB が停止ではなく無応答（一時停止・スリープ復帰直後など）の時、

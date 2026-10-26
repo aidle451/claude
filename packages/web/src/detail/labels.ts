@@ -1,0 +1,41 @@
+// 詳細ペインの文言を決める純関数（detail-pane.md §3・§4・§8）
+import type { TagCategory } from '@scb/shared';
+
+/** 何次か（自分が基準）。hop 0（自分）は使わない（「これはあなたです。」を出すため） */
+export function hopLabel(hop: number | null): { main: string; sub: string } {
+  switch (hop) {
+    case 1:
+      return { main: 'あなたから1次', sub: '直接のつながりです' };
+    case 2:
+      return { main: 'あなたから2次', sub: '知り合いの知り合いです' };
+    case 3:
+      return { main: 'あなたから3次', sub: '知り合いの知り合いの、その先の人です' };
+    default:
+      return { main: 'あなたから3次より遠い', sub: '3次までのつながりでは届かない人です' };
+  }
+}
+
+/** 似ている度の百分率（整数。「%」は半角） */
+export function similarityPercent(similarity: number): string {
+  return `${Math.round(Math.min(Math.max(similarity, 0), 1) * 100)}%`;
+}
+
+/** 空白だけの値も未登録とみなす */
+export function isUnset(value: string): boolean {
+  return value.trim() === '';
+}
+
+export const TAG_CATEGORIES: readonly { category: TagCategory; label: string }[] = [
+  { category: 'thought', label: '思い' },
+  { category: 'skill', label: '技術' },
+  { category: 'activity', label: '活動' },
+];
+
+/**
+ * 「つながりを見る」のボタン（§4）。詳細の人が今の中心なら出さない（null）。
+ * 自分の詳細で中心が自分以外なら、自分に戻す操作として「自分のつながりを見る」を出す
+ */
+export function networkButtonLabel(detailId: string, centerId: string, selfId: string): string | null {
+  if (detailId === centerId) return null;
+  return detailId === selfId ? '自分のつながりを見る' : 'この人のつながりを見る';
+}

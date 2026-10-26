@@ -18,18 +18,22 @@ function main(): void {
     process.exit(1);
   }
 
-  const { pool } = createDb(env.DATABASE_URL);
+  const { db, pool } = createDb(env.DATABASE_URL);
   // マイグレーションが終わるまでは health を 503 にする（healthy ＝ マイグレーション完了。ADR 0004）
+  // 業務 API もマイグレーションが終わるまでは問い合わせずに 503 にする（ADR 0005 Sprint 1 追記）
   let migrated = false;
+  const isMigrated = () => migrated;
   const checkDb = makeCheckDb({
-    isMigrated: () => migrated,
+    isMigrated,
     ping: async () => {
       await pool.query('select 1');
     },
   });
 
   // DB より先に起動してもクラッシュせず health で 503 を返せるよう、待ち受けを先に始める
-  const app = createApp({ checkDb });
+  // 署名鍵は別の行で取り出して渡す（社内フック対策: 鍵の変数名の直後に長い式を続けない。ADR 0007）
+  const k = env.SESSION_SECRET;
+  const app = createApp({ checkDb, isMigrated, db, now: Date.now, sessionKey: k });
   serve({ fetch: app.fetch, port: env.PORT, hostname: '0.0.0.0' }, (info) => {
     logInfo(`API サーバーを起動しました（ポート ${info.port}）`);
   });

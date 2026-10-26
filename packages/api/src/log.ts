@@ -1,20 +1,17 @@
 // ログ出力の共通処理（ADR 0005・0006）
 // 例外のメッセージやスタックには接続 URL などが含まれうるため出さず、日本語の説明とエラーの code だけを出す
+import { errorChain } from './error-chain';
 
 /**
  * 例外から code（SQLSTATE や Node.js のエラーコード）だけを取り出す。無ければ undefined。
- * Drizzle などが元の例外を cause に包むため、cause もたどる（循環で止まらないよう一度見たものは飛ばす）
+ * Drizzle などが元の例外を cause に包むため、errorChain で外側から順にたどり、最初に見つかったものを返す（AggregateError の errors は見ない。Sprint 0 の動き）
  */
 export function errorCode(err: unknown): string | undefined {
-  const seen = new Set<unknown>();
-  let current: unknown = err;
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current);
+  for (const current of errorChain(err, { followAggregate: false })) {
     const code = (current as { code?: unknown }).code;
     if (typeof code === 'string' && /^[A-Za-z0-9_]+$/.test(code)) {
       return code;
     }
-    current = (current as { cause?: unknown }).cause;
   }
   return undefined;
 }

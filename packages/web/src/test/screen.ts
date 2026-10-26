@@ -1,0 +1,100 @@
+// 画面のテストの共通の操作（画面仕様 docs/design/ui/ の要素・文言に合わせる）
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect } from 'vitest';
+import { NAME, type Who } from './fixtures';
+
+/** 最上位の data-screen の値（app-shell.md §1） */
+export function currentScreen(): string | null {
+  return document.querySelector('[data-screen]')?.getAttribute('data-screen') ?? null;
+}
+
+export async function waitForScreen(name: 'boot' | 'boot-error' | 'login' | 'main') {
+  await waitFor(() => expect(currentScreen()).toBe(name));
+}
+
+/** ログイン画面の見出し */
+export const LOGIN_TITLE = 'デモユーザーを選んでログイン';
+
+/** 中心の見出しの文言（graph.md §2.1） */
+export function centerTitle(who: Who): string {
+  return who === 'self' ? `中心: ${NAME.self}（あなた）` : `中心: ${NAME[who]}さん`;
+}
+
+/** グラフのペイン（graph.md §1.3） */
+export function graphPane(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.graph-pane');
+  if (!el) throw new Error('.graph-pane がありません');
+  return el;
+}
+
+/** 詳細のペイン（detail-pane.md §2.1） */
+export function detailPane(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('#detail');
+  if (!el) throw new Error('#detail がありません');
+  return el;
+}
+
+/** グラフの場所の状態表示 .status（graph.md §2.3） */
+export function graphStatus(): HTMLElement {
+  const el = graphPane().querySelector<HTMLElement>('.graph-state .status');
+  if (!el) throw new Error('.graph-state .status がありません');
+  return el;
+}
+
+/** 詳細ペインの状態表示 .status */
+export function detailStatus(): HTMLElement {
+  const el = detailPane().querySelector<HTMLElement>('.status');
+  if (!el) throw new Error('詳細の .status がありません');
+  return el;
+}
+
+/** 「図の人を一覧で選ぶ」（graph.md §2.6） */
+export function peopleList(): HTMLDetailsElement {
+  const el = graphPane().querySelector<HTMLDetailsElement>('details.graph-people');
+  if (!el) throw new Error('details.graph-people がありません');
+  return el;
+}
+
+/** 一覧の行のボタン（読み上げ名は「名前 つながり N人」。自分は「名前（あなた）…」） */
+export async function findPersonRow(who: Who): Promise<HTMLElement> {
+  const list = peopleList();
+  return within(list).findByRole('button', { name: new RegExp(`^${NAME[who]}`), hidden: true });
+}
+
+/** 一覧を開いて人を選ぶ（キャンバスを使わない選び方。S1-3-25） */
+export async function selectFromList(who: Who) {
+  const list = peopleList();
+  if (!list.open) {
+    const sum = list.querySelector('summary');
+    if (sum) fireEvent.click(sum);
+    // jsdom の <details> が summary の click で開かない場合に備え、属性でも開く
+    if (!list.open) {
+      act(() => {
+        list.open = true;
+        list.dispatchEvent(new Event('toggle'));
+      });
+    }
+  }
+  const row = await findPersonRow(who);
+  fireEvent.click(row);
+}
+
+/** 詳細の名前の見出し（h3）が出るまで待つ */
+export async function findDetailName(who: Who): Promise<HTMLElement> {
+  return within(detailPane()).findByRole('heading', { level: 3, name: new RegExp(NAME[who]) });
+}
+
+/** 中心の見出し（h2#graph-center-title）が指定の文言になるまで待つ */
+export async function waitForCenter(who: Who) {
+  await waitFor(() => {
+    const h = document.getElementById('graph-center-title');
+    expect(h?.textContent?.replace(/\s+/g, ' ').trim()).toBe(centerTitle(who));
+  });
+}
+
+/** 文字の空白をまとめる */
+export function text(el: Element | null | undefined): string {
+  return (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export { screen, within };
