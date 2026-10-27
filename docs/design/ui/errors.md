@@ -3,7 +3,7 @@
 - 対象: S1-1〜S1-4 のすべての API 呼び出しの失敗、Sprint 0 の接続状態の画面の扱い
 - 受入条件: S1-1-22、S1-1-24〜S1-1-26、S1-1-28、S1-2-25、S1-2-42、S1-3-24、T1-5-04
 - 関連: `connection-status.md`（Sprint 0 の部品）、`app-shell.md`、`login.md`、`graph.md`、`detail-pane.md`
-- 状態: サイクル2 デザイン（2026-10-26。状態表示が空の時の `data-state="idle"` を §2 に追加、読み込み中のまま止まらない理由（5秒の打ち切り）を §2 に明記、ログアウトの送信中を `aria-disabled` に §4）。R3 修正・サイクル1確定（再試行のボタンを押した後のフォーカスの規則を §2.2 に追加）。R2 で読み上げ領域を入れ子にしない規則を §2 に追加。README「Sprint 1 で決めること」1・2・4・7 の決定をここに書く
+- 状態: Sprint 2 サイクル1 デザイン（2026-10-27。Sprint 2 の場所を §2・§2.2・§3 の表に足した。規則・文言の形は変えていない。409 の誘いのエラーは補足なしで応答の message だけ）。サイクル2 デザイン（2026-10-26。状態表示が空の時の `data-state="idle"` を §2 に追加、読み込み中のまま止まらない理由（5秒の打ち切り）を §2 に明記、ログアウトの送信中を `aria-disabled` に §4）。R3 修正・サイクル1確定（再試行のボタンを押した後のフォーカスの規則を §2.2 に追加）。R2 で読み上げ領域を入れ子にしない規則を §2 に追加。README「Sprint 1 で決めること」1・2・4・7 の決定をここに書く
 
 ## 1. 方針（Sprint 0 の接続状態の画面の扱い）
 
@@ -23,7 +23,7 @@ Sprint 0 の状態表示（`.status`、`data-state`、アイコン、主文言�
 
 | `data-state` | いつ | 主文言 |
 |---|---|---|
-| `checking` | 読み込み中 | 場所ごとの文言（「読み込み中…」「一覧を読み込み中…」「つながりを読み込み中…」「詳細を読み込み中…」） |
+| `checking` | 読み込み中 | 場所ごとの文言（「読み込み中…」「一覧を読み込み中…」「つながりを読み込み中…」「詳細を読み込み中…」。Sprint 2:「インターフェースを読み込み中…」「誘える人を読み込み中…」「お知らせを読み込み中…」） |
 | `db-error` | `code` が `DB_UNAVAILABLE` | 応答の message（空なら「データベースに接続できません」） |
 | `api-error` | `API_UNREACHABLE`、それ以外の `code`（`PEER_NOT_FOUND`・`INTERNAL_ERROR` など）、`ApiClientError` 以外の例外 | `API_UNREACHABLE` と `ApiClientError` 以外は「APIに接続できません」。それ以外は応答の message（空なら「APIに接続できません」） |
 | `idle`（サイクル2で追加） | 出すものが無い時（成功・空の図・何も選んでいない詳細など）。入れ物だけを残す | なし（アイコン・主文言・補足を描かない） |
@@ -55,6 +55,9 @@ Sprint 0 の状態表示（`.status`、`data-state`、アイコン、主文言�
 | ログインの 404 | 「一覧を読み込み直す」 | `#login-title` | 一覧が成功すれば絞り込みの入力欄。一覧が失敗すれば「もう一度読み込む」 |
 | グラフ | 「もう一度読み込む」 | `#graph-center-title`（`graph.md` §6） | 中心が自分: 「もう一度読み込む」。中心が自分以外: 「自分を中心に戻す」→「もう一度読み込む」（2回目の Tab）。「全体を表示」はエラーの間 `disabled` なので止まらない |
 | 詳細 | 「もう一度読み込む」 | `#detail-title`（`detail-pane.md` §6） | 「もう一度読み込む」（エラーの間は名前・ボタン類を出さないため） |
+| ピアグループの詳細・お知らせ（Sprint 2） | 「もう一度読み込む」 | `#detail-title` | ピアグループの詳細:「もう一度読み込む」。お知らせ:「閉じる」→「もう一度読み込む」（2回目の Tab） |
+| 作るのインターフェース（Sprint 2） | 「もう一度読み込む」 | `#detail-title` | 名前 → 目的 →「もう一度読み込む」（入力欄はエラーの間も使えるため、3回目の Tab） |
+| 仲間を誘うの一覧（Sprint 2） | 「もう一度読み込む」 | 「仲間を誘う」の `<summary>` | 「もう一度読み込む」 |
 
 - 見出しのフォーカス枠は `app-shell.md` §4 のとおり（`:focus:not(:focus-visible)` の時だけ枠を消す）
 - テスト: 再試行のボタンを押した後、`document.activeElement` がその場所の見出しであること、再びエラーにした後も見出しのままで、`userEvent.tab()`（グラフで中心が自分以外なら2回）で再試行のボタンに届くことを確かめる
@@ -85,6 +88,15 @@ Sprint 0 の状態表示（`.status`、`data-state`、アイコン、主文言�
 | グラフ | `GET /peers/{id}/network` | キャンバスの上（`.graph-state` は `role` なしの入れ物） | 状態表示＋補足＋ボタン | `.status` の `role="status"`（空の文言・中心の切り替えの読み上げは別の `.graph-message`。`graph.md` §2.3） |
 | 詳細 | `GET /peers/{id}` | 詳細ペイン | 状態表示＋補足＋ボタン | `.status` の `role="status"`（成功の読み上げは別の領域。`detail-pane.md` §6） |
 | ログアウト | `DELETE /session` | ヘッダーの下の帯 | 帯（§4） | `role="alert"` |
+| ピアグループの詳細（Sprint 2） | `GET /peer-groups/{id}` | 詳細のペイン | 状態表示＋補足＋ボタン（404 はボタンなし） | `.status` の `role="status"`（`peer-group.md` §3.8） |
+| ピアグループを作る（Sprint 2） | `GET /interfaces` | 作るの表示の「インターフェース」の欄 | 状態表示＋補足＋ボタン | `role="status"`（`peer-group.md` §2.7） |
+| ピアグループを作る（Sprint 2） | `POST /peer-groups` | 作るの表示の上のエラー表示 | その場のエラー | `role="alert"`（`peer-group.md` §2.6） |
+| 仲間を誘う（Sprint 2） | `GET /peers` | 「仲間を誘う」の中 | 状態表示＋補足＋ボタン | `role="status"`（`peer-group.md` §4.4） |
+| 仲間を誘う（Sprint 2） | `POST /peer-groups/{id}/invitations` | 「仲間を誘う」の中 | その場のエラー | `role="alert"`（`peer-group.md` §4.3） |
+| お知らせ（Sprint 2） | `GET /notifications` | お知らせの表示 | 状態表示＋補足＋ボタン | `role="status"`（`notifications.md` §4） |
+| お知らせ（Sprint 2） | `POST /notifications/read` | お知らせの表示の上の一文 | 中立の一文（エラー色にしない・ボタンなし） | `role="status"`（`notifications.md` §3.3） |
+| お知らせ（Sprint 2） | `POST /group-invitations/{id}/accept`・`/decline` | その項目の中 | その場のエラー | `role="alert"`（`notifications.md` §3.4） |
+| 件数の取り直し・図の静かな取り直し（Sprint 2） | `GET /me`・`GET /peers/{id}/network` | 件数は出さない。図はグラフの場所（`graph.md` §4.2） | — | — |
 | どこでも | 401 | ログイン画面へ戻り、案内の帯 | `login.md` §3.4 | `role="status"` |
 
 - **その場のエラー**: 利用者の操作（ログイン・ログアウト）の直後の失敗。`role="alert"` で割り込んで読ませる。見た目は状態表示と同じエラー色（文字 `--color-error-fg`、背景 `--color-error-bg`、左の線 `--color-error-border`、角丸 `--radius-md`、内側 `--space-3`）。入れ物は常に置き、中身だけ入れ替える
@@ -110,7 +122,7 @@ Sprint 0 の状態表示（`.status`、`data-state`、アイコン、主文言�
 
 ## 5. 注意色を使わない（「Sprint 1 で決めること」7）
 - Sprint 1 では `--color-warning-*` を使わない。失敗はすべてエラー色、案内（ログアウトした・ログインが解除された）は中立色
-- 理由: 黄系はデモモード・検索候補・技術タグと意味が重なる。Sprint 1 には「注意」に当たる状態が無い
+- 理由: 黄系はデモモード・検索候補・技術のインターフェース（Sprint 1 の「技術タグ」）と意味が重なる。Sprint 2 でも使わない（誘いの「返事待ち」も中立の見た目。`notifications.md` §5）。Sprint 1 には「注意」に当たる状態が無い
 
 ## 6. developer への実装メモ
 - 読み込み・エラーの状態を持つ部品（一覧・グラフ・詳細・起動）は、同じ形の状態を持つと描画を共通にできる（例）

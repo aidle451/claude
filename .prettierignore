@@ -1,0 +1,20 @@
+# 整形（Prettier）の対象から外すもの。.gitignore に書いたもの（node_modules・dist・.env など）も外れる
+# 生成物: spec/openapi.yaml から openapi-typescript で作る（ADR 0001）。手で直さない
+packages/shared/src/openapi.d.ts
+# 生成物: drizzle-kit が作るマイグレーションとその記録（ADR 0004）。中身の比較が崩れないよう触らない
+db/migrations/
+# npm が作る
+package-lock.json
+# デザイントークン（ui-designer の担当）。値と説明の列をそろえて書いており、
+# graph/tokens.test.ts がこのファイルの書き方（宣言が2行に分かれていること）を前提に読むため
+packages/web/src/styles/tokens.css
+# Docker の構成。引用符と $$ の書き分けを意図して書いており、整形で変えると起動の確かめをやり直す必要があるため
+*.yml
+*.yaml
+# 文書・仕様・エージェントの定義は担当（architect・ui-designer・tester・オーケストレーター）が手で整えるため対象外
+docs/
+spec/
+.claude/
+*.md
+# 手動の確かめ用スクリプト（tester の担当）
+e2e/

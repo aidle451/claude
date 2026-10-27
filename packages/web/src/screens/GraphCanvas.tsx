@@ -6,6 +6,7 @@ import type { Core, CytoscapeOptions, ElementDefinition, StylesheetJson } from '
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { createCy } from '../graph/createCy';
 import { toGraphElements } from '../graph/elements';
+import { toGroupElements } from '../graph/group-elements';
 import { type LabelVisibility, applyLabelVisibility, labelVisibility } from '../graph/labels';
 import { ringGuideElements } from '../graph/layout';
 import { graphScale, viewportFor } from '../graph/scale';
@@ -33,7 +34,8 @@ type Props = {
   selfId: string;
   selectedId: string | null;
   label: string;
-  onSelect: (id: string, name: string) => void;
+  /** 人またはピアグループのノードを押した */
+  onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
   /** 「全体を表示」の操作をツールバーから呼ぶための口 */
   controlRef: RefObject<GraphCanvasControl | null>;
 };
@@ -75,7 +77,15 @@ export function GraphCanvas({ network, selfId, selectedId, label, onSelect, cont
       cy.elements().remove();
       if (net) {
         const el = toGraphElements(net, self, scale);
-        cy.add([...ringGuideElements(scale), ...el.nodes, ...el.edges] as ElementDefinition[]);
+        // ピアグループは人の位置と名前を避けて置くので、人の要素を作った後に作る（graph-style.md §2.1・§4.6）
+        const groups = toGroupElements(net, el.nodes, scale, { width, height });
+        cy.add([
+          ...ringGuideElements(scale),
+          ...el.nodes,
+          ...el.edges,
+          ...groups.nodes,
+          ...groups.edges,
+        ] as ElementDefinition[]);
       }
     });
     // viewport() が zoom イベントを起こすので、その前に新しい縮尺に切り替えておく
@@ -99,7 +109,9 @@ export function GraphCanvas({ network, selfId, selectedId, label, onSelect, cont
     cy.on('tap', 'node', (evt) => {
       const node = evt.target as ReturnType<Core['getElementById']>;
       if (node.hasClass('ring-guide')) return;
-      latest.current.onSelect(node.id(), String(node.data('name')));
+      // ピアグループは中心にできないが、選ぶと詳細を開く（PG-6-23）
+      const kind = node.data('isGroup') === true ? 'group' : 'peer';
+      latest.current.onSelect(kind, node.id(), String(node.data('name')));
     });
     // ピンチ・ホイール・ボタンでの拡大縮小のたびに、名前の出し分けを決め直す（§6.1）
     cy.on('zoom', () => refreshLabels(false));

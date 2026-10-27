@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type pg from 'pg';
-import { errorChain } from '../error-chain';
 import { LOCK_KEYS, acquireLock, releaseLock } from './advisory-lock';
 
 /** drizzle-kit が生成した SQL の置き場所（リポジトリ直下の db/migrations） */
@@ -29,37 +28,6 @@ export async function runMigrations(pool: pg.Pool): Promise<void> {
   client.release();
 }
 
-/** 接続できないことを示す code（Node.js のネットワークエラーと SQLSTATE） */
-const CONNECTION_ERROR_CODES = new Set([
-  'ECONNREFUSED', // DB コンテナが停止している
-  'ENOTFOUND', // 名前解決できない
-  'EAI_AGAIN', // 名前解決が一時的に失敗した（コンテナ起動直後など）
-  '57P03', // cannot_connect_now: DB が起動処理中
-  '57P01', // admin_shutdown: DB が停止処理に入り接続が切られた
-]);
-
-/**
- * pg が code を付けずに投げるエラーの文言（pg 8.23.1 / pg-pool 3.14.0 で確認）。
- * 部分一致や /timeout/i で緩く調べると、文のタイムアウト（57014）まで再試行して止まらなくなるため完全一致で比べる
- */
-const CONNECTION_ERROR_MESSAGES = new Set([
-  'timeout exceeded when trying to connect', // pg-pool: プールの取得待ちのタイムアウト
-  'Connection terminated due to connection timeout', // pg-pool: クライアントの接続のタイムアウト
-  'Connection terminated unexpectedly', // pg: 接続断
-]);
-
-function isSingleConnectionError(err: Error): boolean {
-  const code = (err as { code?: unknown }).code;
-  if (typeof code === 'string' && CONNECTION_ERROR_CODES.has(code)) {
-    return true;
-  }
-  return CONNECTION_ERROR_MESSAGES.has(err.message);
-}
-
-/**
- * DB に接続できないことによる失敗なら true（起動を続けて再試行する）。
- * Node.js の接続処理や Drizzle はエラーを包むため、cause と AggregateError の errors もたどる（errorChain。T1-3）
- */
-export function isConnectionError(err: unknown): boolean {
-  return errorChain(err).some((current) => current instanceof Error && isSingleConnectionError(current));
-}
+// 接続できない失敗の判定は db/connection-error.ts に移した（onError と起動時の再試行で共通の知識のため。T2-2）。
+// 既存の読み込み元（テストを含む）が変わらないよう、ここからも読めるようにする
+export { isConnectionError } from './connection-error';

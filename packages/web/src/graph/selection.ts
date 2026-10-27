@@ -9,6 +9,8 @@ export function applySelection(cy: Core, selectedId: string | null): void {
     cy.nodes().removeClass(SELECTED_CLASS);
     if (selectedId === null) return;
     // 輪の目安は人ではないので選ばない（図に無い id ならどのノードにも付けない）
-    cy.getElementById(selectedId).filter((n) => n.isNode() && !n.hasClass('ring-guide')).addClass(SELECTED_CLASS);
+    cy.getElementById(selectedId)
+      .filter((n) => n.isNode() && !n.hasClass('ring-guide'))
+      .addClass(SELECTED_CLASS);
   });
 }

@@ -1,8 +1,7 @@
 // 詳細ペインのテスト。受入条件 S1-3-20〜S1-3-24、S1-3-26（S1-3-25 は App.keyboard.test.tsx）
 // 画面仕様: docs/design/ui/detail-pane.md。詳細の応答は test/fixtures.ts の DETAIL を差し替えて作る
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
 import { ERR, UNREACHABLE_MESSAGE, deferred, json, stubMatchMedia } from './test/fake-api';
 import { DETAIL, NAME, PATH, installLoggedIn } from './test/fixtures';
 import { latestCy, personNodes, resetCreated } from './test/cy-registry';
@@ -11,10 +10,10 @@ import {
   detailStatus,
   findDetailName,
   graphStatus,
+  openMain,
   selectFromList,
   text,
   waitForCenter,
-  waitForScreen,
 } from './test/screen';
 
 vi.mock('./graph/createCy', async () => {
@@ -33,12 +32,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openMain() {
-  render(<App />);
-  await waitForScreen('main');
-  await waitForCenter('self');
-}
-
 /** <dl> の項目名（dt）に対応する値（dd）の文字 */
 function ddOf(label: string | RegExp): string {
   const dts = [...detailPane().querySelectorAll('dt')];
@@ -54,7 +47,7 @@ function hasDt(label: string | RegExp): boolean {
 }
 
 describe('詳細の表示（S1-3-20）', () => {
-  it('S1-3: ノードを選ぶと GET /peers/<id> を呼び、名前・所属・サブネット・地域・自己紹介・タグ（種別が文字で分かる）・似ている度・何次か・共通の知人を出す（S1-3-20）', async () => {
+  it('S1-3: ノードを選ぶと GET /peers/<id> を呼び、名前・所属・サブネット・地域・自己紹介・インターフェース（種別が文字で分かる）・似ている度・何次か・共通の知人を出す（S1-3-20）', async () => {
     const api = installLoggedIn();
     await openMain();
     await selectFromList('sato');
@@ -66,7 +59,7 @@ describe('詳細の表示（S1-3-20）', () => {
     expect(ddOf('地域')).toBe(d.area);
     expect(ddOf('自己紹介')).toBe(d.bio);
     expect(ddOf('つながり')).toBe(`直接 ${d.degree}人`);
-    // タグは種別（思い・技術・活動）の項目名の下に出る
+    // インターフェースは種別（思い・技術・活動）の項目名の下に出る
     expect(ddOf('思い')).toContain('地域を元気にしたい');
     expect(ddOf('技術')).toContain('データ分析');
     expect(ddOf('活動')).toContain('（なし）');
@@ -160,7 +153,7 @@ describe('空の値（S1-3-22）', () => {
     expect(ddOf('共通の知人')).toBe('いません');
   });
 
-  it('S1-3: tags が空配列なら「タグは未登録です」、所属・地域・自己紹介が空文字なら「未登録」（項目名だけで空欄にしない）（S1-3-22）', async () => {
+  it('S1-3: interfaces が空配列なら「インターフェースは未登録です」、所属・地域・自己紹介が空文字なら「未登録」（項目名だけで空欄にしない。Sprint 2 で文言を読み替え）（S1-3-22・PG-1-07）', async () => {
     installLoggedIn();
     await openMain();
     await selectFromList('tanaka');
@@ -168,7 +161,7 @@ describe('空の値（S1-3-22）', () => {
     expect(ddOf('所属')).toBe('未登録');
     expect(ddOf('地域')).toBe('未登録');
     expect(ddOf('自己紹介')).toBe('未登録');
-    expect(within(detailPane()).getByText('タグは未登録です')).toBeTruthy();
+    expect(within(detailPane()).getByText('インターフェースは未登録です')).toBeTruthy();
   });
 
   it('S1-3: 空白だけの値も未登録とみなす（detail-pane.md §3.2）（S1-3-22）', async () => {
@@ -194,9 +187,27 @@ describe('何も選んでいない（S1-3-23）', () => {
 
 describe('詳細のエラー（S1-3-24）', () => {
   for (const [label, reply, message, hint, retry] of [
-    ['404 PEER_NOT_FOUND', () => ERR.peerNotFound(), '指定された人が見つかりません', 'この人は見つかりませんでした。ほかの人を選んでください。', false],
-    ['503 DB_UNAVAILABLE', () => ERR.dbUnavailable(), 'データベースに接続できません', 'しばらくしてから、「もう一度読み込む」を押してください', true],
-    ['API_UNREACHABLE', () => 'unreachable' as const, UNREACHABLE_MESSAGE, 'しばらくしてから、「もう一度読み込む」を押してください', true],
+    [
+      '404 PEER_NOT_FOUND',
+      () => ERR.peerNotFound(),
+      '指定された人が見つかりません',
+      'この人は見つかりませんでした。ほかの人を選んでください。',
+      false,
+    ],
+    [
+      '503 DB_UNAVAILABLE',
+      () => ERR.dbUnavailable(),
+      'データベースに接続できません',
+      'しばらくしてから、「もう一度読み込む」を押してください',
+      true,
+    ],
+    [
+      'API_UNREACHABLE',
+      () => 'unreachable' as const,
+      UNREACHABLE_MESSAGE,
+      'しばらくしてから、「もう一度読み込む」を押してください',
+      true,
+    ],
   ] as const) {
     it(`S1-3: 詳細の取得が ${label} なら詳細ペインに message を出し、読み込み中のまま止まらず、グラフはそのまま使える（S1-3-24）`, async () => {
       const api = installLoggedIn();

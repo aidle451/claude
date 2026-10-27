@@ -38,7 +38,7 @@ export function selfLabel(name: string): string {
   return `あなた（${name}）`;
 }
 
-/** 要素を作るのに使う部分だけの network（タグは図に出さないので受け取らない） */
+/** 要素を作るのに使う部分だけの network（インターフェースは図に出さないので受け取らない） */
 export type GraphSource = Pick<Network, 'center'> & {
   nodes: readonly Pick<NetworkNode, 'id' | 'name' | 'hop' | 'degree'>[];
   edges: readonly NetworkEdge[];

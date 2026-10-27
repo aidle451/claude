@@ -62,7 +62,9 @@ services:
       # Windows のフォルダのバインドマウントでは変更の通知が届かず tsx watch が再起動しないため、
       # tsx が内蔵する chokidar の監視をポーリングにする（web の WATCH_POLLING と同じ理由。dev-api §5-1）
       CHOKIDAR_USEPOLLING: "true"
-      # 既定の 100ms では待機中も CPU を使い続けるため、web（vite.config.ts）と同じ 300ms にする
+      # 既定の 100ms では待機中も CPU を使い続けるため 300ms にする（全ファイルを監視）。
+      # web とは別の設定で、web は 1000ms にしてテストのファイルを監視から外している
+      # （理由は vite.config.ts と docs/sprints/reports/sprint-2-C3-check-fix-dev.md）
       CHOKIDAR_INTERVAL: "300"
       # 接続 URL にはパスワードを入れず、PGPASSWORD で別に渡す（ADR 0006）。
       # DB 名は db サービスが作る DB と必ず一致させるため POSTGRES_DB から組み立てる。

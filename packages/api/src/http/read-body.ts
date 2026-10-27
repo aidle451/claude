@@ -15,6 +15,20 @@ function unreadable(): AppError {
   return new AppError(400, ERROR_CODE.VALIDATION_ERROR);
 }
 
+/**
+ * バイト列を UTF-8 として厳密に文字にする。正しくない並びは 400（ADR 0005 Sprint 2 サイクル2 追記、受入条件 PG-2-11）。
+ * 置き換え文字にして受け付けると、編集・削除の無い名前などに壊れた文字が残り直せないため断る。
+ * charset のパラメータは見ない（どの値でも UTF-8 として読む）。先頭の BOM は既定どおり落とす。
+ * 正しくない並びは送り手の入力の誤りなので、業務上のエラーの 400 に包みログは出さない
+ */
+function decodeUtf8(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw unreadable();
+  }
+}
+
 /** 本文の長さのヘッダーの値（数字だけの時）。無い・数字でない時は undefined（読みながら数える側に任せる） */
 function declaredLength(req: Request): number | undefined {
   const value = req.headers.get('content-length');
@@ -48,7 +62,10 @@ function concat(chunks: Uint8Array[], size: number): Uint8Array {
  * - 上限を超えた時点で読むのをやめる（残りは @hono/node-server が応答の後に捨てる）
  * - 読む途中で読み取りが失敗したら 400。包むのは reader.read() の失敗だけで、getReader() の失敗（すでに読まれた本文など）は
  *   プログラムの誤りなので包まず 500・ログありのままにする
- * 本文が無ければ空文字。文字への変換は Request.text() と同じく、不正な並びは置換文字にし、先頭の BOM は落とす
+ * - 文字への変換は読み終えてから1回で行う。大きさの確認が先なので、上限超えは正しくない並びを含んでいても 413。
+ *   チャンクの境目で分かれた多バイト文字も正しく読め、最後が文字の途中で終わる本文は 400 になる
+ * - UTF-8 として正しくない並びは 400、先頭の BOM は落とす
+ * 本文が無ければ空文字
  */
 export async function readBodyText(req: Request, maxBytes: number): Promise<string> {
   const declared = declaredLength(req);
@@ -77,5 +94,5 @@ export async function readBodyText(req: Request, maxBytes: number): Promise<stri
   } finally {
     reader.releaseLock();
   }
-  return new TextDecoder('utf-8').decode(concat(chunks, size));
+  return decodeUtf8(concat(chunks, size));
 }

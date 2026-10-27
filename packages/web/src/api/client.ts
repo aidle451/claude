@@ -3,7 +3,8 @@ import { API_BASE_PATH, type ApiError } from '@scb/shared';
 
 /** Web クライアントの内部で作るコード。API は返さないので openapi.yaml には載せない（ADR 0005） */
 export const API_UNREACHABLE = 'API_UNREACHABLE';
-const UNREACHABLE_MESSAGE = 'APIに接続できません';
+/** API に届かない時の文言（画面の文言はこの1か所で決める。T2-2） */
+export const UNREACHABLE_MESSAGE = 'APIに接続できません';
 
 /**
  * fetch の上限（ミリ秒）。API や DB が無応答でも「確認中…」のまま止めないため（UI 仕様 §2・ADR 0005）。

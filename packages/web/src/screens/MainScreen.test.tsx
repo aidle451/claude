@@ -44,7 +44,7 @@ function summaryTitle(): string {
   return text(graphPane().querySelector('.graph-summary__title'));
 }
 
-async function settle() {
+async function waitShortly() {
   await new Promise((r) => setTimeout(r, 30));
 }
 
@@ -63,7 +63,7 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
 
     // 同じ me で、guard だけが別の関数になって描画し直される
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
-    await settle();
+    await waitShortly();
 
     expect(api.callsOf(PATH.network('self'))).toHaveLength(1);
     expect(text(document.getElementById('graph-center-title'))).toBe(centerTitle('sato'));
@@ -82,7 +82,7 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
     await selectFromList('sato');
     await findDetailName('sato');
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
-    await settle();
+    await waitShortly();
     expect(await findDetailName('sato')).toBeTruthy();
     expect(text(graphPane().querySelector('.graph-selection'))).toBe(`${NAME.sato}さんを選んでいます`);
   });
@@ -96,7 +96,7 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
     fireEvent.click(await within(detailPane()).findByRole('button', { name: 'この人のつながりを見る' }));
     await waitForCenter('sato');
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
-    await settle();
+    await waitShortly();
     fireEvent.click(within(graphPane()).getByRole('button', { name: '自分を中心に戻す' }));
     await waitForCenter('self');
     await waitFor(() => expect(summaryTitle()).toBe('あなたから見た人数'));
@@ -124,7 +124,7 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
 
     // 応答待ちの間に、guard だけが別の関数になって描画し直される
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
-    await settle();
+    await waitShortly();
     pending.resolve(json(200, NETWORK_SATO));
 
     // 見出しの文言は中心から決まるので、読み込みの終わりは「人数を読み込み中…」が消えることと図の人で待つ
@@ -158,7 +158,7 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
     expect(text(detailStatus())).toContain('詳細を読み込み中…');
 
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
-    await settle();
+    await waitShortly();
     pending.resolve(json(200, DETAIL.sato));
 
     expect(await findDetailName('sato')).toBeTruthy();

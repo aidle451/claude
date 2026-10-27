@@ -15,7 +15,9 @@ const SPEC = readFileSync(new URL('../../../spec/openapi.yaml', import.meta.url)
 function errorCodeEnum(): string[] {
   const start = SPEC.indexOf('\n    ErrorCode:\n');
   expect(start, 'openapi.yaml に ErrorCode がありません').toBeGreaterThan(0);
-  const rest = SPEC.slice(start + 1).split('\n').slice(1);
+  const rest = SPEC.slice(start + 1)
+    .split('\n')
+    .slice(1);
   const section: string[] = [];
   for (const line of rest) {
     // 同じ深さ（4つの空白）の次のスキーマで終わり

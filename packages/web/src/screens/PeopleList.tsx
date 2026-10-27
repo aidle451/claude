@@ -1,27 +1,26 @@
 // 図の人を一覧で選ぶ（graph.md §2.6）。キャンバスを使わずにキーボードと読み上げで同じ人を選べるようにする
-import type { NetworkNode } from '@scb/shared';
-import { type Center, type GraphPhase, hopHeading } from '../graph/view-text';
+import type { NetworkGroup, NetworkNode } from '@scb/shared';
+import { type Center, type GraphPhase, hopHeading, peopleSummary } from '../graph/view-text';
 import { DETAIL_TITLE_ID } from './focus-targets';
 
 type Props = {
-  phase: GraphPhase;
+  /** 静かな取り直しの間は、見えている図の一覧のまま出す（'ok' を渡す） */
+  phase: Exclude<GraphPhase, 'refreshing'>;
   nodes: readonly NetworkNode[];
+  /** 図のピアグループ（groups の順。名前の文字コード順） */
+  groups: readonly NetworkGroup[];
   center: Center;
   selfId: string;
   selectedId: string | null;
   open: boolean;
   onToggle: (open: boolean) => void;
-  onSelect: (id: string, name: string) => void;
+  onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
 };
 
-export function PeopleList({ phase, nodes, center, selfId, selectedId, open, onToggle, onSelect }: Props) {
+export function PeopleList({ phase, nodes, groups, center, selfId, selectedId, open, onToggle, onSelect }: Props) {
   const others = nodes.filter((n) => n.hop !== 0);
-  const summary =
-    phase === 'ok'
-      ? `図の人を一覧で選ぶ（${others.length}人）`
-      : phase === 'loading'
-        ? '図の人を一覧で選ぶ（読み込み中…）'
-        : '図の人を一覧で選ぶ';
+  const summary = peopleSummary(phase, others.length, phase === 'ok' ? groups.length : 0);
+  const selectPeer = (id: string, name: string) => onSelect('peer', id, name);
 
   // <details> は状態に関係なく置き続け、開閉はアプリの状態で持つ（中心を変えても開いたままにするため）
   return (
@@ -32,7 +31,12 @@ export function PeopleList({ phase, nodes, center, selfId, selectedId, open, onT
         {phase === 'error' && <p className="graph-people__note">図を読み込めなかったため、一覧も出せません</p>}
         {phase === 'ok' && (
           <>
-            <HopGroup title="中心（1人）" nodes={nodes.filter((n) => n.hop === 0)} {...{ selfId, selectedId, onSelect }} />
+            <HopGroup
+              title="中心（1人）"
+              nodes={nodes.filter((n) => n.hop === 0)}
+              {...{ selfId, selectedId }}
+              onSelect={selectPeer}
+            />
             {([1, 2, 3] as const).map((hop) => {
               const group = nodes.filter((n) => n.hop === hop);
               return (
@@ -40,10 +44,18 @@ export function PeopleList({ phase, nodes, center, selfId, selectedId, open, onT
                   key={hop}
                   title={hopHeading(hop, group.length, center, selfId)}
                   nodes={group}
-                  {...{ selfId, selectedId, onSelect }}
+                  {...{ selfId, selectedId }}
+                  onSelect={selectPeer}
                 />
               );
             })}
+            {groups.length > 0 && (
+              <GroupSection
+                groups={groups}
+                selectedId={selectedId}
+                onSelect={(id, name) => onSelect('group', id, name)}
+              />
+            )}
           </>
         )}
       </div>
@@ -92,6 +104,47 @@ function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+type GroupSectionProps = {
+  groups: readonly NetworkGroup[];
+  selectedId: string | null;
+  onSelect: (id: string, name: string) => void;
+};
+
+/** 一覧のピアグループの段（graph.md §2.6.1）。人の段の後に置き、行の文字でも人と見分けられるようにする */
+function GroupSection({ groups, selectedId, onSelect }: GroupSectionProps) {
+  return (
+    <section className="graph-people__group">
+      <h3 className="graph-people__title">ピアグループ（{groups.length}個）</h3>
+      <p className="graph-people__hint">輪には数えません。メンバーと点線で結んでいます。</p>
+      <ul className="person-list">
+        {groups.map((g) => {
+          const selected = g.id === selectedId;
+          return (
+            <li key={g.id} className="person-list__item">
+              <button
+                type="button"
+                className="person-option"
+                data-kind="group"
+                aria-current={selected ? 'true' : undefined}
+                onClick={() => onSelect(g.id, g.name)}
+              >
+                <span className="shape-icon shape-icon--group" aria-hidden="true" />
+                <span className="person-option__name">{g.name}</span>{' '}
+                <span className="person-option__sub">ピアグループ・メンバー {g.memberCount}人</span>
+              </button>
+              {selected && (
+                <a href={`#${DETAIL_TITLE_ID}`} className="person-option__jump">
+                  詳細へ移動
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

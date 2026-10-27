@@ -18,7 +18,7 @@
    - 依存のインストールは、`package-lock.json` と各 `package.json` が前回から変わった時だけ行う（動いている api / web の依存を消さないため）
    - 依存を追加・変更した時は、先に `docker compose down` で api / web を止めてからこの手順を実行する（動いている api / web の足元で依存が入れ直され、「モジュールが見つからない」で止まるのを防ぐため）。止め忘れた時は `up` の後に `docker compose restart api web`
 3. `docker compose exec api npm run db:seed`
-   - デモ用のダミーデータ（ピア50人・タグ30個など）を投入する。何度実行しても同じ状態に戻る
+   - デモ用のダミーデータ（ピア50人・インターフェース30個・ピアグループ4つ・お知らせなど）を投入する。何度実行しても同じ状態に戻る
 4. 画面を開く
    - 画面: http://localhost:5173 （ログイン画面にデモユーザーの一覧が出て、下部の「サーバーとの接続」に「接続OK」と出れば成功。一覧から人を選ぶとログインし、同心円のグラフが出る）
    - API: http://localhost:3000/api/v1 （例: `curl -s localhost:3000/api/v1/health` → `{"status":"ok","db":"ok"}`）
@@ -35,9 +35,11 @@
 | テスト | `docker compose exec api npm test` / `docker compose exec api npm test -w @scb/shared` / `docker compose exec web npm test`（api の `npm test` を同時に複数実行すると、後から始めた方は「別の npm test が実行中のため、終わるまで待っています」と出して先の実行の終了を待つ） |
 | Lint（警告もエラー扱い） | `docker compose exec api npm run lint` / `docker compose exec web npm run lint` / `docker compose exec -T api npm run lint -w @scb/shared` |
 | 型チェック | `docker compose exec api npm run typecheck` / `docker compose exec web npm run typecheck` / `docker compose exec -T api npm run typecheck -w @scb/shared` |
+| 整形の確かめ（コミットの前に） | `docker compose exec -T api npm run format:check` / `docker compose exec -T web npm run format:check` / `docker compose exec -T api npm run format:check -w @scb/shared` |
+| 整形（書き換え） | `docker compose exec -T api npm run format` / `docker compose exec -T web npm run format` / `docker compose exec -T api npm run format -w @scb/shared` |
 | 全パッケージをまとめて | `docker compose exec -w //app api npm test`（`lint`・`typecheck` も同様に `npm run lint` などで全パッケージを実行。`//app` と斜線を2つ重ねるのは、Windows の Git Bash が `/app` を Windows のパスに書き換えて失敗するのを防ぐため。PowerShell・macOS・Linux でもこのまま動く） |
 
-- E2E（Playwright）は Sprint 4 で追加する
+- E2E（Playwright）は Sprint 5 で追加する
 - db・api・web のポートは、ホスト側では 127.0.0.1 にだけ公開する（同じネットワークの他の端末からは届かない）
 - api と web はソースをマウントしているので、ファイルを保存すると自動で反映される（api は再起動、web はホットリロード）
 

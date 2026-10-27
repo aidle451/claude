@@ -1,10 +1,12 @@
 // GET /peers/{id}（ピアの詳細と自分との関係）のテスト。受入条件 S1-3-01〜S1-3-10
 // 計算の定義は docs/design/network.md §1〜§5。scb_test にテスト用のグラフ G を入れて行う
+// Sprint 2: 項目名をインターフェース（interfaces）に読み替え（ADR 0008）、PG-1-01（旧名の項目が無い）
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { seed } from '../db/seed';
 import { createTestDb } from '../test/db';
 import { type GName, type GraphG, G_SIMILARITY, insertGraphG } from '../test/graph-g';
-import { call, expectError, guardedDb, login, makeApp } from '../test/app-helpers';
+import { call, expectClose, expectError, guardedDb, login, makeApp } from '../test/app-helpers';
+import { LEGACY } from '../test/legacy-names';
 
 type PeerSummary = { id: string; name: string; affiliation: string; subnet: string };
 type PeerDetail = {
@@ -14,7 +16,7 @@ type PeerDetail = {
   area: string;
   bio: string;
   subnet: string;
-  tags: { category: string; name: string }[];
+  interfaces: { category: string; name: string }[];
   degree: number;
   relationToMe: { hop: number | null; similarity: number; mutualConnections: PeerSummary[] };
 };
@@ -51,19 +53,15 @@ async function detail(as: GName, target: GName): Promise<PeerDetail> {
   return (await res.json()) as PeerDetail;
 }
 
-function expectClose(actual: number, expected: number) {
-  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1e-9);
-}
-
 describe('GET /api/v1/peers/{id}', () => {
-  it('S1-3: A でログインして D → ちょうど9項目、degree 3、tags は t1, t2, t3 の順、relationToMe は hop 2・similarity 1・共通の知人 [B, C]（S1-3-01）', async () => {
+  it('S1-3: A でログインして D → ちょうど9項目、degree 3、interfaces は t1, t2, t3 の順、relationToMe は hop 2・similarity 1・共通の知人 [B, C]（S1-3-01）', async () => {
     const { a, cookie } = await session('A');
     const res = await call(a, `/api/v1/peers/${g.id.D}`, { cookie });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
     const d = (await res.json()) as PeerDetail;
     expect(Object.keys(d).sort()).toEqual(
-      ['affiliation', 'area', 'bio', 'degree', 'id', 'name', 'relationToMe', 'subnet', 'tags'].sort(),
+      ['affiliation', 'area', 'bio', 'degree', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
     );
     expect(d.id).toBe(g.id.D);
     expect(d.name).toBe('D');
@@ -72,7 +70,7 @@ describe('GET /api/v1/peers/{id}', () => {
     expect(d.bio).toBe('自己紹介D');
     expect(d.subnet).toBe(g.summary.D.subnet);
     expect(d.degree).toBe(3);
-    expect(d.tags).toEqual([
+    expect(d.interfaces).toEqual([
       { category: 'thought', name: 't1' },
       { category: 'thought', name: 't2' },
       { category: 'skill', name: 't3' },
@@ -176,6 +174,27 @@ describe('GET /api/v1/peers/{id}', () => {
     for (const m of d.relationToMe.mutualConnections) {
       expect(isLinked(m.id, yamada.id), `${m.name} と 山田 太郎`).toBe(true);
       expect(isLinked(m.id, sato.id), `${m.name} と 佐藤 花子`).toBe(true);
+    }
+  });
+});
+
+describe('PG-1 インターフェースの名前（GET /peers/{id}）', () => {
+  it('PG-1: A でログインして D → ちょうど9項目で旧名の項目が無く、interfaces は t1, t2（thought）→ t3（skill）の順、各要素はちょうど category・name の2項目（PG-1-01）', async () => {
+    const { a, cookie } = await session('A');
+    const res = await call(a, `/api/v1/peers/${g.id.D}`, { cookie });
+    expect(res.status).toBe(200);
+    const d = (await res.json()) as PeerDetail;
+    expect(Object.keys(d).sort()).toEqual(
+      ['affiliation', 'area', 'bio', 'degree', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
+    );
+    expect(d).not.toHaveProperty(LEGACY.field);
+    expect(d.interfaces).toEqual([
+      { category: 'thought', name: 't1' },
+      { category: 'thought', name: 't2' },
+      { category: 'skill', name: 't3' },
+    ]);
+    for (const i of d.interfaces) {
+      expect(Object.keys(i).sort()).toEqual(['category', 'name']);
     }
   });
 });

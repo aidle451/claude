@@ -2,7 +2,7 @@
 import { ERROR_CODE, type ErrorCode } from '@scb/shared';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { isConnectionError } from './db/migrate';
+import { isConnectionError } from './db/connection-error';
 import { AppError } from './errors';
 
 export type ErrorResponse = {
@@ -40,7 +40,11 @@ export function toErrorResponse(err: unknown): ErrorResponse {
       return { status: err.status as ContentfulStatusCode, code: codeOfHttp4xx(err.status) };
     }
     // Hono の 5xx はサーバー側の不具合なので、原因を追えるようログを出す（ADR 0005 #6）
-    return { status: 500, code: ERROR_CODE.INTERNAL_ERROR, log: 'リクエストの処理中にサーバー側のエラーが発生しました' };
+    return {
+      status: 500,
+      code: ERROR_CODE.INTERNAL_ERROR,
+      log: 'リクエストの処理中にサーバー側のエラーが発生しました',
+    };
   }
   if (isConnectionError(err)) {
     return { status: 503, code: ERROR_CODE.DB_UNAVAILABLE, log: 'データベースに接続できないため 503 を返しました' };

@@ -1,7 +1,7 @@
 // 起動時のマイグレーション適用（ADR 0004）
 // DB に接続できない間は HTTP の待ち受けを続けたまま再試行し、それ以外の失敗は起動を中止する
 import { errorCode, logError, logInfo } from '../log';
-import { isConnectionError } from './migrate';
+import { isConnectionError } from './connection-error';
 
 /** 接続できない間の再試行の間隔 */
 export const MIGRATION_RETRY_MS = 3000;

@@ -214,9 +214,12 @@ describe('自動で呼び直さない（T1-5-04 (5)）', () => {
     await waitFor(() => expect(text(graphStatus())).toContain('データベースに接続できません'));
     fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'ログアウト' }));
     await waitFor(() => expect(api.callsOf(PATH.logout)).toHaveLength(1));
-    await screen.findByText('ログアウトはまだ終わっていません。しばらくしてから、もう一度「ログアウト」を押してください', {
-      exact: false,
-    });
+    await screen.findByText(
+      'ログアウトはまだ終わっていません。しばらくしてから、もう一度「ログアウト」を押してください',
+      {
+        exact: false,
+      },
+    );
     const before = api.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);

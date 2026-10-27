@@ -10,7 +10,7 @@
 - 応対・コードコメント・ドキュメント・コミットメッセージはすべて日本語
 - アジャイル型：スプリント単位で「計画 → 設計 → 実装 → テスト → レビュー → 機能レビュー会」を回す
 - 進め方は `/sprint` スキル（オーケストレーター）に従う。人の判断が必要なのは「スプリント計画の承認」と「機能レビュー会」の2点
-- **3サイクル**: 設計→設計レビュー→デザイン→デザインレビュー→テスト設計→テスト設計レビュー→開発→コードレビュー→動作確認・デバッグ→総合レビューの一連の流れを1サイクルとし、3サイクル回す。サイクル1で作り、サイクル2・3は改善点・不備・考慮不足の洗い出しを中心に精度を上げる。詳細は `/sprint`
+- **3サイクル**: 設計→設計レビュー→デザイン→デザインレビュー→テスト設計→テスト設計レビュー→開発→コードレビュー→動作確認・デバッグ→総合レビューの一連の流れを1サイクルとし、3サイクル回す。サイクル1で作り、サイクル2・3は前のサイクルで直した所（変更があった所）だけをレビューと動作確認で確かめる（2026-10-27 決定）。詳細は `/sprint`
 - **必須のレビューと確認**: 実装前に「設計レビュー」「デザインレビュー」「テスト設計レビュー」を行い、開発後は Docker で実際に起動して「動作確認とデバッグ」（正常系 → 異常系 → ゼロからの再現）を行う。テストがグリーンでも実機確認なしに完了としない
 - 重要な決定は `docs/decisions/` に ADR として記録する
 
@@ -30,8 +30,11 @@
 - 型生成: `docker compose exec api npm run gen:types`
 - テスト: `docker compose exec -T api npm test` / `docker compose exec -T web npm test` / `docker compose exec -T api npm test -w @scb/shared`
 - 型チェック: `docker compose exec -T api npm run typecheck` / `docker compose exec -T web npm run typecheck` / `docker compose exec -T api npm run typecheck -w @scb/shared`
-- E2E: Sprint 4 で追加予定（まだ無い）
+- E2E: Sprint 5 で追加予定（まだ無い。スプリントの順番の入れ替えで Sprint 4 から変更）
 - Lint: `docker compose exec -T api npm run lint` / `docker compose exec -T web npm run lint` / `docker compose exec -T api npm run lint -w @scb/shared`
+- 整形（書き換え）: `docker compose exec -T api npm run format` / `docker compose exec -T web npm run format` / `docker compose exec -T api npm run format -w @scb/shared`
+- 整形の確かめ: `docker compose exec -T api npm run format:check` / `docker compose exec -T web npm run format:check` / `docker compose exec -T api npm run format:check -w @scb/shared`
+- 整形の設定はルートの `.prettierrc.json`、対象外は `.prettierignore`（生成物・マイグレーション・tokens.css・YAML・文書）。コミットの前に整形の確かめを通す
 - 画面: http://localhost:5173 ／ API: http://localhost:3000/api/v1
 
 ## 仕様ファースト（最重要ルール）
@@ -42,9 +45,13 @@
 - DB も同じ考え方: 設計の正本は `docs/design/data-model.md`（architect が先に更新）。`packages/api/src/db/schema.ts` はマイグレーション生成の入力で、data-model.md に合わせて developer が直す
 
 ## ドメインルール
-- 強さ = 2人のタグ集合の Jaccard 係数（0〜1、保存しない・都度計算）
-- 多さ = 直接のつながり数（degree）
-- 深さ = グラフのリングは「中心からのホップ数」（最大3、PostgreSQL 再帰CTE）。詳細ペインの「何次か・似ている度・共通の知人」は常に「ログイン中の自分から」（docs/design/network.md §5）
+- 「インターフェース」= つながるもとになる思い・技術・活動（Sprint 1 までの「タグ」。ADR 0008）。ピアもピアグループも持つ。「サブネット」は所属（モノのつながり）で、ピアグループ（コトのつながり）とは別
+- 強さ = 2つのインターフェース集合の Jaccard 係数（0〜1、保存しない・都度計算）。ピアどうしも、ピアとピアグループも同じ計算
+- 多さ = 直接のつながり数（degree）。ピアグループのメンバーであることは数えない
+- 深さ = グラフのリングは「中心からのホップ数」（最大3、PostgreSQL 再帰CTE）。ホップはピアどうしのつながり（connections）だけで数え、ピアグループは数えない。詳細ペインの「何次か・似ている度・共通の知人」は常に「ログイン中の自分から」（docs/design/network.md §5）
+- ピアグループ: 作った人が最初のメンバー。インターフェースはピアと同じ既存のものから選ぶ（新しく作れない）。誘えるのはメンバー全員、誘われた本人の承認だけで加わる。自分・既メンバー・返事待ちの重複への誘いは 409、メンバーでない人の誘い・本人でない返事は 403（ADR 0009）
+- 過半数（Sprint 3 のピアグループの接続）= 賛成した人数 × 2 > 承認する時点のメンバーの人数。判定は賛成が増えた時だけ行い、一度成立したら戻らない。ちょうど半数は不成立。申請する側のグループにも過半数が要る。期限なし（ADR 0009）
+- お知らせ: 新しいピアグループは作った人以外の全員へ、誘いは本人へ。受け取る人ごとに1行（ADR 0009）
 - `connections` は無向。常に `peer_a < peer_b` で保存
 - 申請状態: `pending` / `accepted` / `declined` / `cancelled`。承認は1トランザクションで connections 作成
 - 相互に申請中なら後発の申請で自動成立。自分宛・既接続・重複申請は 409、権限外操作は 403
@@ -73,6 +80,7 @@
   - サブエージェントは報告の全文を `docs/sprints/reports/` のファイルに書き、返答は3行以内の要約（件数・結論・報告ファイルのパス）だけにする
   - 止められたら言い換えて送り直さず、オーケストレーターに報告する
 - 秘密用のキー名（`SESSION_SECRET` など）を扱うコード・文書は、キー名の直後に `:` や `=` と8文字以上の値・式が続かない書き方にする（例: キー名は配列や定数でまとめて持ち、検証式は別の行で組み立てる）。読めなくなったファイルを、この書き方に作り直すことはユーザー承認済み（2026-10-24）。作り直した後は Read で読めることを確かめる
+- 社内フック（`Check-InputSecurity.ps1`）は、「英字1文字の変数名・ドット・プロパティ名 key」の綴りを秘密鍵ファイルの読み込みと誤検知して止める。コード・確認用スクリプト・検索の式（grep・正規表現）・コマンド・文書のどこにもこの綴りを書かない（例: 変数名を entry、プロパティ名を name にする。検索で確かめることもしない）。確認用スクリプトはその回に新しく書くものだけを使い、既存のものを使い回さない。ユーザー決定 2026-10-27
 - `package-lock.json` は npm が生成し、依存パッケージ名に上記の綴りを含むため、Read で開かない（必要なら `grep -c` で件数だけ確かめる）
 - 環境変数の雛形ファイル（`.env.example`）は AI の権限設定で作成・編集が拒否される。キーの追加・変更は人に依頼する
 - 破壊的変更の前に既存テストがグリーンであることを確認

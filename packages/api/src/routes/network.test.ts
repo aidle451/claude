@@ -1,14 +1,28 @@
 // GET /peers/{id}/network のテスト。受入条件 S1-2-01〜S1-2-13、S1-4-01〜S1-4-03
 // 計算の定義は docs/design/network.md。scb_test にテスト用のグラフ G を入れて行う
+// Sprint 2 の読み替え（sprint-2.md の受入条件の冒頭）: 項目名をインターフェース（interfaces）に、応答に groups・memberships（G では空配列）が加わる
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { seed } from '../db/seed';
 import { createTestDb } from '../test/db';
 import { type GName, type GraphG, G_SIMILARITY, insertGraphG } from '../test/graph-g';
 import { call, expectError, guardedDb, login, makeApp } from '../test/app-helpers';
 
-type NetworkNode = { id: string; name: string; hop: number; degree: number; tags: { category: string; name: string }[] };
+type NetworkNode = {
+  id: string;
+  name: string;
+  hop: number;
+  degree: number;
+  interfaces: { category: string; name: string }[];
+};
 type NetworkEdge = { source: string; target: string; strength: number };
-type Network = { center: string; depth: number; nodes: NetworkNode[]; edges: NetworkEdge[] };
+type Network = {
+  center: string;
+  depth: number;
+  nodes: NetworkNode[];
+  edges: NetworkEdge[];
+  groups: unknown[];
+  memberships: unknown[];
+};
 
 let testDb: Awaited<ReturnType<typeof createTestDb>>;
 let g: GraphG;
@@ -66,12 +80,21 @@ describe('GET /api/v1/peers/{id}/network（中心が自分）', () => {
     const { res, body } = await getNetwork(`/api/v1/peers/${g.id.A}/network?depth=3`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
-    expect(Object.keys(body).sort()).toEqual(['center', 'depth', 'edges', 'nodes']);
+    expect(Object.keys(body).sort()).toEqual(['center', 'depth', 'edges', 'groups', 'memberships', 'nodes']);
+    expect(body.groups).toEqual([]);
+    expect(body.memberships).toEqual([]);
     expect(body.center).toBe(g.id.A);
     expect(body.depth).toBe(3);
     expect(hopsByName(body)).toEqual({ A: 0, B: 1, C: 1, D: 2, E: 3 });
     expect(new Set(edgeKeys(body))).toEqual(
-      new Set([edgeKey('A', 'B'), edgeKey('A', 'C'), edgeKey('B', 'C'), edgeKey('B', 'D'), edgeKey('C', 'D'), edgeKey('D', 'E')]),
+      new Set([
+        edgeKey('A', 'B'),
+        edgeKey('A', 'C'),
+        edgeKey('B', 'C'),
+        edgeKey('B', 'D'),
+        edgeKey('C', 'D'),
+        edgeKey('D', 'E'),
+      ]),
     );
     expect(body.edges).toHaveLength(6);
   });
@@ -152,17 +175,17 @@ describe('GET /api/v1/peers/{id}/network（中心が自分）', () => {
     expect(body.nodes.map((n) => n.hop)).toEqual([0, 1, 1, 1, 2, 2]);
   });
 
-  it('S1-2: A の tags は t1, t2（thought）→ t3（skill）、E の tags は空配列。各ノードはちょうど5項目（S1-2-07）', async () => {
+  it('S1-2: A の interfaces は t1, t2（thought）→ t3（skill）、E の interfaces は空配列。各ノードはちょうど5項目（S1-2-07）', async () => {
     const { body } = await getNetwork(`/api/v1/peers/${g.id.A}/network?depth=3`);
     const byName = Object.fromEntries(body.nodes.map((n) => [n.name, n]));
-    expect(byName.A!.tags).toEqual([
+    expect(byName.A!.interfaces).toEqual([
       { category: 'thought', name: 't1' },
       { category: 'thought', name: 't2' },
       { category: 'skill', name: 't3' },
     ]);
-    expect(byName.E!.tags).toEqual([]);
+    expect(byName.E!.interfaces).toEqual([]);
     for (const n of body.nodes) {
-      expect(Object.keys(n).sort()).toEqual(['degree', 'hop', 'id', 'name', 'tags']);
+      expect(Object.keys(n).sort()).toEqual(['degree', 'hop', 'id', 'interfaces', 'name']);
     }
   });
 
@@ -179,8 +202,12 @@ describe('GET /api/v1/peers/{id}/network（中心が自分）', () => {
     const { res, body } = await getNetwork(`/api/v1/peers/${g.id.X}/network?depth=3`);
     expect(res.status).toBe(200);
     expect(body.center).toBe(g.id.X);
-    expect(body.nodes).toEqual([{ id: g.id.X, name: 'X', hop: 0, degree: 0, tags: [{ category: 'thought', name: 't1' }] }]);
+    expect(body.nodes).toEqual([
+      { id: g.id.X, name: 'X', hop: 0, degree: 0, interfaces: [{ category: 'thought', name: 't1' }] },
+    ]);
     expect(body.edges).toEqual([]);
+    expect(body.groups).toEqual([]);
+    expect(body.memberships).toEqual([]);
   });
 
   it('S1-2: Cookie なしなら depth=9 でも id が abc でも401（ログインの確認が入力の検証より先）（S1-2-10）', async () => {

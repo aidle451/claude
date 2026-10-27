@@ -1,9 +1,10 @@
 // ログイン・ログアウト・ログイン中のピア（POST /session・DELETE /session・GET /me。ADR 0007）
-import { ERROR_CODE, type Me } from '@scb/shared';
+import { ERROR_CODE, type Me, type PeerSummary } from '@scb/shared';
 import { Hono } from 'hono';
 import { AppError } from '../errors';
+import type { DbAccess } from '../repo/guard';
 import { readBodyText } from '../http/read-body';
-import { findPeerSummary, pendingInboxCount } from '../repo/peers';
+import { findPeerSummary, pendingInboxCount, unreadNotificationCount } from '../repo/peers';
 import { type AuthDeps, type AuthEnv, requireLogin } from '../session/auth';
 import { clearSessionCookie, writeSessionCookie } from '../session/cookie';
 import { issueSessionToken } from '../session/token';
@@ -11,6 +12,15 @@ import { parseCreateSession } from '../validation';
 
 /** POST /session の本文の上限（UTF-8 のバイト数。openapi の POST /session の説明。正しい本文は 60 バイト前後） */
 export const SESSION_BODY_MAX_BYTES = 1024;
+
+/** GET /me・POST /session の本文。項目の順は peer → pendingInboxCount → unreadNotificationCount */
+async function meOf(access: DbAccess, peer: PeerSummary): Promise<Me> {
+  return {
+    peer,
+    pendingInboxCount: await pendingInboxCount(access, peer.id),
+    unreadNotificationCount: await unreadNotificationCount(access, peer.id),
+  };
+}
 
 export function sessionRoutes(deps: AuthDeps): Hono<AuthEnv> {
   const { access, sessionKey, now } = deps;
@@ -26,7 +36,7 @@ export function sessionRoutes(deps: AuthDeps): Hono<AuthEnv> {
     if (peer === undefined) {
       throw new AppError(404, ERROR_CODE.PEER_NOT_FOUND);
     }
-    const body: Me = { peer, pendingInboxCount: await pendingInboxCount(access, peer.id) };
+    const body = await meOf(access, peer);
     // 応答を作れると決まってから発行する（400・404・503 の時は Set-Cookie を返さない）
     writeSessionCookie(c, issueSessionToken(sessionKey, peer.id, now()));
     return c.json(body, 200);
@@ -40,7 +50,7 @@ export function sessionRoutes(deps: AuthDeps): Hono<AuthEnv> {
 
   route.get('/me', requireLogin(deps), async (c) => {
     const me = c.get('me');
-    const body: Me = { peer: me, pendingInboxCount: await pendingInboxCount(access, me.id) };
+    const body = await meOf(access, me);
     return c.json(body, 200);
   });
 

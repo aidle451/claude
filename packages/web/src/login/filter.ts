@@ -13,7 +13,9 @@ export function matchesPeerFilter(peer: Pick<PeerSummary, 'name' | 'affiliation'
 }
 
 /** 応答の順（サブネット → 名前 → id）を保ったまま、サブネットごとにまとめる（画面で並べ替えない） */
-export function groupBySubnet<T extends Pick<PeerSummary, 'subnet'>>(peers: readonly T[]): { subnet: string; peers: T[] }[] {
+export function groupBySubnet<T extends Pick<PeerSummary, 'subnet'>>(
+  peers: readonly T[],
+): { subnet: string; peers: T[] }[] {
   const groups: { subnet: string; peers: T[] }[] = [];
   for (const p of peers) {
     const last = groups.at(-1);

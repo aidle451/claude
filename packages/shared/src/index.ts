@@ -19,10 +19,14 @@ export type PeerList = Schemas['PeerList'];
 export type CreateSessionRequest = Schemas['CreateSessionRequest'];
 /** GET /me・POST /session の応答 */
 export type Me = Schemas['Me'];
-/** タグ */
-export type Tag = Schemas['Tag'];
-/** タグの種別 */
-export type TagCategory = Schemas['TagCategory'];
+/** インターフェース（つながるもとになる社会関係資本。ADR 0008） */
+export type Interface = Schemas['Interface'];
+/** インターフェースの種別 */
+export type InterfaceCategory = Schemas['InterfaceCategory'];
+/** id 付きのインターフェース（GET /interfaces の要素） */
+export type InterfaceItem = Schemas['InterfaceItem'];
+/** GET /interfaces の応答 */
+export type InterfaceCatalog = Schemas['InterfaceCatalog'];
 /** 自分との関係 */
 export type RelationToMe = Schemas['RelationToMe'];
 /** GET /peers/{id} の応答 */
@@ -31,8 +35,38 @@ export type PeerDetail = Schemas['PeerDetail'];
 export type NetworkNode = Schemas['NetworkNode'];
 /** グラフの線 */
 export type NetworkEdge = Schemas['NetworkEdge'];
+/** グラフのピアグループ */
+export type NetworkGroup = Schemas['NetworkGroup'];
+/** グラフのピアグループとメンバーの線 */
+export type NetworkMembership = Schemas['NetworkMembership'];
 /** GET /peers/{id}/network の応答 */
 export type Network = Schemas['Network'];
+/** ピアグループの要約（お知らせ・誘い） */
+export type PeerGroupSummary = Schemas['PeerGroupSummary'];
+/** 自分とピアグループの関係 */
+export type PeerGroupRelationToMe = Schemas['PeerGroupRelationToMe'];
+/** GET /peer-groups/{id}・POST /peer-groups の応答 */
+export type PeerGroupDetail = Schemas['PeerGroupDetail'];
+/** POST /peer-groups の本文 */
+export type CreatePeerGroupRequest = Schemas['CreatePeerGroupRequest'];
+/** POST /peer-groups/{id}/invitations の本文 */
+export type CreateGroupInvitationRequest = Schemas['CreateGroupInvitationRequest'];
+/** 誘いの状態 */
+export type InvitationStatus = Schemas['InvitationStatus'];
+/** ピアグループへの誘い */
+export type GroupInvitation = Schemas['GroupInvitation'];
+/** お知らせから参照する誘い */
+export type InvitationRef = Schemas['InvitationRef'];
+/** お知らせの種類 */
+export type NotificationKind = Schemas['NotificationKind'];
+/** お知らせ（ブラウザの同名の型と重なるが、読み込んだファイルの中ではこちらが優先される） */
+export type Notification = Schemas['Notification'];
+/** GET /notifications の応答 */
+export type NotificationList = Schemas['NotificationList'];
+/** POST /notifications/read の本文 */
+export type MarkNotificationsReadRequest = Schemas['MarkNotificationsReadRequest'];
+/** POST /notifications/read の応答 */
+export type UnreadNotificationCount = Schemas['UnreadNotificationCount'];
 
 /** API のベースパス（openapi の servers[0].url。T1-2） */
 export const API_BASE_PATH = '/api/v1';
@@ -44,8 +78,15 @@ export const API_BASE_PATH = '/api/v1';
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNAUTHENTICATED',
+  'FORBIDDEN',
   'NOT_FOUND',
   'PEER_NOT_FOUND',
+  'PEER_GROUP_NOT_FOUND',
+  'INVITATION_NOT_FOUND',
+  'INVITE_SELF',
+  'ALREADY_GROUP_MEMBER',
+  'INVITATION_ALREADY_PENDING',
+  'INVITATION_NOT_PENDING',
   'REQUEST_REJECTED',
   'INTERNAL_ERROR',
   'DB_UNAVAILABLE',
@@ -67,8 +108,15 @@ export const ERROR_CODE = Object.freeze(Object.fromEntries(ERROR_CODES.map((code
 export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = {
   VALIDATION_ERROR: '入力が正しくありません',
   UNAUTHENTICATED: 'ログインしてください',
+  FORBIDDEN: 'この操作を行う権限がありません',
   NOT_FOUND: '指定されたAPIは存在しません',
   PEER_NOT_FOUND: '指定された人が見つかりません',
+  PEER_GROUP_NOT_FOUND: '指定されたピアグループが見つかりません',
+  INVITATION_NOT_FOUND: '指定された誘いが見つかりません',
+  INVITE_SELF: '自分を誘うことはできません',
+  ALREADY_GROUP_MEMBER: 'この人はすでにメンバーです',
+  INVITATION_ALREADY_PENDING: 'この人はすでに誘われていて、返事を待っています',
+  INVITATION_NOT_PENDING: 'この誘いにはすでに返事をしています',
   REQUEST_REJECTED: 'リクエストを受け付けられません',
   INTERNAL_ERROR: 'サーバーでエラーが発生しました',
   DB_UNAVAILABLE: 'データベースに接続できません',

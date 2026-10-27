@@ -1,12 +1,23 @@
 openapi: 3.1.0
 info:
   title: SCB つながりマップ API
-  version: 0.2.4
+  version: 0.3.1
   description: |
     SCB つながりマップ MVP の API 仕様（論理モデルの正本）。
     実装（物理モデル）はこの仕様に合わせる。変更手順は `/api-change` スキルを参照。
     型は `docker compose exec api npm run gen:types` で `packages/shared/src/openapi.d.ts` に生成する。
     エラー応答はすべて `Error`（`{ code, message }`）形式で返す。`code` は `ErrorCode` の値のいずれか。
+
+    0.3.0（Sprint 2）の破壊的変更: 「タグ」を「インターフェース」に改めた（ADR 0008）。
+    `PeerDetail.tags`・`NetworkNode.tags` は `interfaces` に、スキーマ `Tag`・`TagCategory`・`TagList` は
+    `Interface`・`InterfaceCategory`・`InterfaceList` になった。値（思い・技術・活動の3分類と名前）は変わらない。
+    `Me` に `unreadNotificationCount`、`Network` に `groups`・`memberships` を足した（ADR 0009）。
+    なお、この文書の各パスにある `tags:`（system・peers など）は OpenAPI の「パスの分類」の書き方で、ドメインの「タグ」とは関係しない。
+
+    0.3.1（Sprint 2 サイクル2）: 応答の形は変えていない。次をはっきりさせた。
+    (1) UTF-8 として正しくないバイトの並びを含む本文は、置き換え文字にして受け付けるのをやめ、400 `VALIDATION_ERROR` にする（振る舞いの変更。ADR 0005「Sprint 2 サイクル2 追記」）
+    (2) 本文のメディアタイプが `application/json` に限ること（0.3.0 までもこの共通の決まりにあった）を、本文を受け取る各パスの説明にも書いた
+    (3) `POST /peer-groups` を送り直すと同じ内容のグループがもう1つできること（ADR 0009「サイクル2 追記」）と、日時の形（ミリ秒まで・`Z` で終わる）を説明に書いた
 
     全パス共通の振る舞い（個々のパスの responses には記載しない。ADR 0005）:
     - 未定義のパスは 404 `{ "code": "NOT_FOUND", "message": "指定されたAPIは存在しません" }`
@@ -17,18 +28,21 @@ info:
     - Hono が投げる 4xx の例外は status を保ったまま `Error` 形式で返す（ADR 0005「4xx の例外」）。今の API ではこの通り道は使わない（本文の解釈は共通の読み込みと入力の検証で行い、壊れた JSON 本文も下の 400 `VALIDATION_ERROR` になる）
 
     以下は該当するパスの responses に記載する:
-    - 入力（パス・クエリ・本文）が不正なら 400 `VALIDATION_ERROR`。壊れた JSON 本文、`Content-Type` のメディアタイプが `application/json` でない本文も含む（`application/json; charset=utf-8` のようなパラメータ付きは受け付ける）
-    - 本文を受け取るパスは本文の大きさに上限を持ち、超えたら 413 `REQUEST_REJECTED`（上限の値はパスごとに記載し、実際に送られてきた本文の UTF-8 のバイト数で数える。`Content-Length` が上限を超えていれば読まずに 413 だが、`Content-Length` の値は信用せず、読んだ量も数える。大きさの確認はログインの確認・DB の確認・メディアタイプ・JSON の確認より先で、本文を上限までしか読まない。ADR 0005「本文の大きさの上限」）
+    - 入力（パス・クエリ・本文）が不正なら 400 `VALIDATION_ERROR`。壊れた JSON 本文、`Content-Type` のメディアタイプが `application/json` でない本文（`Content-Type` が無い場合を含む）も含む（`application/json; charset=utf-8` のようなパラメータ付きは受け付ける）
+    - 本文は常に UTF-8 として読む（`charset` のパラメータの値は見ない。`charset=shift_jis` などを付けても UTF-8 として読む）。先頭の BOM（EF BB BF の3バイト）は無視する。UTF-8 として正しくないバイトの並び（UTF-8 で使わないバイト、途中で切れた並び、サロゲートを UTF-8 で書いた並び、必要より長い書き方など）を1つでも含む本文は 400 `VALIDATION_ERROR`（置き換え文字にして受け付けない）。正しく UTF-8 で書かれた置き換え文字 U+FFFD そのものは断らない。この 400 は本文の読み取りの失敗と同じ位置で決まる（下の判定の順序。ADR 0005「Sprint 2 サイクル2 追記」）
+    - 本文を受け取るパスは本文の大きさに上限を持ち、超えたら 413 `REQUEST_REJECTED`（上限の値はパスごとに記載し、実際に送られてきた本文の UTF-8 のバイト数で数える。`Content-Length` が上限を超えていれば読まずに 413 だが、`Content-Length` の値は信用せず、読んだ量も数える。大きさの確認はログインの確認・DB の確認・UTF-8 の確認・メディアタイプ・JSON の確認より先で、本文を上限までしか読まない。ADR 0005「本文の大きさの上限」）
     - 本文を読み終える前に読み取りが失敗した場合（送り手が途中で接続を切った等）は 400 `VALIDATION_ERROR`（大きさの確認と同じ位置で決まる。応答は相手に届かないことが多い。ADR 0005「本文を読む途中の失敗は 400」）
     - ログインが必要なパスで、ログインしていない（Cookie が無い・署名が合わない・期限切れ・そのピアが存在しない）なら 401 `UNAUTHENTICATED`（ADR 0007）
     - DB に問い合わせできない（接続できない・起動時のマイグレーション未完了）なら 503 `DB_UNAVAILABLE`（ADR 0005）
 
     ログイン（デモ用。ADR 0007）:
     - ログイン不要なのは `GET /health`、`GET /peers`、`POST /session`、`DELETE /session` の4つ。それ以外はログインが必要
-    - 判定の順序は「未定義のパス・未対応メソッドの 404 → （本文を受け取るパスでは）本文の大きさの 413・本文の読み取りの失敗の 400 → ログインの確認 → 入力の検証（400） → 存在の確認」。400 `VALIDATION_ERROR` はログインの確認の前（本文の読み取りの失敗）と後（入力の検証）の2か所で出る。例えば未ログインで `GET /peers/abc` を要求すると 401（400 ではない）、未ログインで `PUT /me` を要求すると 404（401 ではない）
+    - 判定の順序は「未定義のパス・未対応メソッドの 404 → （本文を受け取るパスでは）本文の大きさの 413・本文の読み取りの失敗（UTF-8 として正しくない並びを含む）の 400 → ログインの確認 → 入力の検証（400） → 存在の確認（404） → 権限の確認（403） → 状態の確認（409）」。400 `VALIDATION_ERROR` はログインの確認の前（本文の読み取りの失敗）と後（入力の検証）の2か所で出る。例えば未ログインで `GET /peers/abc` を要求すると 401（400 ではない）、未ログインで `PUT /me` を要求すると 404（401 ではない）。ログインが必要で本文を受け取るパス（`POST /peer-groups` など）でも、上限を超えた本文は未ログインでも 413（401 ではない）
     - Cookie の無い要求の 401 は DB に問い合わせずに返す。Cookie の署名・期限が正しい要求は、そのピアの存在を DB で確かめるため、DB に問い合わせできなければ 503
+    - 本文を受け取らないと書いたパス（`POST /group-invitations/{id}/accept` など）は本文を読まない。本文が送られても無視し、大きさの確認もしない
 
     「自分」はログイン中のピアを指す。似ている度・何次か・共通の知人の定義は `docs/design/network.md`。
+    ピアグループ・誘い・お知らせの決まりは ADR 0009 と `docs/design/network.md` §10。
 servers:
   - url: /api/v1
     description: API のベースパス（開発環境では http://localhost:3000/api/v1）
@@ -39,6 +53,12 @@ tags:
     description: デモ用の簡易ログイン
   - name: peers
     description: ピア（人）とつながり
+  - name: interfaces
+    description: インターフェース（思い・技術・活動）の一覧
+  - name: peer-groups
+    description: ピアグループと誘い
+  - name: notifications
+    description: お知らせ
 security:
   - sessionCookie: []
 paths:
@@ -72,6 +92,7 @@ paths:
       description: |
         ログイン画面で選ぶためのピアの一覧。全ピアを返す（件数の上限なし。想定は数百人まで）。ログイン不要。
         並び順は `subnet` の文字コード順、同じなら `name` の文字コード順、さらに同じなら `id` の文字列順（文字コード順はどちらも Unicode のコードポイント順。DB の照合順序に依存しない）。
+        ピアグループに誘う相手を選ぶ画面でも、この一覧を使ってよい。
       security: []
       responses:
         '200':
@@ -105,6 +126,7 @@ paths:
         指定したピアとしてログインし、署名付き Cookie `scb_session` を発行する（ADR 0007）。パスワードは無い。ログイン不要。
         すでにログインしている場合も、指定したピアに切り替える（Cookie を上書きする）。送られてきた Cookie の正しさは見ない。
         本文の `peerId` 以外のプロパティは無視する。
+        本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）。
         本文の大きさの上限は 1024 バイト。超えたら `Content-Type` や中身にかかわらず 413 `REQUEST_REJECTED`（ちょうど 1024 バイトは受け付ける）。
         400・404・413・503 の時は Cookie を発行しない（`Set-Cookie` を返さない）。
       security: []
@@ -137,6 +159,7 @@ paths:
                   affiliation: まちづくり NPO
                   subnet: 熊本ヴォルターズ
                 pendingInboxCount: 3
+                unreadNotificationCount: 1
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -167,8 +190,8 @@ paths:
       operationId: getMe
       summary: ログイン中のピア
       description: |
-        ログイン中のピアと、自分宛の未処理の申請（status が pending）の件数を返す。
-        件数の表示（ヘッダーの🔔）は Sprint 3 で行う。Sprint 1 では値だけを返す。
+        ログイン中のピアと、自分宛の未処理の申請（status が pending）の件数、自分宛の未読のお知らせの件数を返す。
+        申請の件数の表示は Sprint 3 で行う。お知らせの件数の表示（Sprint 2）は `unreadNotificationCount` を使う。
       responses:
         '200':
           description: ログイン中のピア
@@ -183,6 +206,7 @@ paths:
                   affiliation: まちづくり NPO
                   subnet: 熊本ヴォルターズ
                 pendingInboxCount: 3
+                unreadNotificationCount: 1
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '503':
@@ -193,7 +217,7 @@ paths:
       operationId: getPeer
       summary: ピアの詳細
       description: |
-        ピアのプロフィール・タグ・直接のつながり数と、自分（ログイン中のピア）との関係（何次か・似ている度・共通の知人）を返す。
+        ピアのプロフィール・インターフェース・直接のつながり数と、自分（ログイン中のピア）との関係（何次か・似ている度・共通の知人）を返す。
         `relationToMe` は常にログイン中のピアとの比較で、グラフの中心が誰であっても変わらない（`docs/design/network.md` §5）。
       parameters:
         - $ref: '#/components/parameters/PeerIdPath'
@@ -211,7 +235,7 @@ paths:
                 area: 熊本市
                 bio: 子ども食堂の運営を手伝っています。
                 subnet: パブリック
-                tags:
+                interfaces:
                   - category: thought
                     name: 地域を元気にしたい
                   - category: skill
@@ -242,9 +266,11 @@ paths:
       summary: ピアを中心にしたつながりのグラフ
       description: |
         `id` のピアを中心に、中心からの最短ホップ数が `depth` 以下のピアと、それらのピアどうしのつながりを返す。
-        `nodes[].hop` は中心からのホップ数で、自分からではない。`edges[].strength` は線の両端の2人の似ている度で、自分とは関係しない。
+        あわせて、範囲内のピアが1人以上メンバーになっているピアグループ（`groups`）と、そのグループと範囲内のメンバーを結ぶ線（`memberships`）を返す。
+        ホップ数はピアどうしのつながりだけで数え、ピアグループは数えない（ピアグループを経由して近くなることはない）。
+        `nodes[].hop` は中心からのホップ数で、自分からではない。`edges[].strength`・`memberships[].strength` は線の両端の似ている度で、自分とは関係しない。
         自分がグラフに含まれるかどうか・どれが自分かは、画面が `GET /me` の id と比べて判断する。
-        範囲・並び順・計算の定義は `docs/design/network.md`。
+        範囲・並び順・計算の定義は `docs/design/network.md`（ピアグループは §10）。
       parameters:
         - $ref: '#/components/parameters/PeerIdPath'
         - name: depth
@@ -276,7 +302,7 @@ paths:
                     name: 山田 太郎
                     hop: 0
                     degree: 1
-                    tags:
+                    interfaces:
                       - category: thought
                         name: 地域を元気にしたい
                       - category: skill
@@ -287,7 +313,7 @@ paths:
                     name: 鈴木 一郎
                     hop: 1
                     degree: 2
-                    tags:
+                    interfaces:
                       - category: thought
                         name: 地域を元気にしたい
                       - category: skill
@@ -300,7 +326,7 @@ paths:
                     name: 佐藤 花子
                     hop: 2
                     degree: 2
-                    tags:
+                    interfaces:
                       - category: thought
                         name: 地域を元気にしたい
                       - category: skill
@@ -314,12 +340,476 @@ paths:
                   - source: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
                     target: a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03
                     strength: 0.75
+                groups:
+                  - id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                    name: 防災テックの会
+                    memberCount: 3
+                    interfaces:
+                      - category: thought
+                        name: 地域を元気にしたい
+                      - category: skill
+                        name: データ分析
+                memberships:
+                  - group: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                    peer: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                    strength: 0.6666666666666666
+                  - group: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                    peer: a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03
+                    strength: 0.5
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/PeerNotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /interfaces:
+    get:
+      tags: [interfaces]
+      operationId: listInterfaces
+      summary: インターフェースの一覧
+      description: |
+        登録されているインターフェースすべて（ピアグループを作る時に選ぶ候補）。件数の上限なし（想定は数百件まで）。
+        並び順は種別（thought → skill → activity）、同じ種別の中は name の文字コード順、さらに同じなら id の文字列順。
+        新しいインターフェースを作る API は無い（Sprint 2 では、ピアグループのインターフェースはこの一覧から選ぶ。ADR 0009）。
+      responses:
+        '200':
+          description: インターフェースの一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterfaceCatalog'
+              example:
+                interfaces:
+                  - id: 0f6b2d8e-3a5c-4e7f-9b1d-2c4e6a8b0d21
+                    category: thought
+                    name: 技術で社会課題を解きたい
+                  - id: 9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22
+                    category: skill
+                    name: データ分析
+                  - id: 2d4f6a8c-0e1b-4d3f-a5c7-e9b1d3f5a723
+                    category: activity
+                    name: 防災訓練
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /peer-groups:
+    post:
+      tags: [peer-groups]
+      operationId: createPeerGroup
+      summary: ピアグループを作る
+      description: |
+        自分（ログイン中のピア）が、名前・目的（志）・グループのインターフェースを決めてピアグループを作る。作った人が最初のメンバーになる。
+        同じ1つのトランザクションで、グループ・グループのインターフェース・作った人のメンバー登録・お知らせ（作った人を除く全ピアへ「新しいピアグループ」）を作る。途中で失敗したら何も残さない。
+        入力の決まり（`CreatePeerGroupRequest` の説明も参照）:
+        - `name`・`purpose` は、まず前後の空白（`String.prototype.trim` と同じ。全角空白・前後の改行やタブを含む）を除き、除いた後の値で下の決まりを確かめる。保存するのは除いた後の値
+        - `name`: 1〜40 文字。次の文字を含まない: 制御文字 U+0000〜U+001F（タブ・改行 `\n`・復帰 `\r` を含む）と U+007F〜U+009F、行区切り U+2028、段落区切り U+2029
+        - `purpose`: 1〜200 文字。改行 `\n`（U+000A）だけは含んでよい。それ以外の `name` と同じ文字（タブ・復帰 `\r`・文字コード0 などの制御文字、U+2028・U+2029）は含まない。`\r\n` を `\n` に直すことはしない（400 になる。画面は送る前に `\n` にそろえる）
+        - `name`・`purpose` 共通: 対になっていないサロゲート（JSON で `\uD800` を単独で書いたもの等）を含まない。空白（前後の空白として除かれる文字）・改行・書式文字（Unicode の一般分類 Cf。ゼロ幅空白 U+200B、ゼロ幅接合子 U+200D など）以外の文字を1つ以上含む（見た目が空の名前・目的を作らない）。書式文字はほかの文字と一緒なら含んでよい（絵文字の組み合わせに使うため）
+        - `interfaceIds`: `GET /interfaces` の id を 1〜10 個。同じ id を2回以上含めない。存在しない id を含む場合も 400 `VALIDATION_ERROR`（インターフェースは既存のものから選ぶ。新しく作れない。ADR 0009 のユーザー決定）
+        - 文字数は Unicode のコードポイントの数で数える（1コードポイントの絵文字は1文字。結合文字・書式文字も1文字として数えるため、ゼロ幅接合子でつないだ絵文字は複数の文字になる）
+        - 上のプロパティ以外は無視する
+        - 同じ名前のピアグループは作れる（名前の重複を断らない。ADR 0009）
+        - 本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）
+        同じ要求を送り直すと、同じ内容のグループがもう1つできる（送り直しを見分ける仕組みは持たない。画面の通信が打ち切られた後に api 側で作成が終わっていた場合も同じ。ADR 0009「サイクル2 追記」）。
+        本文の大きさの上限は 4096 バイト。超えたら 413 `REQUEST_REJECTED`（ちょうど 4096 バイトは受け付ける）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePeerGroupRequest'
+            example:
+              name: 防災テックの会
+              purpose: 技術の力で、地域の防災をもっと強くしたい。
+              interfaceIds:
+                - 0f6b2d8e-3a5c-4e7f-9b1d-2c4e6a8b0d21
+                - 9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22
+                - 2d4f6a8c-0e1b-4d3f-a5c7-e9b1d3f5a723
+      responses:
+        '201':
+          description: 作った。本文は `GET /peer-groups/{id}` と同じ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerGroupDetail'
+              example:
+                id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                name: 防災テックの会
+                purpose: 技術の力で、地域の防災をもっと強くしたい。
+                interfaces:
+                  - category: thought
+                    name: 技術で社会課題を解きたい
+                  - category: skill
+                    name: データ分析
+                  - category: activity
+                    name: 防災訓練
+                createdBy:
+                  id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                  name: 山田 太郎
+                  affiliation: まちづくり NPO
+                  subnet: 熊本ヴォルターズ
+                createdAt: '2026-10-26T09:30:00.000Z'
+                memberCount: 1
+                members:
+                  - id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                    name: 山田 太郎
+                    affiliation: まちづくり NPO
+                    subnet: 熊本ヴォルターズ
+                relationToMe:
+                  isMember: true
+                  similarity: 0.2
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /peer-groups/{id}:
+    get:
+      tags: [peer-groups]
+      operationId: getPeerGroup
+      summary: ピアグループの詳細
+      description: |
+        名前・目的・インターフェース・作った人・メンバー一覧と人数、自分との関係（メンバーかどうか・似ている度）を返す。
+        ログインしていれば、メンバーでなくても見られる。
+      parameters:
+        - $ref: '#/components/parameters/PeerGroupIdPath'
+      responses:
+        '200':
+          description: ピアグループの詳細
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerGroupDetail'
+              example:
+                id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                name: 防災テックの会
+                purpose: 技術の力で、地域の防災をもっと強くしたい。
+                interfaces:
+                  - category: thought
+                    name: 技術で社会課題を解きたい
+                  - category: skill
+                    name: データ分析
+                createdBy:
+                  id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                  name: 山田 太郎
+                  affiliation: まちづくり NPO
+                  subnet: 熊本ヴォルターズ
+                createdAt: '2026-10-26T09:30:00.000Z'
+                memberCount: 2
+                members:
+                  - id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                    name: 山田 太郎
+                    affiliation: まちづくり NPO
+                    subnet: 熊本ヴォルターズ
+                  - id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                    name: 佐藤 花子
+                    affiliation: 市民活動センター
+                    subnet: パブリック
+                relationToMe:
+                  isMember: false
+                  similarity: 0.25
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/PeerGroupNotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /peer-groups/{id}/invitations:
+    post:
+      tags: [peer-groups]
+      operationId: createGroupInvitation
+      summary: ピアをピアグループに誘う
+      description: |
+        自分がメンバーのピアグループに、ほかのピアを誘う。誘われたピアのお知らせに「誘い」が届く（同じトランザクション）。
+        誘えるのはそのグループのメンバー全員（作った人に限らない）。誘われたピアは本人の承認だけでメンバーになる（ADR 0009）。
+        確かめる順序: 入力の検証（400）→ グループの存在（404 `PEER_GROUP_NOT_FOUND`）→ 自分がメンバーか（403 `FORBIDDEN`）→ 相手の存在（404 `PEER_NOT_FOUND`）→ 相手が自分（409 `INVITE_SELF`）→ 相手が既にメンバー（409 `ALREADY_GROUP_MEMBER`）→ このグループからこの相手への返事待ちの誘いがある（誘った人を問わない。409 `INVITATION_ALREADY_PENDING`）。
+        辞退された誘いの後は、同じ相手をもう一度誘える。
+        ほぼ同時に同じ相手への誘いが2つ届いた場合も、片方は 201、もう片方は 409 `INVITATION_ALREADY_PENDING`（500 にしない）。
+        相手宛の返事待ちの誘いの承認とほぼ同時に誘った場合は、承認より前に確かめたなら 409 `INVITATION_ALREADY_PENDING`、後なら 409 `ALREADY_GROUP_MEMBER` になる（メンバーに返事待ちの誘いを残さない。ADR 0009）。
+        本文の `peerId` 以外のプロパティは無視する。本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）。
+        本文の大きさの上限は 1024 バイト（ちょうど 1024 バイトは受け付ける）。
+      parameters:
+        - $ref: '#/components/parameters/PeerGroupIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGroupInvitationRequest'
+            example:
+              peerId: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+      responses:
+        '201':
+          description: 誘った
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupInvitation'
+              example:
+                id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+                group:
+                  id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                  name: 防災テックの会
+                  memberCount: 1
+                from:
+                  id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                  name: 山田 太郎
+                  affiliation: まちづくり NPO
+                  subnet: 熊本ヴォルターズ
+                to:
+                  id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                  name: 佐藤 花子
+                  affiliation: 市民活動センター
+                  subnet: パブリック
+                status: pending
+                createdAt: '2026-10-26T09:31:00.000Z'
+                respondedAt: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: グループまたは相手のピアが存在しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                group:
+                  summary: グループが存在しない
+                  value:
+                    code: PEER_GROUP_NOT_FOUND
+                    message: 指定されたピアグループが見つかりません
+                peer:
+                  summary: 相手のピアが存在しない
+                  value:
+                    code: PEER_NOT_FOUND
+                    message: 指定された人が見つかりません
+        '409':
+          description: 誘えない状態
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                self:
+                  summary: 自分を誘った
+                  value:
+                    code: INVITE_SELF
+                    message: 自分を誘うことはできません
+                member:
+                  summary: 相手は既にメンバー
+                  value:
+                    code: ALREADY_GROUP_MEMBER
+                    message: この人はすでにメンバーです
+                pending:
+                  summary: 返事待ちの誘いがある
+                  value:
+                    code: INVITATION_ALREADY_PENDING
+                    message: この人はすでに誘われていて、返事を待っています
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /group-invitations/{id}/accept:
+    post:
+      tags: [peer-groups]
+      operationId: acceptGroupInvitation
+      summary: 誘いを承認してメンバーになる
+      description: |
+        自分宛の返事待ちの誘いを承認する。同じ1つのトランザクションで、誘いを `accepted` にし、自分をグループのメンバーに加え、この誘いのお知らせを既読にする。
+        本文は受け取らない（送られても読まない）。
+        確かめる順序: 入力の検証（400）→ 誘いの存在（404 `INVITATION_NOT_FOUND`）→ 自分宛か（403 `FORBIDDEN`。誘った人も承認できない）→ 返事待ちか（409 `INVITATION_NOT_PENDING`）。
+        承認と辞退がほぼ同時に届いた場合も、片方だけが成功し、もう片方は 409 `INVITATION_NOT_PENDING`。
+      parameters:
+        - $ref: '#/components/parameters/InvitationIdPath'
+      responses:
+        '200':
+          description: 承認した。`group.memberCount` は加わった後の人数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupInvitation'
+              example:
+                id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+                group:
+                  id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                  name: 防災テックの会
+                  memberCount: 2
+                from:
+                  id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                  name: 山田 太郎
+                  affiliation: まちづくり NPO
+                  subnet: 熊本ヴォルターズ
+                to:
+                  id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                  name: 佐藤 花子
+                  affiliation: 市民活動センター
+                  subnet: パブリック
+                status: accepted
+                createdAt: '2026-10-26T09:31:00.000Z'
+                respondedAt: '2026-10-26T09:40:00.000Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/InvitationNotFound'
+        '409':
+          $ref: '#/components/responses/InvitationNotPending'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /group-invitations/{id}/decline:
+    post:
+      tags: [peer-groups]
+      operationId: declineGroupInvitation
+      summary: 誘いを辞退する
+      description: |
+        自分宛の返事待ちの誘いを辞退する。同じ1つのトランザクションで、誘いを `declined` にし、この誘いのお知らせを既読にする。メンバーは変わらない。
+        本文は受け取らない（送られても読まない）。確かめる順序とエラーは承認と同じ。
+      parameters:
+        - $ref: '#/components/parameters/InvitationIdPath'
+      responses:
+        '200':
+          description: 辞退した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupInvitation'
+              example:
+                id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+                group:
+                  id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                  name: 防災テックの会
+                  memberCount: 1
+                from:
+                  id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                  name: 山田 太郎
+                  affiliation: まちづくり NPO
+                  subnet: 熊本ヴォルターズ
+                to:
+                  id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+                  name: 佐藤 花子
+                  affiliation: 市民活動センター
+                  subnet: パブリック
+                status: declined
+                createdAt: '2026-10-26T09:31:00.000Z'
+                respondedAt: '2026-10-26T09:40:00.000Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/InvitationNotFound'
+        '409':
+          $ref: '#/components/responses/InvitationNotPending'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: 自分宛のお知らせの一覧
+      description: |
+        自分宛のお知らせすべてと、未読の件数を返す。件数の上限・ページングなし（想定は数百件まで。見直しの目安は ADR 0009）。
+        並び順は `createdAt` の新しい順（降順）、同じなら `id` の文字列の昇順。
+        お知らせの種類（Sprint 2）: `group_created`（新しいピアグループができた。接続の募集）、`group_invitation`（ピアグループに誘われた）。
+        `group.memberCount` は読んだ時点の人数（お知らせができた時点ではない）。`invitation.status` も読んだ時点の状態。
+      responses:
+        '200':
+          description: お知らせの一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+              example:
+                notifications:
+                  - id: 4a6c8e0b-2d4f-4a6c-8e1b-3d5f7a9c1e41
+                    kind: group_invitation
+                    createdAt: '2026-10-26T09:31:00.000Z'
+                    read: false
+                    group:
+                      id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                      name: 防災テックの会
+                      memberCount: 1
+                    actor:
+                      id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                      name: 山田 太郎
+                      affiliation: まちづくり NPO
+                      subnet: 熊本ヴォルターズ
+                    invitation:
+                      id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+                      status: pending
+                  - id: 6c8e0a2b-4d6f-4b8a-9c1e-5f7a9b1d3e42
+                    kind: group_created
+                    createdAt: '2026-10-26T09:30:00.000Z'
+                    read: true
+                    group:
+                      id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+                      name: 防災テックの会
+                      memberCount: 1
+                    actor:
+                      id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+                      name: 山田 太郎
+                      affiliation: まちづくり NPO
+                      subnet: 熊本ヴォルターズ
+                    invitation: null
+                unreadCount: 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: お知らせを既読にする
+      description: |
+        `ids` で指定した自分宛のお知らせを既読にし、既読にした後の未読の件数を返す。
+        既に既読のもの、存在しない id、他のピア宛のお知らせの id は無視する（エラーにしない。他人のお知らせの状態は変えない）。何度呼んでも同じ結果。
+        既読を未読に戻す操作は無い。
+        `ids` は 1〜100 個の uuid（大文字・小文字は問わない）。同じ id を2回以上含めてもよい（1回と同じ）。それ以外は 400 `VALIDATION_ERROR`。`ids` 以外のプロパティは無視する。
+        101件以上をまとめて既読にする場合は、100件ずつ分けて呼ぶ（それぞれの応答の `unreadCount` は、その時点の未読の件数）。
+        本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）。
+        本文の大きさの上限は 8192 バイト（ちょうど 8192 バイトは受け付ける）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkNotificationsReadRequest'
+            example:
+              ids:
+                - 4a6c8e0b-2d4f-4a6c-8e1b-3d5f7a9c1e41
+      responses:
+        '200':
+          description: 既読にした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadNotificationCount'
+              example:
+                unreadCount: 0
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 components:
@@ -341,6 +831,26 @@ components:
       schema:
         $ref: '#/components/schemas/PeerIdInput'
       example: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+    PeerGroupIdPath:
+      name: id
+      in: path
+      required: true
+      description: |
+        ピアグループの id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+        形が正しくても該当するピアグループが無ければ 404 `PEER_GROUP_NOT_FOUND`。応答の id は常に小文字。
+      schema:
+        $ref: '#/components/schemas/UuidInput'
+      example: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+    InvitationIdPath:
+      name: id
+      in: path
+      required: true
+      description: |
+        誘いの id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+        形が正しくても該当する誘いが無ければ 404 `INVITATION_NOT_FOUND`。
+      schema:
+        $ref: '#/components/schemas/UuidInput'
+      example: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
   schemas:
     Health:
       type: object
@@ -366,8 +876,15 @@ components:
         値と status・message の対応（message はこの文言で固定）:
         - `VALIDATION_ERROR`（400）: 入力が正しくありません
         - `UNAUTHENTICATED`（401）: ログインしてください
+        - `FORBIDDEN`（403）: この操作を行う権限がありません
         - `NOT_FOUND`（404）: 指定されたAPIは存在しません
         - `PEER_NOT_FOUND`（404）: 指定された人が見つかりません
+        - `PEER_GROUP_NOT_FOUND`（404）: 指定されたピアグループが見つかりません
+        - `INVITATION_NOT_FOUND`（404）: 指定された誘いが見つかりません
+        - `INVITE_SELF`（409）: 自分を誘うことはできません
+        - `ALREADY_GROUP_MEMBER`（409）: この人はすでにメンバーです
+        - `INVITATION_ALREADY_PENDING`（409）: この人はすでに誘われていて、返事を待っています
+        - `INVITATION_NOT_PENDING`（409）: この誘いにはすでに返事をしています
         - `REQUEST_REJECTED`（上記以外の 4xx。status は例外の値を保つ。例: 本文が上限を超えた 413）: リクエストを受け付けられません
         - `INTERNAL_ERROR`（500）: サーバーでエラーが発生しました
         - `DB_UNAVAILABLE`（503）: データベースに接続できません
@@ -375,8 +892,15 @@ components:
       enum:
         - VALIDATION_ERROR
         - UNAUTHENTICATED
+        - FORBIDDEN
         - NOT_FOUND
         - PEER_NOT_FOUND
+        - PEER_GROUP_NOT_FOUND
+        - INVITATION_NOT_FOUND
+        - INVITE_SELF
+        - ALREADY_GROUP_MEMBER
+        - INVITATION_ALREADY_PENDING
+        - INVITATION_NOT_PENDING
         - REQUEST_REJECTED
         - INTERNAL_ERROR
         - DB_UNAVAILABLE
@@ -395,6 +919,18 @@ components:
       example:
         code: DB_UNAVAILABLE
         message: データベースに接続できません
+    Uuid:
+      type: string
+      format: uuid
+      description: 応答で返す id の形（小文字・ハイフン付きの uuid）。ピア・ピアグループ・誘い・お知らせ・インターフェースの id に共通
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      example: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+    UuidInput:
+      type: string
+      format: uuid
+      description: 入力で受け付ける id の形。大文字・小文字を問わない。uuid のバージョン・バリアントの桁は検査しない
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      example: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
     PeerId:
       type: string
       format: uuid
@@ -407,40 +943,73 @@ components:
       description: ピアの id（入力で受け付ける形）。大文字・小文字を問わない。uuid のバージョン・バリアントの桁は検査しない
       pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
       example: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
-    TagCategory:
+    InterfaceCategory:
       type: string
-      description: タグの種別。thought=思い、skill=技術、activity=活動
+      description: インターフェースの種別。thought=思い、skill=技術、activity=活動
       enum: [thought, skill, activity]
       example: skill
-    Tag:
+    Interface:
       type: object
-      description: 社会関係資本タグ
+      description: インターフェース（つながるもとになる社会関係資本。思い・技術・活動）。ピアもピアグループも持つ
       additionalProperties: false
       required: [category, name]
       properties:
         category:
-          $ref: '#/components/schemas/TagCategory'
+          $ref: '#/components/schemas/InterfaceCategory'
         name:
           type: string
           minLength: 1
-          description: タグ名
+          description: インターフェースの名前
       example:
         category: skill
         name: データ分析
-    TagList:
+    InterfaceList:
       type: array
       description: |
-        ピアのタグ。並び順は種別（thought → skill → activity）、同じ種別の中は name の文字コード順。0件のこともある。
+        ピアまたはピアグループのインターフェース。並び順は種別（thought → skill → activity）、同じ種別の中は name の文字コード順。ピアでは0件のこともある（ピアグループは1件以上）。
       items:
-        $ref: '#/components/schemas/Tag'
+        $ref: '#/components/schemas/Interface'
       example:
         - category: thought
           name: 地域を元気にしたい
         - category: skill
           name: データ分析
+    InterfaceItem:
+      type: object
+      description: 一覧（`GET /interfaces`）のインターフェース。選んで送る時に使う id を持つ
+      additionalProperties: false
+      required: [id, category, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        category:
+          $ref: '#/components/schemas/InterfaceCategory'
+        name:
+          type: string
+          minLength: 1
+          description: インターフェースの名前
+      example:
+        id: 9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22
+        category: skill
+        name: データ分析
+    InterfaceCatalog:
+      type: object
+      description: インターフェースの一覧
+      additionalProperties: false
+      required: [interfaces]
+      properties:
+        interfaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterfaceItem'
+      example:
+        interfaces:
+          - id: 9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22
+            category: skill
+            name: データ分析
     PeerSummary:
       type: object
-      description: 一覧・共通の知人などで使うピアの要約
+      description: 一覧・共通の知人・メンバーなどで使うピアの要約
       additionalProperties: false
       required: [id, name, affiliation, subnet]
       properties:
@@ -491,7 +1060,7 @@ components:
       type: object
       description: ログイン中のピア
       additionalProperties: false
-      required: [peer, pendingInboxCount]
+      required: [peer, pendingInboxCount, unreadNotificationCount]
       properties:
         peer:
           $ref: '#/components/schemas/PeerSummary'
@@ -499,6 +1068,10 @@ components:
           type: integer
           minimum: 0
           description: 自分宛で status が pending の申請の件数
+        unreadNotificationCount:
+          type: integer
+          minimum: 0
+          description: 自分宛の未読のお知らせの件数（`GET /notifications` の `unreadCount` と同じ値）
       example:
         peer:
           id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
@@ -506,18 +1079,19 @@ components:
           affiliation: まちづくり NPO
           subnet: 熊本ヴォルターズ
         pendingInboxCount: 3
+        unreadNotificationCount: 1
     Similarity:
       type: number
       minimum: 0
       maximum: 1
       description: |
-        似ている度（2人のタグ集合の Jaccard 係数）。丸めずに返す（表示の丸めは画面が行う）。両者ともタグ0件なら 0
+        似ている度（2つのインターフェース集合の Jaccard 係数。ピアどうし、ピアとピアグループのどちらも同じ計算）。丸めずに返す（表示の丸めは画面が行う）。両方ともインターフェース0件なら 0
       example: 0.5
     Hop:
       type: integer
       minimum: 0
       maximum: 3
-      description: 最短ホップ数。0 は本人、1〜3 は 1次〜3次
+      description: 最短ホップ数（ピアどうしのつながりだけで数える）。0 は本人、1〜3 は 1次〜3次
       example: 2
     RelationToMe:
       type: object
@@ -552,7 +1126,7 @@ components:
       type: object
       description: ピアの詳細
       additionalProperties: false
-      required: [id, name, affiliation, area, bio, subnet, tags, degree, relationToMe]
+      required: [id, name, affiliation, area, bio, subnet, interfaces, degree, relationToMe]
       properties:
         id:
           $ref: '#/components/schemas/PeerId'
@@ -573,12 +1147,12 @@ components:
           type: string
           minLength: 1
           description: サブネット名
-        tags:
-          $ref: '#/components/schemas/TagList'
+        interfaces:
+          $ref: '#/components/schemas/InterfaceList'
         degree:
           type: integer
           minimum: 0
-          description: 直接のつながり数（全体での数）
+          description: 直接のつながり数（全体での数。ピアグループのメンバーであることは数えない）
         relationToMe:
           $ref: '#/components/schemas/RelationToMe'
       example:
@@ -588,7 +1162,7 @@ components:
         area: 熊本市
         bio: 子ども食堂の運営を手伝っています。
         subnet: パブリック
-        tags:
+        interfaces:
           - category: thought
             name: 地域を元気にしたい
         degree: 2
@@ -604,7 +1178,7 @@ components:
       type: object
       description: グラフのノード（ピア）
       additionalProperties: false
-      required: [id, name, hop, degree, tags]
+      required: [id, name, hop, degree, interfaces]
       properties:
         id:
           $ref: '#/components/schemas/PeerId'
@@ -615,24 +1189,24 @@ components:
         hop:
           allOf:
             - $ref: '#/components/schemas/Hop'
-          description: 中心からの最短ホップ数（自分からではない）。中心は 0
+          description: 中心からの最短ホップ数（自分からではない。ピアどうしのつながりだけで数える）。中心は 0
         degree:
           type: integer
           minimum: 0
-          description: 直接のつながり数（表示範囲内ではなく全体での数）
-        tags:
-          $ref: '#/components/schemas/TagList'
+          description: 直接のつながり数（表示範囲内ではなく全体での数。ピアグループのメンバーであることは数えない）
+        interfaces:
+          $ref: '#/components/schemas/InterfaceList'
       example:
         id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
         name: 佐藤 花子
         hop: 2
         degree: 2
-        tags:
+        interfaces:
           - category: skill
             name: データ分析
     NetworkEdge:
       type: object
-      description: グラフの線（つながり）。無向で、`source` は2人の id のうち文字列として小さい方
+      description: グラフの線（ピアどうしのつながり）。無向で、`source` は2人の id のうち文字列として小さい方
       additionalProperties: false
       required: [source, target, strength]
       properties:
@@ -648,13 +1222,57 @@ components:
         source: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
         target: a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03
         strength: 0.4
+    NetworkGroup:
+      type: object
+      description: グラフに出すピアグループ。ホップ数を持たない（輪の上に置かない。置き方は UI 仕様）
+      additionalProperties: false
+      required: [id, name, memberCount, interfaces]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          description: ピアグループの名前
+        memberCount:
+          type: integer
+          minimum: 1
+          description: メンバーの人数（表示範囲内ではなく全体での数）
+        interfaces:
+          $ref: '#/components/schemas/InterfaceList'
+      example:
+        id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+        name: 防災テックの会
+        memberCount: 3
+        interfaces:
+          - category: skill
+            name: データ分析
+    NetworkMembership:
+      type: object
+      description: ピアグループとメンバーのピアを結ぶ線（所属）。つながり（`edges`）とは別で、ホップ数にも degree にも数えない
+      additionalProperties: false
+      required: [group, peer, strength]
+      properties:
+        group:
+          $ref: '#/components/schemas/Uuid'
+        peer:
+          $ref: '#/components/schemas/PeerId'
+        strength:
+          allOf:
+            - $ref: '#/components/schemas/Similarity'
+          description: ピアグループのインターフェースと、このピアのインターフェースの似ている度（自分とは関係しない）
+      example:
+        group: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+        peer: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+        strength: 0.6666666666666666
     Network:
       type: object
       description: |
         中心ピアのつながりのグラフ。nodes は中心からの最短ホップ数が depth 以下のピア（中心を含む）、
-        edges は nodes のピアどうしのつながりすべて。並び順は `docs/design/network.md` §6
+        edges は nodes のピアどうしのつながりすべて。groups は nodes のピアが1人以上メンバーになっているピアグループすべて、
+        memberships は groups のグループと nodes のピアの所属すべて（範囲外のメンバーへの線は含めない）。並び順は `docs/design/network.md` §6・§10
       additionalProperties: false
-      required: [center, depth, nodes, edges]
+      required: [center, depth, nodes, edges, groups, memberships]
       properties:
         center:
           $ref: '#/components/schemas/PeerId'
@@ -672,6 +1290,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NetworkEdge'
+        groups:
+          type: array
+          description: 該当が無ければ空配列
+          items:
+            $ref: '#/components/schemas/NetworkGroup'
+        memberships:
+          type: array
+          description: 該当が無ければ空配列
+          items:
+            $ref: '#/components/schemas/NetworkMembership'
       example:
         center: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
         depth: 1
@@ -680,19 +1308,313 @@ components:
             name: 山田 太郎
             hop: 0
             degree: 1
-            tags: []
+            interfaces: []
           - id: a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03
             name: 鈴木 一郎
             hop: 1
             degree: 2
-            tags: []
+            interfaces: []
         edges:
           - source: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
             target: a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03
             strength: 0
+        groups: []
+        memberships: []
+    PeerGroupSummary:
+      type: object
+      description: お知らせ・誘いなどで使うピアグループの要約
+      additionalProperties: false
+      required: [id, name, memberCount]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          description: ピアグループの名前
+        memberCount:
+          type: integer
+          minimum: 1
+          description: 読んだ時点のメンバーの人数
+      example:
+        id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+        name: 防災テックの会
+        memberCount: 2
+    PeerGroupRelationToMe:
+      type: object
+      description: ログイン中のピア（自分）とピアグループの関係
+      additionalProperties: false
+      required: [isMember, similarity]
+      properties:
+        isMember:
+          type: boolean
+          description: 自分がメンバーか（メンバーならほかのピアを誘える）
+        similarity:
+          allOf:
+            - $ref: '#/components/schemas/Similarity'
+          description: 自分のインターフェースとピアグループのインターフェースの似ている度
+      example:
+        isMember: false
+        similarity: 0.25
+    PeerGroupDetail:
+      type: object
+      description: ピアグループの詳細
+      additionalProperties: false
+      required: [id, name, purpose, interfaces, createdBy, createdAt, memberCount, members, relationToMe]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: ピアグループの名前
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 目的（志）。改行を含むことがある
+        interfaces:
+          $ref: '#/components/schemas/InterfaceList'
+        createdBy:
+          $ref: '#/components/schemas/PeerSummary'
+        createdAt:
+          type: string
+          format: date-time
+          description: 作った日時（ISO 8601 の UTC。`Date.prototype.toISOString()` の形で、ミリ秒まで・`Z` で終わる。ミリ秒未満は切り捨てる。この文書の日時はすべて同じ形）
+        memberCount:
+          type: integer
+          minimum: 1
+          description: メンバーの人数。常に `members` の件数と同じ（メンバーの一覧と同じ時点の読み取りから作る。別の時点で数えた値を返さない）
+        members:
+          type: array
+          description: メンバー。並び順は加わった日時の古い順（作った人が先頭）、同じなら name の文字コード順、さらに同じなら id の文字列順
+          items:
+            $ref: '#/components/schemas/PeerSummary'
+        relationToMe:
+          $ref: '#/components/schemas/PeerGroupRelationToMe'
+      example:
+        id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+        name: 防災テックの会
+        purpose: 技術の力で、地域の防災をもっと強くしたい。
+        interfaces:
+          - category: skill
+            name: データ分析
+        createdBy:
+          id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+          name: 山田 太郎
+          affiliation: まちづくり NPO
+          subnet: 熊本ヴォルターズ
+        createdAt: '2026-10-26T09:30:00.000Z'
+        memberCount: 1
+        members:
+          - id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+            name: 山田 太郎
+            affiliation: まちづくり NPO
+            subnet: 熊本ヴォルターズ
+        relationToMe:
+          isMember: true
+          similarity: 0.3333333333333333
+    CreatePeerGroupRequest:
+      type: object
+      description: |
+        ピアグループを作る要求。文字数は前後の空白を除いた後のコードポイントの数で数える（`POST /peer-groups` の説明）。
+        下の minLength・maxLength は前後の空白を除いた後の値に対する決まり。上のプロパティ以外は無視する
+      required: [name, purpose, interfaceIds]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: 名前。制御文字（タブ・改行・復帰を含む）・U+2028・U+2029・対になっていないサロゲートを含まない。空白と書式文字だけにしない（`POST /peer-groups` の説明）
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 目的（志）。改行 `\n` だけは含んでよい。それ以外は `name` と同じ決まり（`POST /peer-groups` の説明）
+        interfaceIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          description: グループのインターフェース（`GET /interfaces` の id）。大文字・小文字は問わないが、小文字にそろえて同じになる id を2回含めない
+          items:
+            $ref: '#/components/schemas/UuidInput'
+      example:
+        name: 防災テックの会
+        purpose: 技術の力で、地域の防災をもっと強くしたい。
+        interfaceIds:
+          - 9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22
+    CreateGroupInvitationRequest:
+      type: object
+      description: ピアグループに誘う要求。`peerId` 以外のプロパティは無視する
+      required: [peerId]
+      properties:
+        peerId:
+          $ref: '#/components/schemas/PeerIdInput'
+      example:
+        peerId: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+    InvitationStatus:
+      type: string
+      description: 誘いの状態。pending=返事待ち、accepted=承認（メンバーになった）、declined=辞退
+      enum: [pending, accepted, declined]
+      example: pending
+    GroupInvitation:
+      type: object
+      description: ピアグループへの誘い
+      additionalProperties: false
+      required: [id, group, from, to, status, createdAt, respondedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        group:
+          $ref: '#/components/schemas/PeerGroupSummary'
+        from:
+          allOf:
+            - $ref: '#/components/schemas/PeerSummary'
+          description: 誘った人
+        to:
+          allOf:
+            - $ref: '#/components/schemas/PeerSummary'
+          description: 誘われた人
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        createdAt:
+          type: string
+          format: date-time
+          description: 誘った日時（ISO 8601 の UTC。形は `PeerGroupDetail.createdAt` と同じ）
+        respondedAt:
+          description: 承認・辞退した日時（ISO 8601 の UTC。形は `PeerGroupDetail.createdAt` と同じ）。返事待ちの間は null
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+      example:
+        id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+        group:
+          id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+          name: 防災テックの会
+          memberCount: 1
+        from:
+          id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+          name: 山田 太郎
+          affiliation: まちづくり NPO
+          subnet: 熊本ヴォルターズ
+        to:
+          id: 7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02
+          name: 佐藤 花子
+          affiliation: 市民活動センター
+          subnet: パブリック
+        status: pending
+        createdAt: '2026-10-26T09:31:00.000Z'
+        respondedAt: null
+    InvitationRef:
+      type: object
+      description: お知らせから参照する誘いの id と、読んだ時点の状態
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+      example:
+        id: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
+        status: pending
+    NotificationKind:
+      type: string
+      description: |
+        お知らせの種類。group_created=新しいピアグループができた（接続の募集。作った人を除く全ピアへ）、group_invitation=ピアグループに誘われた（誘われた人へ）。
+        Sprint 3 で申請の種類を足す予定（画面は知らない種類が来ても壊れないようにする）
+      enum: [group_created, group_invitation]
+      example: group_created
+    Notification:
+      type: object
+      description: |
+        お知らせ。`actor` は group_created なら作った人、group_invitation なら誘った人。
+        `invitation` は group_invitation の時だけ値があり、group_created では null
+      additionalProperties: false
+      required: [id, kind, createdAt, read, group, actor, invitation]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        kind:
+          $ref: '#/components/schemas/NotificationKind'
+        createdAt:
+          type: string
+          format: date-time
+          description: お知らせができた日時（ISO 8601 の UTC。形は `PeerGroupDetail.createdAt` と同じ）
+        read:
+          type: boolean
+          description: 既読か
+        group:
+          $ref: '#/components/schemas/PeerGroupSummary'
+        actor:
+          $ref: '#/components/schemas/PeerSummary'
+        invitation:
+          oneOf:
+            - $ref: '#/components/schemas/InvitationRef'
+            - type: 'null'
+      example:
+        id: 6c8e0a2b-4d6f-4b8a-9c1e-5f7a9b1d3e42
+        kind: group_created
+        createdAt: '2026-10-26T09:30:00.000Z'
+        read: false
+        group:
+          id: 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
+          name: 防災テックの会
+          memberCount: 1
+        actor:
+          id: 3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01
+          name: 山田 太郎
+          affiliation: まちづくり NPO
+          subnet: 熊本ヴォルターズ
+        invitation: null
+    NotificationList:
+      type: object
+      description: 自分宛のお知らせの一覧と未読の件数
+      additionalProperties: false
+      required: [notifications, unreadCount]
+      properties:
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unreadCount:
+          type: integer
+          minimum: 0
+          description: 未読の件数（`notifications` のうち `read` が false の件数と同じ）
+      example:
+        notifications: []
+        unreadCount: 0
+    MarkNotificationsReadRequest:
+      type: object
+      description: 既読にするお知らせの指定。`ids` 以外のプロパティは無視する
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/UuidInput'
+      example:
+        ids:
+          - 4a6c8e0b-2d4f-4a6c-8e1b-3d5f7a9c1e41
+    UnreadNotificationCount:
+      type: object
+      description: 未読のお知らせの件数
+      additionalProperties: false
+      required: [unreadCount]
+      properties:
+        unreadCount:
+          type: integer
+          minimum: 0
+      example:
+        unreadCount: 0
   responses:
     ValidationError:
-      description: 入力が正しくない（壊れた JSON 本文・JSON でない本文・形の合わない値・途中までしか読めなかった本文を含む）
+      description: 入力が正しくない（壊れた JSON 本文・JSON でない本文・UTF-8 として正しくない並びを含む本文・形の合わない値・途中までしか読めなかった本文を含む）
       content:
         application/json:
           schema:
@@ -716,6 +1638,15 @@ components:
           example:
             code: UNAUTHENTICATED
             message: ログインしてください
+    Forbidden:
+      description: 権限が無い（メンバーでないのに誘った、自分宛でない誘いに返事をした）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: この操作を行う権限がありません
     PeerNotFound:
       description: 指定した id のピアが存在しない
       content:
@@ -725,6 +1656,33 @@ components:
           example:
             code: PEER_NOT_FOUND
             message: 指定された人が見つかりません
+    PeerGroupNotFound:
+      description: 指定した id のピアグループが存在しない
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: PEER_GROUP_NOT_FOUND
+            message: 指定されたピアグループが見つかりません
+    InvitationNotFound:
+      description: 指定した id の誘いが存在しない
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVITATION_NOT_FOUND
+            message: 指定された誘いが見つかりません
+    InvitationNotPending:
+      description: 誘いは返事待ちではない（すでに承認・辞退されている）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVITATION_NOT_PENDING
+            message: この誘いにはすでに返事をしています
     PayloadTooLarge:
       description: 本文が上限の大きさを超えた（上限はパスごとに記載）
       content:

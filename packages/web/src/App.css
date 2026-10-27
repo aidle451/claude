@@ -255,6 +255,32 @@ summary:focus-visible {
   cursor: progress;
 }
 
+/* ===== ヘッダーの「お知らせ」と件数のバッジ（Sprint 2。app-shell.md §5.1） ===== */
+.header-button--notice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.header-button__icon {
+  flex: none;
+}
+
+/* 赤などの色は使わない（赤はエラー）。数字だけなので 12px を使ってよい */
+.count-badge {
+  box-sizing: border-box;
+  min-width: var(--count-badge-size);
+  height: var(--count-badge-size);
+  padding: var(--space-0) var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-count-badge-bg);
+  color: var(--color-count-badge-fg);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--count-badge-size);
+  text-align: center;
+}
+
 /* ===== 状態表示: 出すものが無い時は中身を空にして高さ0にする（入れ物は残す。errors.md §2） ===== */
 .status[data-state='idle'] {
   min-height: var(--space-0);

@@ -91,7 +91,7 @@
 .peer-list,
 .person-list,
 .chip-list,
-.tag-list {
+.interface-list {
   margin: var(--space-0);
   padding: var(--space-0);
   list-style: none;
@@ -346,8 +346,15 @@
 /* ===== 詳細ペイン（detail-pane.md §7） ===== */
 .detail-pane {
   min-width: 0;
+  /* スマホではペインがページの最後なので、画面の高さ以上を持たせて見出しを上端まで送れるようにする（detail-pane.md §0.1） */
+  min-height: var(--detail-min-height-mobile);
   padding: var(--space-4);
   border-top: var(--border-width) solid var(--color-border);
+}
+
+/* 見出しへ送った時に、上に少し余白を残す（detail-pane.md §0.1） */
+#detail-title {
+  scroll-margin-top: var(--space-3);
 }
 
 .detail-pane__title {
@@ -425,7 +432,7 @@
 
 .relation__list,
 .profile,
-.tag-groups {
+.interface-groups {
   margin: var(--space-0);
 }
 
@@ -435,14 +442,14 @@
 
 .relation__list dt,
 .profile dt,
-.tag-groups dt {
+.interface-groups dt {
   color: var(--color-text-sub);
   font-size: var(--font-size-sm);
 }
 
 .relation__list dd,
 .profile dd,
-.tag-groups dd {
+.interface-groups dd {
   margin: var(--space-0);
   overflow-wrap: anywhere;
 }
@@ -498,7 +505,7 @@
 }
 
 .profile__item + .profile__item,
-.tag-groups__item + .tag-groups__item {
+.interface-groups__item + .interface-groups__item {
   margin-top: var(--space-2);
 }
 
@@ -515,31 +522,31 @@ p.value-unset {
   margin: var(--space-0);
 }
 
-.tag-list {
+.interface-list {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
 }
 
-.tag {
+.interface-chip {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
 }
 
-.tag[data-category='thought'] {
-  background: var(--color-tag-thought-bg);
-  color: var(--color-tag-thought-fg);
+.interface-chip[data-category='thought'] {
+  background: var(--color-interface-thought-bg);
+  color: var(--color-interface-thought-fg);
 }
 
-.tag[data-category='skill'] {
-  background: var(--color-tag-skill-bg);
-  color: var(--color-tag-skill-fg);
+.interface-chip[data-category='skill'] {
+  background: var(--color-interface-skill-bg);
+  color: var(--color-interface-skill-fg);
 }
 
-.tag[data-category='activity'] {
-  background: var(--color-tag-activity-bg);
-  color: var(--color-tag-activity-fg);
+.interface-chip[data-category='activity'] {
+  background: var(--color-interface-activity-bg);
+  color: var(--color-interface-activity-fg);
 }
 
 /* ===== スマホの横向き（スマホを横にした時と、PC の画面を大きく拡大した時。graph.md §5） ===== */
@@ -625,6 +632,8 @@ p.value-unset {
   }
 
   .detail-pane {
+    /* PC は右のペインの中だけが送られるので、最小の高さは付けない（grid の行の高さのまま） */
+    min-height: var(--space-0);
     padding: var(--space-5);
     border-top: none;
     border-left: var(--border-width) solid var(--color-border);
@@ -641,7 +650,7 @@ p.value-unset {
 
   .relation__list,
   .profile,
-  .tag-groups {
+  .interface-groups {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
@@ -650,7 +659,7 @@ p.value-unset {
   /* dt・dd の組の入れ物を grid の並びから外し、DOM の順のまま横に並べる */
   .relation__item,
   .profile__item,
-  .tag-groups__item {
+  .interface-groups__item {
     display: contents;
   }
 }

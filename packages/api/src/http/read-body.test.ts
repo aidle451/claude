@@ -2,7 +2,8 @@
 // 期待の根拠: spec/openapi.yaml info.description「UTF-8 のバイト数で数える」「本文を上限までしか読まない」、
 // ADR 0005「本文の大きさの上限」（413 REQUEST_REJECTED、ちょうど上限は受け付ける、ヘッダーの有無の2つの通り道）。
 // 仕様に書かれていない振る舞い（数字でない長さのヘッダー、本文なし、先頭の BOM、不正なバイト列）は
-// Request.text() と同じ結果を期待値とし、報告（sprint-1-C2-test-api-extra.md）に書いた
+// Request.text() と同じ結果を期待値とし、報告（sprint-1-C2-test-api-extra.md）に書いた。
+// ただし「不正なバイト列」は Sprint 2 サイクル2 で 400 VALIDATION_ERROR に変わった（ADR 0005「Sprint 2 サイクル2 追記」、PG-2-11）
 // サイクル3で追加: 本文を読む途中の失敗は 400 VALIDATION_ERROR、ただし包むのは読み取りそのものの失敗だけ
 // （ADR 0005「Sprint 1 サイクル3 追記 › 本文を読む途中の失敗は 400」、受入条件 S1-1-05 (7)）。
 // 読み手の解放は、上限超え・読み取りの失敗・最後まで読んだ時のどれでも行う（同 ADR の後片付け。設計 C3 §3.1）
@@ -74,9 +75,7 @@ describe('readBodyText: 上限と数え方（S1-1-18）', () => {
 
   it('S1-1-18: 長さのヘッダーが正しく上限以下ならそのまま返し、上限を超えていれば 413', async () => {
     const ok = 'b'.repeat(LIMIT);
-    await expect(
-      readBodyText(post(enc.encode(ok), { 'content-length': String(LIMIT) }), LIMIT),
-    ).resolves.toBe(ok);
+    await expect(readBodyText(post(enc.encode(ok), { 'content-length': String(LIMIT) }), LIMIT)).resolves.toBe(ok);
     await expect413(
       readBodyText(post(enc.encode('b'.repeat(LIMIT + 1)), { 'content-length': String(LIMIT + 1) }), LIMIT),
     );
@@ -94,9 +93,7 @@ describe('readBodyText: 上限と数え方（S1-1-18）', () => {
 
   it('S1-1-18: 長さのヘッダーが実際の本文より小さい要求でも、実際に読んだバイト数で上限を守り 413', async () => {
     // ヘッダーは上限以下（4）と申告するが、実際の本文は上限を超える
-    await expect413(
-      readBodyText(post(enc.encode('c'.repeat(LIMIT * 4)), { 'content-length': '4' }), LIMIT),
-    );
+    await expect413(readBodyText(post(enc.encode('c'.repeat(LIMIT * 4)), { 'content-length': '4' }), LIMIT));
   });
 
   it('S1-1-18: 長さのヘッダーが小さく申告され、本文が終わりなく続いても、上限を超えた時点で読むのをやめる', async () => {
@@ -152,11 +149,52 @@ describe('readBodyText: 文字への変換（Request.text() と同じ結果）',
     await expect(readBodyText(post(bytes), LIMIT)).resolves.toBe(await post(bytes).text());
   });
 
-  it('S1-1-18: 不正な UTF-8 の並びは置換文字にする（例外にしない）', async () => {
-    const bytes = new Uint8Array([0x61, 0xff, 0x62]);
-    const text = await readBodyText(post(bytes), LIMIT);
-    expect(text).toBe('a�b');
-    expect(text).toBe(await post(bytes).text());
+  // Sprint 2 サイクル2 の読み替え（sprint-2.md 受入条件の冒頭、ADR 0005「Sprint 2 サイクル2 追記」、PG-2-11）:
+  // 「不正な UTF-8 の並びは置換文字にする（例外にしない）」の期待を「400 VALIDATION_ERROR の AppError」に読み替えた（値を変える唯一の読み替え）
+  it('S1-1-18・PG-2-11: 不正な UTF-8 の並び（0xFF）は 400 VALIDATION_ERROR の AppError（置き換え文字にして受け付けない）', async () => {
+    const err = await caught(readBodyText(post(new Uint8Array([0x61, 0xff, 0x62])), LIMIT));
+    expect(err, '例外にならず置き換え文字で受け付けた').toBeInstanceOf(AppError);
+    expect((err as AppError).status).toBe(400);
+    expect((err as AppError).code).toBe(ERROR_CODE.VALIDATION_ERROR);
+  });
+
+  it.each<[string, number[]]>([
+    ['途中で切れた並び（E3 81 の後に ASCII）', [0x61, 0xe3, 0x81, 0x62]],
+    ['本文の最後で切れた並び（E3 81 で終わる）', [0x61, 0xe3, 0x81]],
+    ['サロゲートを UTF-8 の形で書いた並び（ED A0 80）', [0x61, 0xed, 0xa0, 0x80]],
+    ['必要より長い書き方（C0 AF）', [0x61, 0xc0, 0xaf]],
+    ['U+10FFFF を超える値（F4 90 80 80）', [0x61, 0xf4, 0x90, 0x80, 0x80]],
+    ['単独の続きのバイト（80）', [0x80, 0x61]],
+  ])('PG-2-11: %s は 400 VALIDATION_ERROR の AppError', async (_label, bytes) => {
+    const err = await caught(readBodyText(post(new Uint8Array(bytes)), LIMIT));
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).status).toBe(400);
+    expect((err as AppError).code).toBe(ERROR_CODE.VALIDATION_ERROR);
+  });
+
+  it('PG-2: チャンクの境目で、最後のチャンクが多バイト文字の途中で終わる本文は 400（読み終えた時に残りを確かめる）（PG-2-11）', async () => {
+    const bytes = enc.encode('あい'); // 6バイト。最後の1バイトを落として送る
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 2));
+        controller.enqueue(bytes.slice(2, 5));
+        controller.close();
+      },
+    });
+    const err = await caught(readBodyText(post(stream), LIMIT));
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).status).toBe(400);
+    expect((err as AppError).code).toBe(ERROR_CODE.VALIDATION_ERROR);
+  });
+
+  it('PG-2: 正しく UTF-8 で書いた置き換え文字 U+FFFD（EF BF BD）はそのまま文字にする（断らない）（PG-2-11）', async () => {
+    await expect(readBodyText(post(new Uint8Array([0x61, 0xef, 0xbf, 0xbd, 0x62])), LIMIT)).resolves.toBe('a�b');
+  });
+
+  it('PG-2: 上限を超えた本文は、正しくない並びを含んでいても 413（大きさの確認が先）（PG-2-11）', async () => {
+    const bytes = new Uint8Array(LIMIT + 1).fill(0x61);
+    bytes[0] = 0xff;
+    await expect413(readBodyText(post(bytes), LIMIT));
   });
 
   it('S1-1-18: 多バイトの文字がチャンクの境目で分かれても正しく文字にする', async () => {
@@ -174,7 +212,7 @@ describe('readBodyText: 文字への変換（Request.text() と同じ結果）',
 });
 
 /** 最初のかたまりを出した後、次の読み取りで失敗する本文（作り方と注意は src/test/broken-body.ts。結合のテストと共通） */
-function brokenAfterFirstChunk(first: Uint8Array): ReadableStream<Uint8Array> {
+function streamFailingAfter(first: Uint8Array): ReadableStream<Uint8Array> {
   return brokenBody(first).stream;
 }
 
@@ -188,7 +226,7 @@ async function caught(p: Promise<unknown>): Promise<unknown> {
 
 describe('readBodyText: 本文を読む途中の失敗（S1-1-05 (7)。サイクル3で追加）', () => {
   it('S1-1-05: 最初のかたまりの後に読み取りが失敗したら 400 VALIDATION_ERROR の AppError（長さのヘッダーなし）', async () => {
-    const err = await caught(readBodyText(post(brokenAfterFirstChunk(enc.encode('{"peerId":"'))), LIMIT));
+    const err = await caught(readBodyText(post(streamFailingAfter(enc.encode('{"peerId":"'))), LIMIT));
     expect(err, '読み取りの失敗が AppError に包まれていない（500 とログになる）').toBeInstanceOf(AppError);
     expect((err as AppError).status).toBe(400);
     expect((err as AppError).code).toBe(ERROR_CODE.VALIDATION_ERROR);
@@ -196,7 +234,7 @@ describe('readBodyText: 本文を読む途中の失敗（S1-1-05 (7)。サイク
 
   it('S1-1-05: 長さのヘッダーが上限以下で付いていても、読み取りの失敗は 400 VALIDATION_ERROR', async () => {
     const err = await caught(
-      readBodyText(post(brokenAfterFirstChunk(enc.encode('{"a"')), { 'content-length': '10' }), LIMIT),
+      readBodyText(post(streamFailingAfter(enc.encode('{"a"')), { 'content-length': '10' }), LIMIT),
     );
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).status).toBe(400);
@@ -211,7 +249,7 @@ describe('readBodyText: 本文を読む途中の失敗（S1-1-05 (7)。サイク
 
   it('S1-1-18: 上限を超えた後に読み取りが失敗する本文は 413 のまま（上限を超えた時点で読むのをやめる）', async () => {
     // 1回目で上限を超えるかたまりを出し、2回目で失敗する。上限超えで止まるので失敗には届かない
-    await expect413(readBodyText(post(brokenAfterFirstChunk(enc.encode('f'.repeat(LIMIT + 1)))), LIMIT));
+    await expect413(readBodyText(post(streamFailingAfter(enc.encode('f'.repeat(LIMIT + 1)))), LIMIT));
   });
 
   it('S1-1-05: 範囲の線引き — すでに読み終えた（text() を呼んだ）Request を渡すと AppError 以外の例外になる（プログラムの誤りは 400 に包まず 500・ログありのまま）', async () => {
@@ -233,7 +271,7 @@ describe('readBodyText: 読み手の解放（後片付け。サイクル3で追�
     await caught(readBodyText(big, LIMIT));
     expect(big.body?.locked, '上限を超えた後に読み手を解放していない').toBe(false);
 
-    const broken = post(brokenAfterFirstChunk(enc.encode('{')));
+    const broken = post(streamFailingAfter(enc.encode('{')));
     await caught(readBodyText(broken, LIMIT));
     expect(broken.body?.locked, '読み取りが失敗した後に読み手を解放していない').toBe(false);
   });

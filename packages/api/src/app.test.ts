@@ -1,7 +1,7 @@
 // 全パス共通のエラー応答（404 / 500）のテスト。受入条件 S0-1-42, 43（ADR 0005、spec/openapi.yaml の info.description）
-import { inspect } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
+import { collectLogs } from './test/app-helpers';
 
 const NOT_FOUND_BODY = '{"code":"NOT_FOUND","message":"指定されたAPIは存在しません"}';
 const INTERNAL_ERROR_BODY = '{"code":"INTERNAL_ERROR","message":"サーバーでエラーが発生しました"}';
@@ -12,26 +12,6 @@ const THROWN_DETAIL = '内部の詳細 postgres://scb@db:5432/scb';
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-/**
- * console の各出力と process.stderr.write を集める（後始末は afterEach の restoreAllMocks）。
- * オブジェクトに包まれた例外（例 console.error('…', { err })）も実際の出力と同じく中身まで文字列にするため、
- * String() ではなく util.inspect を使う
- */
-function collectLogs(): string[] {
-  const logged: string[] = [];
-  const collect = (...args: unknown[]) => {
-    logged.push(args.map((a) => (typeof a === 'string' ? a : inspect(a, { depth: 5 }))).join(' '));
-  };
-  for (const method of ['error', 'warn', 'log', 'info', 'debug'] as const) {
-    vi.spyOn(console, method).mockImplementation(collect);
-  }
-  vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
-    logged.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8'));
-    return true;
-  }) as typeof process.stderr.write);
-  return logged;
-}
 
 describe('共通のエラー応答', () => {
   it('S0-1: 未定義のパスは404で、本文がちょうど NOT_FOUND の Error 形式（S0-1-42）', async () => {

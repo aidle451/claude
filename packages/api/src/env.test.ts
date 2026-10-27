@@ -53,9 +53,7 @@ describe('loadEnv', () => {
   });
 
   it('S0-1: PORT が数値でない値なら、PORT を含み値を含まない日本語のエラー（S0-1-40）', () => {
-    const err = catchError(() =>
-      loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: 'abc' }),
-    );
+    const err = catchError(() => loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: 'abc' }));
     expect(err.message).toContain('PORT');
     expect(err.message).not.toContain('abc');
     expect(err.message).toMatch(JAPANESE);
@@ -65,12 +63,10 @@ describe('loadEnv', () => {
   it.each(['0', '65536', '3000.5', '-1'])(
     'S0-1: PORT が範囲外・整数でない値（%s）なら、PORT を含み値を含まない日本語のエラー（S0-1-40）',
     (port) => {
-      const err = catchError(() =>
-        loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: port }),
-      );
+      const err = catchError(() => loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: port }));
       expect(err.message).toContain('PORT');
       // 値が数字だけのため、範囲の説明（例「1〜65535」）の一部と誤って一致しないよう、前後が数字・小数点・符号でない独立した値として探す
-      const escaped = port.replace(/[.-]/g,'\\$&');
+      const escaped = port.replace(/[.-]/g, '\\$&');
       expect(err.message).not.toMatch(new RegExp(`(^|[^0-9.\\-])${escaped}($|[^0-9.])`));
       expect(err.message).toMatch(JAPANESE);
     },
@@ -90,9 +86,7 @@ describe('loadEnv', () => {
   it.each(['0x10', '1e3', '3000.0', ' 3000', '3000 ', '+3000'])(
     'S0-1: PORT が数字だけでない表記（"%s"）なら、PORT を含む日本語のエラー（R2レビュー提案3）（S0-1-47）',
     (port) => {
-      const err = catchError(() =>
-        loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: port }),
-      );
+      const err = catchError(() => loadEnv({ DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x', PORT: port }));
       expect(err.message).toContain('PORT');
       expect(err.message).toMatch(JAPANESE);
     },

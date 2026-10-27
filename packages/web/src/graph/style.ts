@@ -7,7 +7,7 @@ import type { GraphTokens } from './tokens';
 /** 名前を隠すクラス（graph/labels.ts が付け外しする。graph-style.md §6.1） */
 export const LABEL_HIDDEN_CLASS = 'label-hidden';
 
-export type GraphStyleRule = { selector: string; style: Record<string, string | number> };
+export type GraphStyleRule = { selector: string; style: Record<string, string | number | readonly number[]> };
 
 export function buildGraphStyle(t: GraphTokens): GraphStyleRule[] {
   return [
@@ -62,6 +62,18 @@ export function buildGraphStyle(t: GraphTokens): GraphStyleRule[] {
         'border-color': t.colorSelfBorder,
       },
     },
+    // ピアグループ（7a）。点の塗りに新しい色相を足さず、形（角の丸い四角）と濃い枠で人と見分ける（§7・README C3-2 (4)）。
+    // グループは hop・isSelf・isCenter を持たないので、それらの規則には当たらない
+    {
+      selector: 'node[?isGroup]',
+      style: {
+        shape: 'round-rectangle',
+        'background-color': t.colorGroup,
+        'border-width': t.groupBorder,
+        'border-style': 'solid',
+        'border-color': t.colorGroupBorder,
+      },
+    },
     {
       selector: 'edge',
       style: {
@@ -70,6 +82,16 @@ export function buildGraphStyle(t: GraphTokens): GraphStyleRule[] {
         'curve-style': 'straight',
         'z-index': 10,
         'z-index-compare': 'manual',
+      },
+    },
+    // 所属の線（8a）。つながりの線（実線）と形で見分けるため点線にし、つながりの線より下に描く
+    {
+      selector: 'edge[?isMembership]',
+      style: {
+        'line-style': 'dashed',
+        'line-dash-pattern': [t.membershipDash, t.membershipGap],
+        'line-color': t.colorMembership,
+        'z-index': 5,
       },
     },
     {

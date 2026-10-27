@@ -1,0 +1,544 @@
+/* Sprint 2 で足した画面のスタイル（peer-group.md §2.8・§3.9・§4.6、notifications.md §5、graph.md §2.5・§2.6.1、detail-pane.md §7）。
+   値は tokens.css の CSS 変数を使う。生の値の例外は docs/design/ui/README.md「アクセシビリティの原則」の例外だけ
+   （@media の 1024px、CSS のキーワードなど）。1本線の枠の太さは --border-width */
+
+/* ===== 種類の印（ピア＝円、ピアグループ＝角の丸い四角。detail-pane.md §2.1・§7） ===== */
+.kind-badge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-0) var(--space-0) var(--space-1);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.shape-icon {
+  display: inline-block;
+  flex: none;
+  width: var(--shape-icon-size);
+  height: var(--shape-icon-size);
+}
+
+.shape-icon--peer {
+  border-radius: var(--radius-pill);
+  background: var(--color-depth-1);
+}
+
+/* 図の点と同じ見た目（塗りは無彩色に近い薄い灰、枠は濃い灰の2本分） */
+.shape-icon--group {
+  border: calc(2 * var(--border-width)) solid var(--color-graph-group-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-graph-group);
+}
+
+/* ===== 詳細のペインの見出し（作る・お知らせはペインの主役なので大きくする） ===== */
+.detail-pane__title--main {
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+}
+
+.section-hint {
+  margin: var(--space-0) var(--space-0) var(--space-2);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* ===== ピアグループの詳細（peer-group.md §3.9） ===== */
+.group-purpose {
+  margin: var(--space-0);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-body);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.form-success {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-0) var(--space-0) var(--space-3);
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--color-success-border);
+  border-radius: var(--radius-md);
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+}
+
+.form-success__icon {
+  flex: none;
+  font-weight: var(--font-weight-bold);
+}
+
+/* ===== 仲間を誘う（peer-group.md §4.6） ===== */
+.invite {
+  margin: var(--space-3) var(--space-0);
+}
+
+/* 作った直後に一覧の応答を待つ間も、<summary> を真ん中へ送れる高さを先に取っておく（peer-group.md §4.5・§4.6） */
+.invite[open] {
+  min-height: var(--invite-open-min-height);
+}
+
+/* 開閉の三角（<details> の標準）を残すため display は既定のままにする */
+.invite__summary {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.invite__lead {
+  margin: var(--space-2) var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.invite__result:empty,
+.invite__error:empty {
+  display: none;
+}
+
+.invite__result {
+  margin: var(--space-2) var(--space-0);
+}
+
+.invite__error,
+.form-alert:not(:empty),
+.notice__result:not(:empty) {
+  margin: var(--space-2) var(--space-0);
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--color-error-border);
+  border-radius: var(--radius-md);
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
+.invite__error > p,
+.form-alert > p,
+.notice__result > p {
+  margin: var(--space-0);
+}
+
+.invite__error-message,
+.form-alert__message,
+.notice__result-message {
+  font-weight: var(--font-weight-bold);
+}
+
+.invite__error-hint,
+.form-alert__hint,
+.notice__result-hint {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+/* 「作れたか確かめる」（peer-group.md §2.6.2）。補足の下に置く */
+.form-check {
+  margin-top: var(--space-2);
+}
+
+/* 確かめた結果の文。エラーの色ではなく本文の色で出す（結果は失敗とは限らないため） */
+.form-alert > .form-check-result:not(:empty) {
+  margin-top: var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+}
+
+/* 行の右の文字。ペインが狭い時は名前の下の行に回す */
+.invite .peer-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-0) var(--space-2);
+}
+
+.invite .peer-option__name {
+  flex: 1 1 auto;
+}
+
+.invite .peer-option__sub {
+  flex-basis: 100%;
+  order: 2;
+}
+
+.peer-option__action {
+  color: var(--color-link);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.peer-option__action--done {
+  color: var(--color-text-sub);
+}
+
+/* ===== ピアグループを作る（peer-group.md §2.8） ===== */
+.form-lead {
+  margin: var(--space-0) var(--space-0) var(--space-4);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-md);
+}
+
+.form-field + .form-field,
+.form-field + .interface-picker {
+  margin-top: var(--space-4);
+}
+
+.form-field__label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.form-field__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.form-field__textarea {
+  min-height: var(--textarea-min-height);
+  resize: vertical;
+}
+
+.form-field__input[aria-invalid='true'] {
+  border-color: var(--color-error-border);
+}
+
+.char-count {
+  margin: var(--space-1) var(--space-0) var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.char-count--over {
+  color: var(--color-error-fg);
+}
+
+.field-error {
+  margin: var(--space-0);
+  color: var(--color-error-fg);
+  font-size: var(--font-size-sm);
+}
+
+.field-error:not(:empty) {
+  margin-top: var(--space-1);
+}
+
+.field-error__icon {
+  margin-right: var(--space-1);
+  font-weight: var(--font-weight-bold);
+}
+
+.interface-picker {
+  margin-inline: var(--space-0);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.interface-picker > legend {
+  padding-inline: var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.interface-picker__picked,
+.interface-picker__empty {
+  margin: var(--space-0) var(--space-0) var(--space-2);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.interface-picker__group {
+  margin: var(--space-3) var(--space-0) var(--space-0);
+  padding: var(--space-0);
+  border: none;
+}
+
+.interface-picker__group > legend {
+  padding: var(--space-0);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.interface-picker__group > legend[data-category='thought'] {
+  color: var(--color-interface-thought-fg);
+}
+
+.interface-picker__group > legend[data-category='skill'] {
+  color: var(--color-interface-skill-fg);
+}
+
+.interface-picker__group > legend[data-category='activity'] {
+  color: var(--color-interface-activity-fg);
+}
+
+.interface-picker__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* ネイティブのチェックボックスを見せたまま、ラベル全体を押せるピルにする */
+.interface-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.interface-option:has(:checked) {
+  border-width: calc(2 * var(--border-width));
+}
+
+.interface-option[data-category='thought']:has(:checked) {
+  border-color: var(--color-interface-thought-fg);
+  background: var(--color-interface-thought-bg);
+  color: var(--color-interface-thought-fg);
+}
+
+.interface-option[data-category='skill']:has(:checked) {
+  border-color: var(--color-interface-skill-fg);
+  background: var(--color-interface-skill-bg);
+  color: var(--color-interface-skill-fg);
+}
+
+.interface-option[data-category='activity']:has(:checked) {
+  border-color: var(--color-interface-activity-fg);
+  background: var(--color-interface-activity-bg);
+  color: var(--color-interface-activity-fg);
+}
+
+.interface-option:has(:disabled) {
+  color: var(--color-text-sub);
+  cursor: not-allowed;
+}
+
+.interface-option:has(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.form-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.form-actions .button-main[aria-disabled='true'] {
+  cursor: progress;
+}
+
+/* ===== お知らせ（notifications.md §5） ===== */
+.notice-view__tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+.notice-view__tools .button-sub {
+  min-width: var(--tap-min);
+}
+
+.notice-view__note:not(:empty),
+.notice-view__empty {
+  margin: var(--space-2) var(--space-0);
+  color: var(--color-text-sub);
+}
+
+.notice-view__note:empty {
+  margin: var(--space-0);
+}
+
+.notice-list {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+/* 未読と既読で文字の位置をそろえるため、左の線の幅は同じにする */
+.notice {
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid transparent;
+  background: var(--color-surface);
+}
+
+.notice + .notice {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.notice[data-unread='true'] {
+  border-left-color: var(--color-unread-accent);
+  background: var(--color-unread-bg);
+}
+
+.notice__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.notice__badge {
+  padding: var(--space-0) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.notice__badge--unread {
+  border-color: var(--color-unread-accent);
+  background: var(--color-unread-accent);
+  color: var(--color-text-on-primary);
+}
+
+.notice__kind {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.notice__time {
+  margin-left: auto;
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.notice__text {
+  margin: var(--space-1) var(--space-0) var(--space-0);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.notice__sub {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.notice__actions [aria-disabled='true'] {
+  color: var(--color-text-sub);
+  cursor: progress;
+}
+
+.notice__status {
+  margin: var(--space-2) var(--space-0) var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.notice__status--accepted {
+  color: var(--color-success-fg);
+}
+
+.notice__status-icon {
+  margin-right: var(--space-1);
+}
+
+.notice__open {
+  display: block;
+  margin-top: var(--space-2);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* ===== 図の見方・一覧のピアグループ（graph.md §2.5・§2.6.1） ===== */
+.graph-legend__item--group,
+.graph-legend__item--membership {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.graph-legend__item--group::before {
+  content: '';
+  flex: none;
+  width: var(--shape-icon-size);
+  height: var(--shape-icon-size);
+  border: calc(2 * var(--border-width)) solid var(--color-graph-group-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-graph-group);
+}
+
+/* スマホだけの補足。小さな図は付けず、ピアグループの項目の文字の頭にそろえる（graph.md §2.5） */
+.graph-legend__item--group-note {
+  padding-left: calc(var(--shape-icon-size) + var(--space-1));
+}
+
+.graph-legend__item--membership::before {
+  content: '';
+  flex: none;
+  width: var(--icon-size-md);
+  border-top: calc(2 * var(--border-width)) dashed var(--color-graph-membership);
+}
+
+.graph-people__hint {
+  margin: var(--space-0) var(--space-0) var(--space-1);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.person-option[data-kind='group'] {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.person-option[data-kind='group'] .person-option__sub {
+  margin-left: auto;
+}
+
+@media (min-width: 1024px) {
+  /* PC は凡例を2行に収めるため補足を出さない（一覧の補足とキャンバスの読み上げで伝わる。graph.md §2.5） */
+  .graph-legend__item--group-note {
+    display: none;
+  }
+
+  .detail-pane__title--main {
+    font-size: var(--font-size-xl);
+  }
+
+  .form-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .form-actions > button {
+    width: auto;
+  }
+}

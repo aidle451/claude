@@ -16,12 +16,14 @@ import {
 } from './test/fixtures';
 import { created, latestCy, personNodes, resetCreated, selectedIds } from './test/cy-registry';
 import {
-  LOGIN_TITLE,
+  centerOn,
   centerTitle,
   detailPane,
   findDetailName,
   graphPane,
   graphStatus,
+  LOGIN_TITLE,
+  openMain,
   peopleList,
   selectFromList,
   text,
@@ -57,20 +59,6 @@ function summaryPairs(): [string, string][] {
 
 function summaryTitle(): string {
   return text(graphPane().querySelector('.graph-summary__title'));
-}
-
-async function openMain() {
-  render(<App />);
-  await waitForScreen('main');
-  await waitForCenter('self');
-}
-
-/** 詳細を開いてから「この人のつながりを見る」で中心を変える */
-async function centerOn(who: 'sato' | 'kimura') {
-  await selectFromList(who);
-  await findDetailName(who);
-  fireEvent.click(await within(detailPane()).findByRole('button', { name: VIEW_NETWORK }));
-  await waitForCenter(who);
 }
 
 describe('グラフの取得（S1-2-24）', () => {
@@ -406,7 +394,9 @@ describe('選択中の行で自分を選んだ時（graph.md §2.4。サイク�
     await findDetailName('self');
     await waitFor(() => expect(selectionText()).toContain(`あなた（${NAME.self}）を選んでいます`));
     expect(selectionText()).not.toContain(`${NAME.self}さん`);
-    expect(within(graphPane().querySelector('.graph-selection') as HTMLElement).getByRole('link', { name: '詳細へ移動' })).toBeTruthy();
+    expect(
+      within(graphPane().querySelector('.graph-selection') as HTMLElement).getByRole('link', { name: '詳細へ移動' }),
+    ).toBeTruthy();
   });
 
   it('S1-3: 中心が自分以外で自分を選んでも「あなた（山田 太郎）を選んでいます」（自分は 佐藤 花子 の図に入っている）（S1-3-20）', async () => {
@@ -440,7 +430,13 @@ describe('選択中の枠（T1-5-02 (3)）', () => {
     await openMain();
     await waitFor(() => expect(created.length).toBeGreaterThan(0));
     for (const c of created) {
-      for (const key of ['hideLabelsOnViewport', 'hideEdgesOnViewport', 'textureOnViewport', 'pixelRatio', 'motionBlur']) {
+      for (const key of [
+        'hideLabelsOnViewport',
+        'hideEdgesOnViewport',
+        'textureOnViewport',
+        'pixelRatio',
+        'motionBlur',
+      ]) {
         expect(c.options, key).not.toHaveProperty(key);
       }
     }
@@ -505,9 +501,11 @@ describe('名前の出し分け（T1-5-07 (3)。サイクル1 動作確認の不
   }
 
   function guidesHidden(): boolean {
-    return latestCy()
-      .nodes()
-      .filter((n) => n.hasClass('ring-guide') && n.hasClass('label-hidden')).length > 0;
+    return (
+      latestCy()
+        .nodes()
+        .filter((n) => n.hasClass('ring-guide') && n.hasClass('label-hidden')).length > 0
+    );
   }
 
   async function openAndWaitNodes() {

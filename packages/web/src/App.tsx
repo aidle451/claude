@@ -12,14 +12,16 @@ import { useRequestTracker } from './hooks/useRequestTracker';
 import { BootView } from './screens/BootView';
 import { BOOT_TITLE_ID, GRAPH_CENTER_TITLE_ID, LOGIN_TITLE_ID, focusById } from './screens/focus-targets';
 import { type LoginNotice, LoginScreen } from './screens/LoginScreen';
-import { type ApiGuard, MainScreen } from './screens/MainScreen';
+import type { ApiGuard } from './screens/api-guard';
+import { type MainControl, MainScreen } from './screens/MainScreen';
 import './screens/screens.css';
+import './screens/groups.css';
 
 type AppState =
   | { screen: 'boot' }
   | { screen: 'boot-error'; error: ErrorStatus }
   | { screen: 'login'; notice: LoginNotice | null; health: Promise<ConnectionStatus> }
-  | { screen: 'main'; me: Me };
+  | { screen: 'main'; me: Me; unread: number };
 
 type LogoutState = { sending: boolean; error: ErrorStatus | null };
 
@@ -40,11 +42,19 @@ export default function App() {
   const bootRequests = useRequestTracker();
   // ログインの番号。ログアウト・401 の後に、前のログインで出した要求の 401 が届いても画面を書き換えない
   const sessionGen = useRef(0);
+  // ヘッダーの「お知らせ」「ピアグループを作る」から、メイン画面の詳細のペインを切り替える口
+  const mainControl = useRef<MainControl | null>(null);
 
   const enterMain = useCallback((me: Me) => {
     sessionGen.current++;
     setLogout(LOGOUT_IDLE);
-    setState({ screen: 'main', me });
+    // 未読の件数はログイン・画面を開いた時の Me の値から始める（notifications.md §3.3）
+    setState({ screen: 'main', me, unread: me.unreadNotificationCount });
+  }, []);
+
+  /** 未読の件数を替える。ログインし直した後に前のログインの応答で書き換えないよう、同じ人の時だけ */
+  const setUnread = useCallback((peerId: string, count: number) => {
+    setState((s) => (s.screen === 'main' && s.me.peer.id === peerId ? { ...s, unread: count } : s));
   }, []);
 
   const enterLogin = useCallback((notice: LoginNotice | null) => {
@@ -138,16 +148,21 @@ export default function App() {
       <AppHeader
         session={
           state.screen === 'main'
-            ? { name: state.me.peer.name, loggingOut: logout.sending, onLogout: () => void onLogout() }
+            ? {
+                name: state.me.peer.name,
+                loggingOut: logout.sending,
+                onLogout: () => void onLogout(),
+                unread: state.unread,
+                onOpenNotices: () => mainControl.current?.openNotices(),
+                onOpenCreate: () => mainControl.current?.openCreate(),
+              }
             : undefined
         }
       />
       {(state.screen === 'boot' || state.screen === 'boot-error') && (
         <BootView error={state.screen === 'boot-error' ? state.error : null} onRetry={retryBoot} />
       )}
-      {state.screen === 'login' && (
-        <LoginScreen health={state.health} notice={state.notice} onLoggedIn={onLoggedIn} />
-      )}
+      {state.screen === 'login' && <LoginScreen health={state.health} notice={state.notice} onLoggedIn={onLoggedIn} />}
       {state.screen === 'main' && (
         <>
           <AlertBand
@@ -156,7 +171,13 @@ export default function App() {
             onClose={() => setLogout((l) => ({ ...l, error: null }))}
           />
           {/* 自分が変わったら作り直す（中心・選択・詳細を前の人のまま残さない。コードレビュー C2 提案1） */}
-          <MainScreen key={state.me.peer.id} me={state.me} guard={guard} />
+          <MainScreen
+            key={state.me.peer.id}
+            me={state.me}
+            guard={guard}
+            onUnreadChange={(count) => setUnread(state.me.peer.id, count)}
+            controlRef={mainControl}
+          />
         </>
       )}
     </div>

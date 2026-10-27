@@ -72,11 +72,7 @@ type ReqOptions = {
 };
 
 /** app.request を Cookie・本文付きで呼ぶ */
-export async function call(
-  app: ReturnType<typeof makeApp>,
-  path: string,
-  opts: ReqOptions = {},
-): Promise<Response> {
+export async function call(app: ReturnType<typeof makeApp>, path: string, opts: ReqOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {};
   if (opts.cookie !== undefined) headers.Cookie = opts.cookie;
   let body: string | undefined;
@@ -90,6 +86,35 @@ export async function call(
     else headers['Content-Type'] = opts.contentType;
   }
   return app.request(path, { method: opts.method ?? 'GET', headers, body });
+}
+
+type BytesOptions = {
+  method?: string;
+  cookie?: string;
+  /** 本文のバイト列（文字列で組み立てると正しい UTF-8 になってしまうため、バイト列のまま送る） */
+  bytes: Uint8Array;
+  /** null なら Content-Type を付けない（バイト列の本文は fetch が Content-Type を自動で付けない） */
+  contentType: string | null;
+};
+
+/**
+ * app.request を本文のバイト列のまま呼ぶ（PG-2-11 の UTF-8 として正しくない本文、Content-Type なしの本文。Sprint 2 サイクル2）。
+ * 文字列の本文は Request が「text/plain;charset=UTF-8」を自動で付けるので、Content-Type なしを確かめる時はこちらを使う
+ */
+export async function callBytes(app: ReturnType<typeof makeApp>, path: string, opts: BytesOptions): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (opts.cookie !== undefined) headers.Cookie = opts.cookie;
+  if (opts.contentType !== null) headers['Content-Type'] = opts.contentType;
+  const req = new Request(`http://localhost${path}`, { method: opts.method ?? 'POST', headers, body: opts.bytes });
+  return app.request(req);
+}
+
+/** 文字列を UTF-8 のバイト列にし、marker の所に bytes を差し込む（marker は ASCII の文字列。1か所だけ） */
+export function utf8With(text: string, marker: string, bytes: readonly number[]): Uint8Array {
+  const i = text.indexOf(marker);
+  if (i < 0 || text.indexOf(marker, i + 1) >= 0) throw new Error(`marker ${marker} がちょうど1か所にありません`);
+  const enc = new TextEncoder();
+  return new Uint8Array([...enc.encode(text.slice(0, i)), ...bytes, ...enc.encode(text.slice(i + marker.length))]);
 }
 
 /** 応答の Set-Cookie（複数あればすべて） */
@@ -150,10 +175,26 @@ export const MSG = {
   REQUEST_REJECTED: 'リクエストを受け付けられません',
   INTERNAL_ERROR: 'サーバーでエラーが発生しました',
   DB_UNAVAILABLE: 'データベースに接続できません',
+  // Sprint 2（openapi 0.3.0 の ErrorCode の説明のとおり）
+  FORBIDDEN: 'この操作を行う権限がありません',
+  PEER_GROUP_NOT_FOUND: '指定されたピアグループが見つかりません',
+  INVITATION_NOT_FOUND: '指定された誘いが見つかりません',
+  INVITE_SELF: '自分を誘うことはできません',
+  ALREADY_GROUP_MEMBER: 'この人はすでにメンバーです',
+  INVITATION_ALREADY_PENDING: 'この人はすでに誘われていて、返事を待っています',
+  INVITATION_NOT_PENDING: 'この誘いにはすでに返事をしています',
 } as const;
 
 export async function expectError(res: Response, status: number, code: keyof typeof MSG) {
   await expectErrorBody(res, status, code, MSG[code]);
+}
+
+/**
+ * 似ている度などの小数を誤差 1e-9 で比べる（受入条件の「誤差 1e-9」）。
+ * Sprint 2 サイクル2 で、4つの API のテストに同じ中身で書かれていたローカルの関数をまとめた
+ */
+export function expectClose(actual: number, expected: number) {
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1e-9);
 }
 
 /** Set-Cookie が1つもないこと */
@@ -254,7 +295,9 @@ export type GuardedDb = {
 function isTxControl(args: unknown[]): boolean {
   const first = args[0];
   const sql = typeof first === 'string' ? first : (first as { text?: unknown } | null)?.text;
-  return typeof sql === 'string' && /^\s*(begin|start\s+transaction|commit|end|rollback|savepoint|release)\b/i.test(sql);
+  return (
+    typeof sql === 'string' && /^\s*(begin|start\s+transaction|commit|end|rollback|savepoint|release)\b/i.test(sql)
+  );
 }
 
 /**
@@ -294,7 +337,8 @@ export function guardedDb(pool: pg.Pool, allow: number): GuardedDb {
   const proxy = new Proxy(pool, {
     get(target, prop) {
       if (prop === 'query') {
-        return (...args: unknown[]) => counted(() => (target.query as (...a: unknown[]) => unknown).apply(target, args));
+        return (...args: unknown[]) =>
+          counted(() => (target.query as (...a: unknown[]) => unknown).apply(target, args));
       }
       if (prop === 'connect') {
         return async () => {

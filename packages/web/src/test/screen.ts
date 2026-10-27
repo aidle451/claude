@@ -1,6 +1,8 @@
 // 画面のテストの共通の操作（画面仕様 docs/design/ui/ の要素・文言に合わせる）
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createElement } from 'react';
 import { expect } from 'vitest';
+import App from '../App';
 import { NAME, type Who } from './fixtures';
 
 /** 最上位の data-screen の値（app-shell.md §1） */
@@ -90,6 +92,24 @@ export async function waitForCenter(who: Who) {
     const h = document.getElementById('graph-center-title');
     expect(h?.textContent?.replace(/\s+/g, ' ').trim()).toBe(centerTitle(who));
   });
+}
+
+/**
+ * アプリを描画し、主画面で自分が中心の図になるまで待つ（偽の API は先に入れておく）。
+ * Sprint 2 サイクル2 で、7つの画面のテストに同じ中身で書かれていたローカルの関数をまとめた（改善候補「テストのローカル関数の同じ名前」）
+ */
+export async function openMain() {
+  render(createElement(App));
+  await waitForScreen('main');
+  await waitForCenter('self');
+}
+
+/** 詳細を開いてから「この人のつながりを見る」で中心を変える（Sprint 2 サイクル2 で App.graph.test.tsx から移した） */
+export async function centerOn(who: 'sato' | 'kimura') {
+  await selectFromList(who);
+  await findDetailName(who);
+  fireEvent.click(await within(detailPane()).findByRole('button', { name: 'この人のつながりを見る' }));
+  await waitForCenter(who);
 }
 
 /** 文字の空白をまとめる */

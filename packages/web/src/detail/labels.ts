@@ -1,5 +1,5 @@
 // 詳細ペインの文言を決める純関数（detail-pane.md §3・§4・§8）
-import type { TagCategory } from '@scb/shared';
+import type { InterfaceCategory } from '@scb/shared';
 
 /** 何次か（自分が基準）。hop 0（自分）は使わない（「これはあなたです。」を出すため） */
 export function hopLabel(hop: number | null): { main: string; sub: string } {
@@ -25,7 +25,8 @@ export function isUnset(value: string): boolean {
   return value.trim() === '';
 }
 
-export const TAG_CATEGORIES: readonly { category: TagCategory; label: string }[] = [
+/** インターフェースの種別（思い・技術・活動）。この順で並べる（detail-pane.md §3.3） */
+export const INTERFACE_CATEGORIES: readonly { category: InterfaceCategory; label: string }[] = [
   { category: 'thought', label: '思い' },
   { category: 'skill', label: '技術' },
   { category: 'activity', label: '活動' },

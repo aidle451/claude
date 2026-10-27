@@ -14,6 +14,12 @@
 //   - classMismatches: クラス label-hidden の有無が、labelVisibility(scale.ringY, 拡大率) の期待と違う人
 //   - shownByHop: 名前が出ている人数（hop ごと）。選択中の人は label-hidden でも名前が出る
 //   - horizontalScroll: ページに横スクロールが出ているか
+//   - groups（Sprint 2。確認手順書 sprint-2-checklist.md の C2-630）: ピアグループの点（枠を含む）と出ている名前の箱が、
+//     人の円・出ている人の名前・ほかのグループの点と名前に 4px² を超えて重なる数（overlaps）と重なったグループの数
+//     （overlappedGroups）、名前を隠すクラスが 2次・3次と同じ扱い（vis.sub）でないグループ（classMismatches）、所属の線の本数
+//     （memberships）。人の数（overlapPairs など）には、グループは入れない（Sprint 1 と同じ値で比べられるように）
+//     サイクル2: classMismatches の期待を「!vis.sub || !labelRoom」に（名前の場所を取れなかったグループは名前を出さない）。
+//     labelRoomFalse（名前の場所を取れなかったグループ）と selectedLabels（選んだグループの名前が中心・1次に重なるか、キャンバスに収まるか）を足した
 // 箱・円は画面上の px（rendered）で比べる。円は枠を含む外側の大きさ
 (async () => {
   const OVERLAP_MIN_AREA = 4;
@@ -114,6 +120,72 @@
     .filter((p) => p.box.x1 < 0 || p.box.y1 < 0 || p.box.x2 > width || p.box.y2 > height)
     .map((p) => ({ name: p.name, hop: p.hop }));
 
+  // ---- Sprint 2: ピアグループ（data の isGroup。graph-style.md §4.6・§6.2。確認手順書 C2-630）----
+  // グループの点（枠を含む）と、出ている名前の箱が、人の円・出ている人の名前・ほかのグループの点と名前に重なる数を数える。
+  // 名前を隠すクラスが 2次・3次と同じ扱い（vis.sub の時だけ出す。選択中は出る）になっているかも見る
+  const NODE_ONLY = { ...LABEL_ONLY, includeNodes: true, includeLabels: false, includeMainLabels: false };
+  const groups = cy
+    .nodes()
+    .filter((n) => n.data('isGroup') === true)
+    .map((n) => {
+      const label = String(n.style('label') ?? '');
+      return {
+        id: n.id(),
+        name: String(n.data('name')),
+        selected: n.hasClass('is-selected'),
+        hiddenClass: n.hasClass('label-hidden'),
+        // サイクル2: 名前の場所を取れたか（graph-style.md §4.6.3・§6.2）。C1 の実装には無いので、無い時は true とみなす
+        labelRoom: n.data('labelRoom') !== false,
+        shown: label !== '',
+        body: n.renderedBoundingBox(NODE_ONLY),
+        box: label !== '' ? n.renderedBoundingBox(LABEL_ONLY) : null,
+      };
+    });
+  const circleBox = (q) => ({ x1: q.cx - q.r, y1: q.cy - q.r, x2: q.cx + q.r, y2: q.cy + q.r });
+  const groupOverlaps = [];
+  groups.forEach((g, gi) => {
+    const mine = [
+      { part: '点', box: g.body },
+      ...(g.box ? [{ part: '名前', box: g.box }] : []),
+    ];
+    const others = [
+      ...people.map((p) => ({ what: `${p.name}の円`, box: circleBox(p) })),
+      ...shown.map((p) => ({ what: `${p.name}の名前`, box: p.box })),
+      ...groups
+        .filter((_, oi) => oi !== gi)
+        .flatMap((o) => [
+          { what: `${o.name}の点`, box: o.body },
+          ...(o.box ? [{ what: `${o.name}の名前`, box: o.box }] : []),
+        ]),
+    ];
+    for (const m of mine) {
+      for (const o of others) {
+        const area = overlapArea(m.box, o.box);
+        if (area > OVERLAP_MIN_AREA) groupOverlaps.push({ group: g.name, part: m.part, with: o.what, area: Math.round(area) });
+      }
+    }
+  });
+  // サイクル2: 名前を隠すのは「!vis.sub || !labelRoom」（graph-style.md §6.2）。選択中でもクラスは付いたまま（名前は is-selected で戻る）
+  const groupClassMismatches = groups
+    .filter((g) => g.hiddenClass !== (!vis.sub || !g.labelRoom))
+    .map((g) => ({ name: g.name, hiddenClass: g.hiddenClass, labelRoom: g.labelRoom }));
+  // サイクル2: 選んだグループの名前が、中心と1次の人の円・出ている名前に重なるか、キャンバスの中に収まるか
+  // （graph-style.md §9.2 の手動の確認 (2)。合否は「重なり0・収まる」。2次・3次の円・ほかのグループの点には重なってよい）
+  const selectedLabels = groups
+    .filter((g) => g.selected && g.box)
+    .map((g) => {
+      const near = [
+        ...people.filter((q) => q.hop <= 1).map((q) => ({ what: `${q.name}の円（${q.hop}次）`, box: circleBox(q) })),
+        ...shown.filter((q) => q.hop <= 1 && !q.selected).map((q) => ({ what: `${q.name}の名前（${q.hop}次）`, box: q.box })),
+      ];
+      const hits = near
+        .map((o) => ({ with: o.what, area: Math.round(overlapArea(g.box, o.box)) }))
+        .filter((o) => o.area > OVERLAP_MIN_AREA);
+      const insideCanvas = g.box.x1 >= 0 && g.box.y1 >= 0 && g.box.x2 <= width && g.box.y2 <= height;
+      return { name: g.name, overlapsCenterOrFirst: hits, insideCanvas };
+    });
+  const membershipEdges = cy.edges().filter((e) => e.data('isMembership') === true);
+
   const result = {
     viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
     canvas: { width, height },
@@ -134,7 +206,29 @@
     outsideCanvas: outsideCanvas.length,
     horizontalScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     selected: people.filter((p) => p.selected).map((p) => ({ name: p.name, shown: p.shown })),
-    details: { overlapPairs, coveredByFront, coveredBySameZ, touchesBehind, classMismatches, outsideCanvas },
+    // Sprint 2: ピアグループ（グループがいない図では groups.total が 0）
+    groups: {
+      total: groups.length,
+      labelsShown: groups.filter((g) => g.shown).length,
+      memberships: membershipEdges.length,
+      overlaps: groupOverlaps.length,
+      overlappedGroups: new Set(groupOverlaps.map((o) => o.group)).size,
+      classMismatches: groupClassMismatches.length,
+      selected: groups.filter((g) => g.selected).map((g) => ({ name: g.name, shown: g.shown })),
+      // サイクル2
+      labelRoomFalse: groups.filter((g) => !g.labelRoom).map((g) => g.name),
+      selectedLabels,
+    },
+    details: {
+      overlapPairs,
+      coveredByFront,
+      coveredBySameZ,
+      touchesBehind,
+      classMismatches,
+      outsideCanvas,
+      groupOverlaps,
+      groupClassMismatches,
+    },
   };
   if (typeof console.table === 'function') {
     console.table({

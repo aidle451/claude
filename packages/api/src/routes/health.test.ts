@@ -199,9 +199,7 @@ describe('makeCheckDb の ping の上限（DB 無応答）', () => {
 
   it('S0-1: 上限の手前で ping が成功したら true（上限は応答の遅い DB を早く切らない）（R2レビュー提案1）（S0-1-45）', async () => {
     vi.useFakeTimers();
-    const ping = vi.fn(
-      () => new Promise<void>((resolve) => setTimeout(resolve, PING_TIMEOUT_MS - 100)),
-    );
+    const ping = vi.fn(() => new Promise<void>((resolve) => setTimeout(resolve, PING_TIMEOUT_MS - 100)));
     const checkDb = makeCheckDb({ isMigrated: () => true, ping });
     const result = track(checkDb());
 

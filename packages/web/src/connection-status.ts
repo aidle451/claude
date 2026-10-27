@@ -1,6 +1,6 @@
 // 接続状態の判定。主文言は状態を作る時に決め、描画側では置き換えない（UI 仕様 §6）
 import { ERROR_CODE } from '@scb/shared';
-import { API_UNREACHABLE, ApiClientError } from './api/client';
+import { API_UNREACHABLE, ApiClientError, UNREACHABLE_MESSAGE } from './api/client';
 
 export type ConnectionStatus =
   | { kind: 'checking' }
@@ -12,7 +12,7 @@ export type ConnectionStatus =
 export type ErrorStatus = Extract<ConnectionStatus, { kind: 'db-error' | 'api-error' }>;
 
 const DB_ERROR_MESSAGE = 'データベースに接続できません';
-const API_ERROR_MESSAGE = 'APIに接続できません';
+const API_ERROR_MESSAGE = UNREACHABLE_MESSAGE;
 
 /** 主文言を空にしないため、前後の空白を除いて0文字なら既定の文言にする（S0-1-38） */
 function orDefault(message: string, fallback: string): string {

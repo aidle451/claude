@@ -93,7 +93,10 @@ describe('onError: 接続エラー・その他（T1-1-04）', () => {
 
   it('T1-1: code の無い普通の Error は500 INTERNAL_ERROR（T1-1-04）', async () => {
     collectLogs();
-    const res = await call(appThrowing(() => new Error(LEAK)), '/api/v1/test-throw');
+    const res = await call(
+      appThrowing(() => new Error(LEAK)),
+      '/api/v1/test-throw',
+    );
     await expectError(res, 500, 'INTERNAL_ERROR');
   });
 });

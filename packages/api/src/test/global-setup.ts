@@ -6,6 +6,23 @@ import { runMigrations } from '../db/migrate';
 import { resolveTestDatabaseUrl } from './db';
 
 /**
+ * テストが一時的に置くトリガー（PG-2-07・T2-1-03 のお知らせの insert を失敗させるもの、S0-3-11 の peers の DELETE を失敗させるもの）が、前の実行の途中停止で残っていたら消す。
+ * 残っていると、お知らせを入れるすべてのテストが別の理由で失敗するため。notifications が無い（未適用）間は何もしない
+ */
+async function dropLeftoverTestTriggers(pool: pg.Pool): Promise<void> {
+  await pool.query(
+    "DO $$ BEGIN IF to_regclass('notifications') IS NOT NULL THEN DROP TRIGGER IF EXISTS scb_test_fail_notifications ON notifications; END IF; END $$",
+  );
+  await pool.query('DROP FUNCTION IF EXISTS scb_test_fail_insert()');
+  // reset が1つのトランザクションであることのテスト（db.test.ts）が peers に置く DELETE のトリガー。
+  // 残っていると、各テストの最初の reset が毎回失敗し、DB を使うテストのほぼ全部が落ちる
+  await pool.query(
+    "DO $$ BEGIN IF to_regclass('peers') IS NOT NULL THEN DROP TRIGGER IF EXISTS scb_test_fail_peer_delete ON peers; END IF; END $$",
+  );
+  await pool.query('DROP FUNCTION IF EXISTS scb_test_fail_delete()');
+}
+
+/**
  * fileParallelism: false は1回の実行の中だけを直列にする。別々の npm test は同じ scb_test を共有し、
  * 互いの reset／シードの TRUNCATE で消し合うため、実行全体をアドバイザリロックで直列にする。
  * ロックは専用の接続で持ち続け、返す後片付け関数で解放する（プロセスが落ちても接続が切れればロックは解ける）
@@ -21,6 +38,7 @@ export default async function setup(): Promise<() => Promise<void>> {
       console.log('別の npm test が実行中のため、終わるまで待っています');
     });
     await runMigrations(pool);
+    await dropLeftoverTestTriggers(pool);
   } catch (err) {
     // ロックを持ったままの接続は切断して解放し、プールも閉じる
     lockClient?.release(true);

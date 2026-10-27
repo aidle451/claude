@@ -1,7 +1,7 @@
 // テスト用 DB のヘルパー（ADR 0004、data-model §3）
 // 開発用 DB を壊さないよう、接続先は DB 名が _test で終わるものに限る
+import type pg from 'pg';
 import { createDb } from '../db/client';
-import { truncateBusinessTables } from '../db/truncate';
 
 const KEY = 'TEST_DATABASE_URL';
 
@@ -30,12 +30,50 @@ export function resolveTestDatabaseUrl(source: Record<string, string | undefined
   return url;
 }
 
+/**
+ * reset で消す業務10テーブルの順（data-model §3。参照する側から順。外部キーの CASCADE に頼らない）。
+ * シードの TRUNCATE の対象（`db/truncate.ts` の BUSINESS_TABLES）と同じ10テーブルであることを db.test.ts で確かめる。
+ * テーブルを足すスプリントでは、ここにも参照する側の位置に足す（ADR 0004「影響」）
+ */
+export const RESET_DELETE_ORDER = [
+  'notifications',
+  'group_invitations',
+  'peer_group_members',
+  'peer_group_interfaces',
+  'peer_groups',
+  'connections',
+  'connection_requests',
+  'peer_interfaces',
+  'interfaces',
+  'peers',
+] as const;
+
+/**
+ * 業務10テーブルを、1つのトランザクションの中で条件なしの DELETE で空にする（Sprint 2 サイクル2。data-model §3.2、ADR 0004 追記）。
+ * TRUNCATE は表ごとにファイルを作り直し、数百回の reset で同期待ちのファイルが溜まって DROP DATABASE を遅らせたため使わない
+ */
+async function deleteBusinessRows(pool: pg.Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const table of RESET_DELETE_ORDER) {
+      await client.query(`DELETE FROM "public"."${table}"`);
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function createTestDb() {
   const { db, pool } = createDb(resolveTestDatabaseUrl(process.env));
   return {
     db,
     pool,
-    /** 業務5テーブルを空にする（マイグレーションの適用履歴は残す） */
-    reset: () => truncateBusinessTables(db),
+    /** 業務テーブル（data-model §0。Sprint 2 で10テーブル）を DELETE で空にする（マイグレーションの適用履歴は残す。data-model §3） */
+    reset: () => deleteBusinessRows(pool),
   };
 }

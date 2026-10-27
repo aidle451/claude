@@ -95,12 +95,15 @@ export function installFakeApi(initial: Record<string, Handler | Reply> = {}): F
   };
 }
 
-/** jsdom には matchMedia が無い。PC 幅（min-width: 1024px に当たる）かスマホ幅かを決めて差し替える */
+/**
+ * jsdom には matchMedia が無い。PC 幅（min-width: 1024px に当たる）かスマホ幅かを決めて差し替える。
+ * サイクル2 で max-width: 1023px（スマホの配置。detail-pane.md §8 の例）にも答えるようにした（PC なら false、スマホなら true）
+ */
 export function stubMatchMedia(isPc: boolean) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: /min-width:\s*1024px/.test(query) ? isPc : false,
+      matches: /min-width:\s*1024px/.test(query) ? isPc : /max-width:\s*1023px/.test(query) ? !isPc : false,
       media: query,
       onchange: null,
       addEventListener: () => {},

@@ -1,7 +1,7 @@
 // 詳細ペインの文言の純関数のテスト（detail-pane.md §3・§4・§8）。受入条件 S1-3-21・S1-3-22・S1-4-14
 // 画面のテスト（App.detail.test.tsx）では一部の経路しか通らないため、関数ごとに直接確かめる（総合レビュー C1 の提案）
 import { describe, expect, it } from 'vitest';
-import { TAG_CATEGORIES, hopLabel, isUnset, networkButtonLabel, similarityPercent } from './labels';
+import { INTERFACE_CATEGORIES, hopLabel, isUnset, networkButtonLabel, similarityPercent } from './labels';
 
 describe('hopLabel（S1-3-21）', () => {
   const cases: [number | null, string, string][] = [
@@ -58,9 +58,9 @@ describe('isUnset（S1-3-22）', () => {
   }
 });
 
-describe('TAG_CATEGORIES（S1-3-20）', () => {
-  it('S1-3: タグの種別は 思い・技術・活動 の順で、thought・skill・activity に対応する（S1-3-20）', () => {
-    expect(TAG_CATEGORIES).toEqual([
+describe('INTERFACE_CATEGORIES（S1-3-20。Sprint 2 で改名。detail-pane.md §8）', () => {
+  it('S1-3: インターフェースの種別は 思い・技術・活動 の順で、thought・skill・activity に対応する（S1-3-20・PG-1-07）', () => {
+    expect(INTERFACE_CATEGORIES).toEqual([
       { category: 'thought', label: '思い' },
       { category: 'skill', label: '技術' },
       { category: 'activity', label: '活動' },

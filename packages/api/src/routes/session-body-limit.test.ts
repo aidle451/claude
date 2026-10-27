@@ -92,7 +92,11 @@ describe('POST /session の本文の上限（S1-1-18）', () => {
       seen.push(req.headers.get('content-length'));
       return (original as (...args: unknown[]) => Response | Promise<Response>)(req, ...rest);
     }) as typeof a.fetch;
-    const res = await call(a, '/api/v1/session', { method: 'POST', rawBody: loginBody(LIMIT), contentType: 'application/json' });
+    const res = await call(a, '/api/v1/session', {
+      method: 'POST',
+      rawBody: loginBody(LIMIT),
+      contentType: 'application/json',
+    });
     expect(res.status).toBe(200);
     // 包んだ fetch を本当に通ったこと（通っていなければ、ヘッダーの確認が空振りになる）
     expect(seen).toHaveLength(1);
@@ -127,7 +131,9 @@ describe('POST /session の本文の上限（S1-1-18）', () => {
     // 「あ」は UTF-8 で 3 バイト。300 文字で 900 バイト分を足し、残りを空白で 1025 バイトにする
     const json = JSON.stringify({ peerId: g.id.A, memo: 'あ'.repeat(300) });
     const body = padTo(json, LIMIT + 1);
-    expect(body.length, '文字数が 1024 を超えている（バイト数で数えることを確かめられない）').toBeLessThanOrEqual(LIMIT);
+    expect(body.length, '文字数が 1024 を超えている（バイト数で数えることを確かめられない）').toBeLessThanOrEqual(
+      LIMIT,
+    );
     const res = await postRaw(body);
     await expectError(res, 413, 'REQUEST_REJECTED');
     expectNoSetCookie(res);
@@ -236,11 +242,19 @@ describe('DB が使えない時も上限超えは 413（S1-1-18 (8)。サイク�
 
   it('S1-1: (8) の前提の確認 — 同じ差し替えで上限以下の正しい本文は503 DB_UNAVAILABLE（差し替えが効いている。413 が差し替えの空振りで出ていないこと）（S1-1-18）', async () => {
     const migrating = makeApp({ db: testDb.db, isMigrated: () => false });
-    const r1 = await call(migrating, '/api/v1/session', { method: 'POST', rawBody: loginBody(LIMIT), contentType: 'application/json' });
+    const r1 = await call(migrating, '/api/v1/session', {
+      method: 'POST',
+      rawBody: loginBody(LIMIT),
+      contentType: 'application/json',
+    });
     await expectError(r1, 503, 'DB_UNAVAILABLE');
     expectNoSetCookie(r1);
     const refused = makeApp({ db: guardedDb(testDb.pool, 0).db });
-    const r2 = await call(refused, '/api/v1/session', { method: 'POST', rawBody: loginBody(LIMIT), contentType: 'application/json' });
+    const r2 = await call(refused, '/api/v1/session', {
+      method: 'POST',
+      rawBody: loginBody(LIMIT),
+      contentType: 'application/json',
+    });
     await expectError(r2, 503, 'DB_UNAVAILABLE');
     expectNoSetCookie(r2);
   });

@@ -43,3 +43,24 @@ export function reachCte(start: string, maxHop: number): SQL {
     ),
     reach AS (SELECT id, min(hop)::int AS hop FROM walk GROUP BY id)`;
 }
+
+/**
+ * timestamptz を ISO 8601 の UTC（`Date.prototype.toISOString()` と同じ、ミリ秒まで・Z で終わる形）の文字列にする。
+ * drizzle の node-postgres は execute の日時を Date ではなく PostgreSQL の表記の文字列で返すため、形を SQL でそろえる
+ */
+export function isoUtc(column: SQL): SQL {
+  return sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+}
+
+/** ピアの要約を作る時に使う peers の別名。問い合わせに書いた固定の別名だけを型で受ける（入力由来の値を渡せないように） */
+export type PeerAlias = 'pf' | 'pt' | 'c' | 'a';
+
+/**
+ * ピアの要約（openapi の PeerSummary: id・name・affiliation・subnet）の JSON を作る列。
+ * 項目が増えた時に API ごとに形が食い違わないよう、要約を作る問い合わせはすべてここを使う（コードレビュー C1 提案）。
+ * 別名は sql.identifier で引用符付きの識別子として渡し、文字列を SQL に埋め込まない
+ */
+export function peerSummaryJson(alias: PeerAlias): SQL {
+  const p = sql.identifier(alias);
+  return sql`json_build_object('id', ${p}.id::text, 'name', ${p}.name, 'affiliation', ${p}.affiliation, 'subnet', ${p}.subnet)`;
+}

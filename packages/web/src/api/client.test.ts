@@ -42,9 +42,7 @@ describe('apiGet', () => {
   });
 
   it('S0-1: 非2xx（503 と Error 本文）なら ApiClientError（status=503、code=DB_UNAVAILABLE、message=データベースに接続できません）（S0-1-25）', async () => {
-    mockFetch(async () =>
-      jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }),
-    );
+    mockFetch(async () => jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }));
     const err = await catchRejection(apiGet('/health'));
     expect(err).toBeInstanceOf(ApiClientError);
     expect(err).toMatchObject({
@@ -55,9 +53,7 @@ describe('apiGet', () => {
   });
 
   it('S0-1: 非2xx（404 と Error 本文）でも本文の code と message をそのまま使う（S0-1-25）', async () => {
-    mockFetch(async () =>
-      jsonResponse(404, { code: 'NOT_FOUND', message: '指定されたAPIは存在しません' }),
-    );
+    mockFetch(async () => jsonResponse(404, { code: 'NOT_FOUND', message: '指定されたAPIは存在しません' }));
     const err = await catchRejection(apiGet('/unknown'));
     expect(err).toBeInstanceOf(ApiClientError);
     expect(err).toMatchObject({ status: 404, code: 'NOT_FOUND', message: '指定されたAPIは存在しません' });
@@ -117,20 +113,15 @@ describe('apiGet', () => {
   it.each([
     ['code だけあり message が無い', { code: 'X' }],
     ['message だけあり code が無い', { message: 'x' }],
-  ])(
-    'S0-1: 非2xx で JSON だが %s 本文なら ApiClientError（code=API_UNREACHABLE）（S0-1-37）',
-    async (_label, body) => {
-      mockFetch(async () => jsonResponse(500, body));
-      const err = await catchRejection(apiGet('/health'));
-      expect(err).toBeInstanceOf(ApiClientError);
-      expect(err).toMatchObject({ status: 500, ...UNREACHABLE });
-    },
-  );
+  ])('S0-1: 非2xx で JSON だが %s 本文なら ApiClientError（code=API_UNREACHABLE）（S0-1-37）', async (_label, body) => {
+    mockFetch(async () => jsonResponse(500, body));
+    const err = await catchRejection(apiGet('/health'));
+    expect(err).toBeInstanceOf(ApiClientError);
+    expect(err).toMatchObject({ status: 500, ...UNREACHABLE });
+  });
 
   it('S0-1: ApiClientError は Error を継承する（S0-1-25）', async () => {
-    mockFetch(async () =>
-      jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }),
-    );
+    mockFetch(async () => jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }));
     const err = await catchRejection(apiGet('/health'));
     expect(err).toBeInstanceOf(Error);
   });

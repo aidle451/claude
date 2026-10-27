@@ -90,7 +90,7 @@ const HOP2_3 = NETWORK_SELF.nodes
   .map((n) => n.id)
   .sort();
 
-async function openMain() {
+async function openMainAndDrawPeople() {
   installLoggedIn();
   render(<App />);
   await waitForScreen('main');
@@ -102,12 +102,12 @@ async function openMain() {
 // 輪の目安は 428×212.3／594×294.7／760×377.0）と、0×0（jsdom）の値（横・縦 0.39、拡大率 1。輪 1 の幅 2×214×0.39 = 166.92）
 describe('キャンバスの大きさの変化（graph.md §5・graph-style.md §4.4）', () => {
   it('T1-5: キャンバスを ResizeObserver で見ている（jsdom に ResizeObserver がある時）（T1-5-08 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     expect(canvasObserver().targets).toContain(canvas());
   });
 
   it('T1-5: 大きさが変わってから 200ms 後に作り直し、新しい大きさの縮尺の輪（横長の楕円）と拡大率・中央の位置になる（T1-5-08 (3)・S1-2-22）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     expect(guideSize(1).w).toBeCloseTo(166.92, 1);
     vi.useFakeTimers();
     setCanvasSize(869, 465);
@@ -137,7 +137,7 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
   });
 
   it('T1-5: 200ms の間に何度も大きさが変わっても、最後の変化から 200ms 後に1回だけ作り直す（graph.md §5）（T1-5-08 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     vi.useFakeTimers();
     setCanvasSize(869, 465);
     act(() => canvasObserver().fire());
@@ -160,7 +160,7 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
   });
 
   it('T1-5: 作り直した後の名前の出し分けは新しい大きさで決め直す（869×465 では拡大率 1 で2次・3次の名前も出る）（T1-5-07 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     // 0×0（縦 0.39）の最初の表示では、拡大率 1 で2次・3次の名前を隠す
     await waitFor(() => expect(hiddenIds()).toEqual(HOP2_3));
     vi.useFakeTimers();
@@ -180,7 +180,7 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
   });
 
   it('T1-5: 作り直した後も、選んでいる人のノードだけが is-selected を持つ（graph.md §4.1・graph-style.md §9）（T1-5-08 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     await selectFromList('sato');
     await waitFor(() => expect(selectedIds(latestCy())).toEqual([ID.sato]));
     vi.useFakeTimers();
@@ -194,7 +194,7 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
   });
 
   it('T1-5: 拡大・移動した後に大きさが変わると、拡大・移動の状態を捨てて最初の表示に戻す（graph-style.md §4.4）（T1-5-08 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     act(() => {
       latestCy().zoom(2.5);
       latestCy().pan({ x: -300, y: 40 });
@@ -211,9 +211,11 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
   });
 
   it('T1-5: 画面を離れる（ログアウト）と ResizeObserver を止め、その後に大きさの変化を知らせても例外にならない（T1-5-08 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     const ro = canvasObserver();
-    fireEvent.click(within(document.querySelector('header') as HTMLElement).getByRole('button', { name: 'ログアウト' }));
+    fireEvent.click(
+      within(document.querySelector('header') as HTMLElement).getByRole('button', { name: 'ログアウト' }),
+    );
     await waitForScreen('login');
     // 画面を外す時の useEffect の後始末（disconnect）は、React が DOM を login に替えた後の別の処理の順番で動く。
     // 替わった瞬間はまだ false のことがあり、すぐに確かめると負荷の高い時だけ失敗した（総合レビュー C3 の提案、約30回に1回）。
@@ -247,7 +249,7 @@ describe('「全体を表示」（graph.md §4・graph-style.md §4.4）', () =>
   });
 
   it('T1-5: 拡大・移動した後に押すと、今のキャンバスの大きさの最初の表示（拡大率・中央の位置）に戻り、名前の出し分けも戻る（T1-5-07 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     vi.useFakeTimers();
     setCanvasSize(869, 465);
     act(() => canvasObserver().fire());
@@ -270,7 +272,7 @@ describe('「全体を表示」（graph.md §4・graph-style.md §4.4）', () =>
   });
 
   it('T1-5: 「全体を表示」は要素を作り直さない（選択の枠・人のノードはそのまま）（graph.md §4）（T1-5-07 (3)）', async () => {
-    await openMain();
+    await openMainAndDrawPeople();
     await selectFromList('sato');
     await waitFor(() => expect(selectedIds(latestCy())).toEqual([ID.sato]));
     // 作り直すと要素が新しくなり、この印が消える（id での比較では作り直しを見分けられないため）

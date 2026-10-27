@@ -60,7 +60,8 @@ describe('buildGraphStyle', () => {
     for (const r of RULES()) {
       for (const [prop, value] of Object.entries(r.style)) {
         if (COLOR_PROP.test(prop) || prop === 'font-family') {
-          if (typeof value !== 'string' || !strings.has(value.toLowerCase())) problems.push(`${r.selector} ${prop}: ${String(value)}`);
+          if (typeof value !== 'string' || !strings.has(value.toLowerCase()))
+            problems.push(`${r.selector} ${prop}: ${String(value)}`);
         } else if (SIZE_PROPS.has(prop)) {
           const n = num(value);
           // border-width の 0（枠なし）は graph-style.md §7 の表で 0 と書かれた node と node[?isCenter] だけ許す
@@ -163,7 +164,12 @@ describe('buildGraphStyle', () => {
 function seedLikeNetwork() {
   const counts = [1, 7, 21, 19];
   const nodes = counts.flatMap((n, hop) =>
-    Array.from({ length: n }, (_, i) => ({ id: `p${hop}-${String(i).padStart(2, '0')}`, name: `人${hop}-${i}`, hop, degree: (i % 10) + 1 })),
+    Array.from({ length: n }, (_, i) => ({
+      id: `p${hop}-${String(i).padStart(2, '0')}`,
+      name: `人${hop}-${i}`,
+      hop,
+      degree: (i % 10) + 1,
+    })),
   );
   return { center: 'p0-00', nodes, edges: [] } as unknown as Parameters<typeof toGraphElements>[0];
 }
@@ -193,7 +199,8 @@ describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () 
       for (const a of people) {
         if (!Number.isFinite(a.z)) problems.push(`${a.id} の z-index が数でない`);
         for (const b of people) {
-          if (a.y < b.y && !(a.z > b.z)) problems.push(`${a.id}(y ${a.y}, z ${a.z}) が ${b.id}(y ${b.y}, z ${b.z}) より手前でない`);
+          if (a.y < b.y && !(a.z > b.z))
+            problems.push(`${a.id}(y ${a.y}, z ${a.z}) が ${b.id}(y ${b.y}, z ${b.z}) より手前でない`);
           if (a.y === b.y && a.z !== b.z) problems.push(`${a.id} と ${b.id} は y が同じなのに z-index が違う`);
         }
       }
@@ -218,7 +225,9 @@ describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () 
     try {
       cy.getElementById(bottom.data.id).addClass('is-selected');
       const selectedZ = Number(cy.getElementById(bottom.data.id).style('z-index'));
-      const others = el.nodes.filter((n) => n.data.id !== bottom.data.id).map((n) => Number(cy.getElementById(n.data.id).style('z-index')));
+      const others = el.nodes
+        .filter((n) => n.data.id !== bottom.data.id)
+        .map((n) => Number(cy.getElementById(n.data.id).style('z-index')));
       expect(selectedZ).toBeGreaterThan(Math.max(...others));
     } finally {
       cy.destroy();

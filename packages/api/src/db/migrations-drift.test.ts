@@ -79,36 +79,28 @@ async function generateAgainstCopy(schemaPath: string) {
 }
 
 describe('マイグレーションのずれ', () => {
-  it(
-    'T1-4: schema.ts とコミット済みのマイグレーションが一致し、一時ディレクトリで generate しても新しいマイグレーションができない（db/migrations/ には書き込まない）（T1-4-01）',
-    async () => {
-      const committed = snapshotDir(MIGRATIONS_DIR);
-      const result = await generateAgainstCopy(SCHEMA_PATH);
-      expect({ added: result.added, changed: result.changed }, HINT).toEqual({ added: [], changed: [] });
-      // drizzle-kit が読み損なって何もしなかった場合に素通りしないよう、「変更なし」と判定したことを確かめる
-      expect(result.output, `drizzle-kit の出力: ${result.output}`).toMatch(/No schema changes/);
-      // 本物の db/migrations/ は変わっていない
-      expect(snapshotDir(MIGRATIONS_DIR)).toEqual(committed);
-    },
-    90_000,
-  );
+  it('T1-4: schema.ts とコミット済みのマイグレーションが一致し、一時ディレクトリで generate しても新しいマイグレーションができない（db/migrations/ には書き込まない）（T1-4-01）', async () => {
+    const committed = snapshotDir(MIGRATIONS_DIR);
+    const result = await generateAgainstCopy(SCHEMA_PATH);
+    expect({ added: result.added, changed: result.changed }, HINT).toEqual({ added: [], changed: [] });
+    // drizzle-kit が読み損なって何もしなかった場合に素通りしないよう、「変更なし」と判定したことを確かめる
+    expect(result.output, `drizzle-kit の出力: ${result.output}`).toMatch(/No schema changes/);
+    // 本物の db/migrations/ は変わっていない
+    expect(snapshotDir(MIGRATIONS_DIR)).toEqual(committed);
+  }, 90_000);
 
-  it(
-    'T1-4: 検知の確認として、列を1つ足したスキーマの写しで generate すると新しいマイグレーションができる（T1-4-01・T1-4-02 の補助）',
-    async () => {
-      const committed = snapshotDir(MIGRATIONS_DIR);
-      const work = mkdtempSync(join(tmpdir(), 'scb-drift-schema-'));
-      tempDirs.push(work);
-      const source = readFileSync(SCHEMA_PATH, 'utf8');
-      const marker = "bio: text('bio').notNull().default(''),";
-      expect(source, 'schema.ts の peers.bio の行が見つからない（テストの前提が変わった）').toContain(marker);
-      const modified = join(work, 'schema.ts');
-      writeFileSync(modified, source.replace(marker, `${marker}\n    driftCheck: text('drift_check'),`));
+  it('T1-4: 検知の確認として、列を1つ足したスキーマの写しで generate すると新しいマイグレーションができる（T1-4-01・T1-4-02 の補助）', async () => {
+    const committed = snapshotDir(MIGRATIONS_DIR);
+    const work = mkdtempSync(join(tmpdir(), 'scb-drift-schema-'));
+    tempDirs.push(work);
+    const source = readFileSync(SCHEMA_PATH, 'utf8');
+    const marker = "bio: text('bio').notNull().default(''),";
+    expect(source, 'schema.ts の peers.bio の行が見つからない（テストの前提が変わった）').toContain(marker);
+    const modified = join(work, 'schema.ts');
+    writeFileSync(modified, source.replace(marker, `${marker}\n    driftCheck: text('drift_check'),`));
 
-      const result = await generateAgainstCopy(modified);
-      expect(result.added.some((k) => k.endsWith('.sql'))).toBe(true);
-      expect(snapshotDir(MIGRATIONS_DIR)).toEqual(committed);
-    },
-    90_000,
-  );
+    const result = await generateAgainstCopy(modified);
+    expect(result.added.some((k) => k.endsWith('.sql'))).toBe(true);
+    expect(snapshotDir(MIGRATIONS_DIR)).toEqual(committed);
+  }, 90_000);
 });

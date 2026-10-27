@@ -5,8 +5,14 @@ import type { Network, NetworkNode } from '@scb/shared';
 /** 中心の人。名前は network の応答より先に分かっている（自分、または詳細で中心にした人） */
 export type Center = { id: string; name: string };
 
-/** グラフの読み込みの状態のうち、文言の出し分けに要る部分 */
-export type GraphPhase = 'loading' | 'ok' | 'error';
+/**
+ * グラフの読み込みの状態のうち、文言の出し分けに要る部分。
+ * refreshing は図の静かな取り直しの間（graph.md §4.2）。古い図は見えているが、図にいるかどうかは「分からない」扱いにする
+ */
+export type GraphPhase = 'loading' | 'ok' | 'error' | 'refreshing';
+
+/** 選んでいるもの（人またはピアグループ。detail-pane.md §8 の Selection） */
+export type SelectedItem = { kind?: 'peer' | 'group'; id: string; name: string };
 
 export type PaneLayout = 'pc' | 'mobile';
 
@@ -16,7 +22,12 @@ function whoOf(center: Center, selfId: string): string {
 }
 
 /** hop 1〜3 の人数（中心は数えない）。中心から何次かで数える（詳細の「あなたから◯次」とは別の値） */
-export function countByHop(nodes: readonly Pick<NetworkNode, 'hop'>[]): { 1: number; 2: number; 3: number; total: number } {
+export function countByHop(nodes: readonly Pick<NetworkNode, 'hop'>[]): {
+  1: number;
+  2: number;
+  3: number;
+  total: number;
+} {
   const c = { 1: 0, 2: 0, 3: 0, total: 0 };
   for (const n of nodes) {
     if (n.hop === 1 || n.hop === 2 || n.hop === 3) {
@@ -31,9 +42,11 @@ export function summaryTitle(center: Center, selfId: string): string {
   return `${whoOf(center, selfId)}から見た人数`;
 }
 
-export function canvasLabel(center: Center, selfId: string): string {
+/** キャンバスの読み上げ名。図にピアグループがいる時だけ最後の文を替える（graph.md §2.3） */
+export function canvasLabel(center: Center, selfId: string, groupCount = 0): string {
   const who = center.id === selfId ? `あなた（${center.name}）` : `${center.name}さん`;
-  return `つながりの図。中心は${who}。図の人は下の一覧からも選べます。`;
+  const list = groupCount > 0 ? `図の人とピアグループ（${groupCount}個）は` : '図の人は';
+  return `つながりの図。中心は${who}。${list}下の一覧からも選べます。`;
 }
 
 /** 線が1本も無い（中心だけ）の図か */
@@ -43,7 +56,9 @@ export function isEmptyNetwork(network: Network): boolean {
 
 /** 空の図の見える文言（S1-2-27。エラーの見た目にしない） */
 export function emptyMessage(center: Center, selfId: string): string {
-  return center.id === selfId ? 'あなたには、まだつながりがありません' : `${center.name}さんには、まだつながりがありません`;
+  return center.id === selfId
+    ? 'あなたには、まだつながりがありません'
+    : `${center.name}さんには、まだつながりがありません`;
 }
 
 /** 中心を切り替えた後の読み上げ文（初回の表示では出さない） */
@@ -51,43 +66,71 @@ export function switchedMessage(center: Center, selfId: string): string {
   return `${whoOf(center, selfId)}を中心にした図を表示しました`;
 }
 
+/** 選択中の行の補い（Sprint 2）。groups は図のピアグループ、showWhere は詳細のペインが選んでいるものの詳細を出しているか */
+export type SelectionLineExtra = { groups?: readonly { id: string }[]; showWhere?: boolean };
+
 /**
  * 選択中の行（graph.md §2.4）。「今の図には入っていません」は network が成功した時だけ判定する
- * （読み込み中・エラーでは図が読めていないだけで、図に入っていないとは限らないため）
+ * （読み込み中・エラー・静かな取り直しの間では図が読めていないだけで、図に入っていないとは限らないため）
  */
 export function selectionLine(
   phase: GraphPhase,
   nodes: readonly Pick<NetworkNode, 'id'>[],
-  selected: { id: string; name: string } | null,
+  selected: SelectedItem | null,
   layout: PaneLayout,
   selfId: string,
+  extra: SelectionLineExtra = {},
 ): string {
   if (selected === null) return '';
+  const isGroup = selected.kind === 'group';
   // 自分を「山田 太郎さん」と呼ばない。同名の別人と取り違えないよう名前ではなく id で判定する
-  const who = selected.id === selfId ? `あなた（${selected.name}）` : `${selected.name}さん`;
-  if (phase === 'ok' && !nodes.some((n) => n.id === selected.id)) {
+  const who = isGroup
+    ? `ピアグループ「${selected.name}」`
+    : selected.id === selfId
+      ? `あなた（${selected.name}）`
+      : `${selected.name}さん`;
+  const inGraph = isGroup
+    ? (extra.groups ?? []).some((g) => g.id === selected.id)
+    : nodes.some((n) => n.id === selected.id);
+  if (phase === 'ok' && !inGraph) {
+    // 「（詳細は右に出ています）」は、詳細のペインが選んでいるものの詳細を出している時だけ付ける（graph.md §2.4）
+    if (extra.showWhere === false) return `${who}は今の図には入っていません`;
     const where = layout === 'pc' ? '右' : '下';
     return `${who}は今の図には入っていません（詳細は${where}に出ています）`;
   }
   return `${who}を選んでいます`;
 }
 
-/** 凡例の項目（graph.md §2.5）。「あなた」の2つの項目は network が成功した時だけ出し分ける */
+/**
+ * 凡例の項目（graph.md §2.5）。「あなた」の2つの項目は network が成功した時だけ出し分ける。
+ * ピアグループの2項目は、成功した図に groups が1つ以上ある時だけ足す（groupCount。並びは §2.5 のとおり）。
+ * 静かな取り直しの間は、見えている図の説明として今の図のまま出す
+ */
 export function legendItems(
   phase: GraphPhase,
   nodes: readonly Pick<NetworkNode, 'id'>[],
   centerId: string,
   selfId: string,
+  groupCount = 0,
 ): { key: string; text: string }[] {
+  const shown = phase === 'ok' || phase === 'refreshing';
+  const withGroups = shown && groupCount > 0;
   const items = [
     { key: 'ring', text: '輪: 中心の人に近い順に 1次・2次・3次（1次＝直接のつながり）' },
     { key: 'size', text: '円の大きさ: 直接のつながりの多さ' },
-    { key: 'edge', text: '線の太さ: 似ている度の高さ' },
   ];
+  if (withGroups) {
+    // 補足は PC・スマホとも項目として出し、PC では CSS で隠す（PC は一覧に同じ説明がある。graph.md §2.5）
+    items.push(
+      { key: 'group', text: '四角: ピアグループ' },
+      { key: 'group-note', text: '四角は輪には数えません（置き場所は近さを表しません）' },
+    );
+  }
+  items.push({ key: 'edge', text: '線の太さ: 似ている度の高さ' });
   const centerIsSelf = centerId === selfId;
   if (centerIsSelf) {
     items.push({ key: 'self', text: '濃い枠のオレンジの円: あなた' });
-  } else if (phase === 'ok') {
+  } else if (shown) {
     const selfInGraph = nodes.some((n) => n.id === selfId);
     items.push(
       selfInGraph
@@ -96,7 +139,16 @@ export function legendItems(
     );
   }
   if (!centerIsSelf) items.push({ key: 'center', text: '真ん中の濃い灰色の円: 中心の人' });
+  if (withGroups) items.push({ key: 'membership', text: '点線: メンバー' });
   return items;
+}
+
+/** 図の一覧の <summary>（graph.md §2.6・§2.6.1）。ピアグループがいる時だけ文言を替える */
+export function peopleSummary(phase: GraphPhase, personCount: number, groupCount: number): string {
+  if (phase === 'loading') return '図の人を一覧で選ぶ（読み込み中…）';
+  if (phase === 'error') return '図の人を一覧で選ぶ';
+  if (groupCount > 0) return `図の人とピアグループを一覧で選ぶ（${personCount}人・ピアグループ ${groupCount}個）`;
+  return `図の人を一覧で選ぶ（${personCount}人）`;
 }
 
 /** 一覧の段の見出し（graph.md §2.6 の表） */

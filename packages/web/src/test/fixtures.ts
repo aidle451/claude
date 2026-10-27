@@ -1,4 +1,5 @@
-// 画面のテスト用のデータ（API の応答の形は spec/openapi.yaml）
+// 画面のテスト用のデータ（API の応答の形は spec/openapi.yaml。Sprint 2 で 0.3.0 の形に読み替えた:
+// interfaces、Me の unreadNotificationCount、Network の groups・memberships。ピアグループ・お知らせの部品は末尾）
 // 値は画面の動きを確かめるための作り物で、API の計算と一致している必要はない
 import { type FakeApi, installFakeApi, json } from './fake-api';
 
@@ -43,17 +44,25 @@ export function summary(who: Who) {
   return { id: ID[who], name: NAME[who], affiliation: AFFILIATION[who], subnet: SUBNET[who] };
 }
 
-export const ME = { peer: summary('self'), pendingInboxCount: 3 };
+/** GET /me の応答。未読のお知らせは既定で 0（Sprint 1 の画面のテストを読み替えなしで通すため。件数のテストは差し替える） */
+export const ME = { peer: summary('self'), pendingInboxCount: 3, unreadNotificationCount: 0 };
 
 /** GET /peers の応答（subnet → name の順） */
 export const PEERS = {
-  peers: [summary('suzuki'), summary('tanaka'), summary('sato'), summary('takahashi'), summary('self'), summary('kimura')],
+  peers: [
+    summary('suzuki'),
+    summary('tanaka'),
+    summary('sato'),
+    summary('takahashi'),
+    summary('self'),
+    summary('kimura'),
+  ],
 };
 
-type Node = { id: string; name: string; hop: number; degree: number; tags: { category: string; name: string }[] };
+type Node = { id: string; name: string; hop: number; degree: number; interfaces: { category: string; name: string }[] };
 
 function node(who: Who, hop: number, degree: number): Node {
-  return { id: ID[who], name: NAME[who], hop, degree, tags: [] };
+  return { id: ID[who], name: NAME[who], hop, degree, interfaces: [] };
 }
 
 function edge(x: Who, y: Who, strength: number) {
@@ -73,6 +82,8 @@ export const NETWORK_SELF = {
     edge('suzuki', 'sato', 0.75),
     edge('sato', 'takahashi', 0.5),
   ],
+  groups: [] as NetworkGroupFixture[],
+  memberships: [] as MembershipFixture[],
 };
 
 /** 佐藤 花子が中心（1次3人・2次2人・3次0人・合計5人。自分は2次で含まれる） */
@@ -95,6 +106,8 @@ export const NETWORK_SATO = {
     edge('self', 'tanaka', 0),
     edge('suzuki', 'tanaka', 0.2),
   ],
+  groups: [] as NetworkGroupFixture[],
+  memberships: [] as MembershipFixture[],
 };
 
 /** 木村 五郎が中心で、自分が含まれない（1次1人） */
@@ -103,6 +116,8 @@ export const NETWORK_KIMURA = {
   depth: 3,
   nodes: [node('kimura', 0, 1), node('sato', 1, 3)],
   edges: [edge('sato', 'kimura', 0.1)],
+  groups: [] as NetworkGroupFixture[],
+  memberships: [] as MembershipFixture[],
 };
 
 /** 自分が中心で、つながりが0本（S1-2-27） */
@@ -111,6 +126,8 @@ export const NETWORK_SELF_EMPTY = {
   depth: 3,
   nodes: [node('self', 0, 0)],
   edges: [],
+  groups: [] as NetworkGroupFixture[],
+  memberships: [] as MembershipFixture[],
 };
 
 type Detail = {
@@ -120,7 +137,7 @@ type Detail = {
   area: string;
   bio: string;
   subnet: string;
-  tags: { category: string; name: string }[];
+  interfaces: { category: string; name: string }[];
   degree: number;
   relationToMe: { hop: number | null; similarity: number; mutualConnections: ReturnType<typeof summary>[] };
 };
@@ -133,7 +150,7 @@ function detail(who: Who, rel: Detail['relationToMe'], extra: Partial<Detail> = 
     area: '熊本市',
     bio: `${NAME[who]}の自己紹介です。`,
     subnet: SUBNET[who],
-    tags: [
+    interfaces: [
       { category: 'thought', name: '地域を元気にしたい' },
       { category: 'skill', name: 'データ分析' },
       { category: 'activity', name: '子ども食堂' },
@@ -147,11 +164,11 @@ function detail(who: Who, rel: Detail['relationToMe'], extra: Partial<Detail> = 
 export const DETAIL: Record<Who, Detail> = {
   self: detail('self', { hop: 0, similarity: 1, mutualConnections: [] }, { degree: 2 }),
   suzuki: detail('suzuki', { hop: 1, similarity: 0.4, mutualConnections: [summary('tanaka')] }),
-  // 所属・地域・自己紹介・タグが空の人（S1-3-22）
+  // 所属・地域・自己紹介・インターフェースが空の人（S1-3-22）
   tanaka: detail(
     'tanaka',
     { hop: 1, similarity: 0, mutualConnections: [] },
-    { affiliation: '', area: '', bio: '', tags: [], degree: 2 },
+    { affiliation: '', area: '', bio: '', interfaces: [], degree: 2 },
   ),
   sato: detail(
     'sato',
@@ -160,7 +177,7 @@ export const DETAIL: Record<Who, Detail> = {
       area: '熊本市',
       bio: '子ども食堂の運営を手伝っています。',
       degree: 6,
-      tags: [
+      interfaces: [
         { category: 'thought', name: '地域を元気にしたい' },
         { category: 'skill', name: 'データ分析' },
       ],
@@ -204,7 +221,263 @@ export function installLoggedOut(): FakeApi {
     const id = (call.body as { peerId?: string } | undefined)?.peerId;
     const who = (Object.keys(ID) as Who[]).find((w) => ID[w] === id);
     if (who === undefined) return json(404, { code: 'PEER_NOT_FOUND', message: '指定された人が見つかりません' });
-    return json(200, { peer: summary(who), pendingInboxCount: 0 });
+    return json(200, { peer: summary(who), pendingInboxCount: 0, unreadNotificationCount: 0 });
   });
+  return api;
+}
+
+// ---- Sprint 2: インターフェースの一覧・ピアグループ・お知らせ（openapi 0.3.0。画面仕様 peer-group.md・notifications.md）----
+
+export type NetworkGroupFixture = {
+  id: string;
+  name: string;
+  memberCount: number;
+  interfaces: { category: string; name: string }[];
+};
+export type MembershipFixture = { group: string; peer: string; strength: number };
+
+/** GET /interfaces の応答（種別 → name の順。各種別4件・合計12件。10件の上限を確かめられるように11件以上） */
+export const INTERFACE_CATALOG = {
+  interfaces: [
+    ...['技術で社会課題を解きたい', '住みよいまちをつくりたい', '地域を元気にしたい', '子どもの夢を応援したい'].map(
+      (name, i) => ({
+        id: `cccccccc-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`,
+        category: 'thought',
+        name,
+      }),
+    ),
+    ...['データ分析', 'Web制作', '写真撮影', '企画・試作'].map((name, i) => ({
+      id: `cccccccc-0000-4000-8000-0000000002${String(i).padStart(2, '0')}`,
+      category: 'skill',
+      name,
+    })),
+    ...['防災訓練', '子ども食堂', 'イベント運営', '実証実験'].map((name, i) => ({
+      id: `cccccccc-0000-4000-8000-0000000003${String(i).padStart(2, '0')}`,
+      category: 'activity',
+      name,
+    })),
+  ],
+};
+
+/** インターフェースの名前 → id */
+export function interfaceId(name: string): string {
+  const found = INTERFACE_CATALOG.interfaces.find((i) => i.name === name);
+  if (!found) throw new Error(`インターフェース「${name}」は INTERFACE_CATALOG にありません`);
+  return found.id;
+}
+
+export const GROUP_ID = {
+  bousai: 'bbbbbbbb-0000-4000-8000-000000000001',
+  kodomo: 'bbbbbbbb-0000-4000-8000-000000000002',
+  created: 'bbbbbbbb-0000-4000-8000-000000000003',
+  lab: 'bbbbbbbb-0000-4000-8000-000000000004',
+} as const;
+export type GroupKey = keyof typeof GROUP_ID;
+
+export const GROUP_NAME: Record<GroupKey, string> = {
+  bousai: '防災テックの会',
+  kodomo: '子どもの居場所づくり',
+  created: '新しい会',
+  lab: 'まちの実証実験ラボ',
+};
+
+export type GroupDetailFixture = {
+  id: string;
+  name: string;
+  purpose: string;
+  interfaces: { category: string; name: string }[];
+  createdBy: ReturnType<typeof summary>;
+  createdAt: string;
+  memberCount: number;
+  members: ReturnType<typeof summary>[];
+  relationToMe: { isMember: boolean; similarity: number };
+};
+
+/** 日本時間の今年（日付の表示「10月26日」が今年の形になるように、例の日時を今年にする） */
+export const THIS_YEAR_JST = new Date(Date.now() + 9 * 3600_000).getUTCFullYear();
+
+export function groupDetail(
+  key: GroupKey,
+  members: Who[],
+  rel: { isMember: boolean; similarity: number },
+  extra: Partial<GroupDetailFixture> = {},
+): GroupDetailFixture {
+  return {
+    id: GROUP_ID[key],
+    name: GROUP_NAME[key],
+    purpose: '技術の力で、\n地域の防災をもっと強くしたい。',
+    interfaces: [
+      { category: 'thought', name: '技術で社会課題を解きたい' },
+      { category: 'skill', name: 'データ分析' },
+      { category: 'activity', name: '防災訓練' },
+    ],
+    createdBy: summary(members[0]!),
+    createdAt: `${THIS_YEAR_JST}-10-26T09:30:00.000Z`,
+    memberCount: members.length,
+    members: members.map((m) => summary(m)),
+    relationToMe: rel,
+    ...extra,
+  };
+}
+
+/** 自分がメンバーのグループ（自分が作った人。メンバーは自分・鈴木 一郎） */
+export const GROUP_BOUSAI = groupDetail('bousai', ['self', 'suzuki'], { isMember: true, similarity: 0.25 });
+/** 自分がメンバーでないグループ（佐藤 花子が作った人） */
+export const GROUP_KODOMO = groupDetail(
+  'kodomo',
+  ['sato', 'takahashi'],
+  { isMember: false, similarity: 0 },
+  {
+    purpose: '子どもが安心して過ごせる居場所を、\n地域のみんなでつくりたい。',
+    interfaces: [
+      { category: 'thought', name: '子どもの夢を応援したい' },
+      { category: 'activity', name: '子ども食堂' },
+    ],
+  },
+);
+/** 作成の 201 の本文（作った人は自分・メンバー1人） */
+export const GROUP_CREATED = groupDetail(
+  'created',
+  ['self'],
+  { isMember: true, similarity: 0.2 },
+  {
+    purpose: '一行目\n二行目',
+    interfaces: [
+      { category: 'thought', name: '地域を元気にしたい' },
+      { category: 'skill', name: 'データ分析' },
+    ],
+  },
+);
+
+function networkGroup(d: GroupDetailFixture): NetworkGroupFixture {
+  return { id: d.id, name: d.name, memberCount: d.memberCount, interfaces: d.interfaces };
+}
+
+/** 自分が中心で、ピアグループ2個（防災テックの会: 自分・鈴木 一郎、子どもの居場所づくり: 範囲内は佐藤 花子だけ）。groups は name の文字コード順 */
+export const NETWORK_SELF_GROUPS = {
+  ...NETWORK_SELF,
+  groups: [networkGroup(GROUP_KODOMO), networkGroup(GROUP_BOUSAI)].sort((x, y) => (x.name < y.name ? -1 : 1)),
+  memberships: [
+    { group: GROUP_ID.bousai, peer: ID.self, strength: 0.5 },
+    { group: GROUP_ID.bousai, peer: ID.suzuki, strength: 0 },
+    { group: GROUP_ID.kodomo, peer: ID.sato, strength: 0.25 },
+  ],
+};
+
+/** 作成・承認の後の取り直しの応答（NETWORK_SELF に、作ったグループと自分の線を足したもの） */
+export const NETWORK_SELF_WITH_CREATED = {
+  ...NETWORK_SELF,
+  groups: [networkGroup(GROUP_CREATED)],
+  memberships: [{ group: GROUP_ID.created, peer: ID.self, strength: 0.4 }],
+};
+
+export type NoticeFixture = {
+  id: string;
+  kind: string;
+  createdAt: string;
+  read: boolean;
+  group: { id: string; name: string; memberCount: number };
+  actor: ReturnType<typeof summary>;
+  invitation: { id: string; status: 'pending' | 'accepted' | 'declined' } | null;
+};
+
+/** お知らせの id（n は 0〜9999） */
+export function noticeId(n: number): string {
+  return `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+export const INVITATION_ID = {
+  lab: 'eeeeeeee-0000-4000-8000-000000000001',
+  bousai: 'eeeeeeee-0000-4000-8000-000000000002',
+} as const;
+
+/** 新しいピアグループのお知らせ */
+export function createdNotice(
+  n: number,
+  key: GroupKey,
+  actor: Who,
+  read: boolean,
+  createdAt = `${THIS_YEAR_JST}-10-26T09:30:00.000Z`,
+): NoticeFixture {
+  return {
+    id: noticeId(n),
+    kind: 'group_created',
+    createdAt,
+    read,
+    group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount: 3 },
+    actor: summary(actor),
+    invitation: null,
+  };
+}
+
+/** 誘いのお知らせ */
+export function invitationNotice(
+  n: number,
+  key: GroupKey,
+  actor: Who,
+  status: 'pending' | 'accepted' | 'declined',
+  read: boolean,
+  invitationId: string = INVITATION_ID.lab,
+  createdAt = `${THIS_YEAR_JST}-10-26T23:00:00.000Z`,
+): NoticeFixture {
+  return {
+    id: noticeId(n),
+    kind: 'group_invitation',
+    createdAt,
+    read,
+    group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount: 3 },
+    actor: summary(actor),
+    invitation: { id: invitationId, status },
+  };
+}
+
+/** お知らせの一覧の応答（unreadCount は read が false の件数） */
+export function noticeList(notifications: NoticeFixture[]) {
+  return { notifications, unreadCount: notifications.filter((n) => !n.read).length };
+}
+
+/** 誘いの応答（GroupInvitation） */
+export function invitationBody(
+  id: string,
+  key: GroupKey,
+  from: Who,
+  to: Who,
+  status: 'pending' | 'accepted' | 'declined',
+  memberCount: number,
+) {
+  return {
+    id,
+    group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount },
+    from: summary(from),
+    to: summary(to),
+    status,
+    createdAt: `${THIS_YEAR_JST}-10-26T23:00:00.000Z`,
+    respondedAt: status === 'pending' ? null : `${THIS_YEAR_JST}-10-27T00:00:00.000Z`,
+  };
+}
+
+/** Sprint 2 のパス */
+export const PATH2 = {
+  interfaces: 'GET /api/v1/interfaces',
+  createGroup: 'POST /api/v1/peer-groups',
+  group: (id: string) => `GET /api/v1/peer-groups/${id}`,
+  invite: (id: string) => `POST /api/v1/peer-groups/${id}/invitations`,
+  notifications: 'GET /api/v1/notifications',
+  read: 'POST /api/v1/notifications/read',
+  accept: (id: string) => `POST /api/v1/group-invitations/${id}/accept`,
+  decline: (id: string) => `POST /api/v1/group-invitations/${id}/decline`,
+};
+
+/**
+ * ログイン済みで、Sprint 2 の API も答える偽の API。
+ * 自分の network はピアグループ2個入り（NETWORK_SELF_GROUPS）、インターフェースの一覧、2つのグループの詳細、お知らせは空
+ */
+export function installLoggedInWithGroups(): FakeApi {
+  const api = installLoggedIn();
+  api.on(PATH.network('self'), json(200, NETWORK_SELF_GROUPS));
+  api.on(PATH2.interfaces, json(200, INTERFACE_CATALOG));
+  api.on(PATH2.group(GROUP_ID.bousai), json(200, GROUP_BOUSAI));
+  api.on(PATH2.group(GROUP_ID.kodomo), json(200, GROUP_KODOMO));
+  api.on(PATH2.notifications, json(200, noticeList([])));
   return api;
 }

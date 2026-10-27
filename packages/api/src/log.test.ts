@@ -53,7 +53,10 @@ describe('logError', () => {
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       lines.push(args.map(String).join(' '));
     });
-    logError('接続に失敗しました', new Error('postgres://scb@db/scb', { cause: Object.assign(new Error('c'), { code: 'ECONNREFUSED' }) }));
+    logError(
+      '接続に失敗しました',
+      new Error('postgres://scb@db/scb', { cause: Object.assign(new Error('c'), { code: 'ECONNREFUSED' }) }),
+    );
     logError('想定外の例外です', new Error('postgres://scb@db/scb'));
     expect(lines).toEqual(['接続に失敗しました（code: ECONNREFUSED）', '想定外の例外です']);
   });

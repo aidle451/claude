@@ -157,7 +157,9 @@ describe('ログイン（S1-1-21・S1-1-25）', () => {
     await waitForLoginCard();
     fireEvent.click(await within(loginCard()).findByRole('button', { name: new RegExp(`^${NAME.self}`) }));
     const reload = await screen.findByRole('button', { name: '一覧を読み込み直す' });
-    expect(screen.getByText('一覧が古くなっている可能性があります。「一覧を読み込み直す」を押してください')).toBeTruthy();
+    expect(
+      screen.getByText('一覧が古くなっている可能性があります。「一覧を読み込み直す」を押してください'),
+    ).toBeTruthy();
     const before = api.callsOf(PATH.peers).length;
     fireEvent.click(reload);
     await waitFor(() => expect(api.callsOf(PATH.peers).length).toBe(before + 1));

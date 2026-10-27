@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type pg from 'pg';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { resolveTestDatabaseUrl } from '../test/db';
 import { createDb } from './client';
 import { MIGRATIONS_FOLDER, isConnectionError, runMigrations } from './migrate';
@@ -47,12 +47,9 @@ function readAllJs(dir: string): string {
 }
 
 describe('isConnectionError: 接続できない＝再試行するもの（true）', () => {
-  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])(
-    'S0-1: code が %s の Error は true（S0-1-29）',
-    (code) => {
-      expect(isConnectionError(errorWithCode(code))).toBe(true);
-    },
-  );
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])('S0-1: code が %s の Error は true（S0-1-29）', (code) => {
+    expect(isConnectionError(errorWithCode(code))).toBe(true);
+  });
 
   it('S0-1: SQLSTATE 57P03（DB が起動処理中）の Error は true（S0-1-30）', () => {
     expect(isConnectionError(errorWithCode('57P03', 'the database system is starting up'))).toBe(true);
@@ -67,9 +64,7 @@ describe('isConnectionError: 接続できない＝再試行するもの（true�
   });
 
   it('S0-1: SQLSTATE 57P01（管理者による停止）の Error は true（S0-1-41）', () => {
-    expect(
-      isConnectionError(errorWithCode('57P01', 'terminating connection due to administrator command')),
-    ).toBe(true);
+    expect(isConnectionError(errorWithCode('57P01', 'terminating connection due to administrator command'))).toBe(true);
   });
 
   it('S0-1: pg が接続断で投げる「Connection terminated unexpectedly」の Error は true（S0-1-41）', () => {
@@ -82,10 +77,7 @@ describe('isConnectionError: 接続できない＝再試行するもの（true�
   });
 
   it('S0-1: errors に code が ECONNREFUSED の Error を含む AggregateError は true（S0-1-31）', () => {
-    const aggregate = new AggregateError(
-      [new Error('別の失敗'), errorWithCode('ECONNREFUSED')],
-      '複数の接続に失敗',
-    );
+    const aggregate = new AggregateError([new Error('別の失敗'), errorWithCode('ECONNREFUSED')], '複数の接続に失敗');
     expect(isConnectionError(aggregate)).toBe(true);
   });
 
@@ -153,9 +145,7 @@ describe('isConnectionError: それ以外＝起動を中止するもの（false�
 
   it('S0-1: SQLSTATE 57014（文のタイムアウトによる取り消し）の Error は、メッセージに timeout を含んでも false（S0-1-32）', () => {
     // メッセージを /timeout/i で緩く調べる実装を検知する。再試行の対象にすると無限に再試行する（ADR 0004）
-    expect(
-      isConnectionError(errorWithCode('57014', 'canceling statement due to statement timeout')),
-    ).toBe(false);
+    expect(isConnectionError(errorWithCode('57014', 'canceling statement due to statement timeout'))).toBe(false);
   });
 });
 
@@ -195,6 +185,8 @@ describe('runMigrations の同時実行', () => {
   // drizzle は履歴を drizzle スキーマに、業務テーブルを public に作るため、一時スキーマでは分離できない
   const created: string[] = [];
   const pools: pg.Pool[] = [];
+  /** テスト用 DB への接続（一時データベースの作成・削除に使う） */
+  let admin: pg.Pool;
 
   /** テスト用 DB の接続 URL の DB 名だけを差し替える（パスワードは URL に含まれず PGPASSWORD から読まれる） */
   function urlFor(dbName: string): string {
@@ -203,15 +195,8 @@ describe('runMigrations の同時実行', () => {
     return url.toString();
   }
 
-  /** テスト用 DB への接続（一時データベースの作成・削除に使う） */
-  function adminPool(): pg.Pool {
-    const { pool } = createDb(resolveTestDatabaseUrl(process.env));
-    pools.push(pool);
-    return pool;
-  }
-
   /** 空の一時データベースを作る。名前は _test で終わり、実行ごとに異なる */
-  async function createEmptyDatabase(admin: pg.Pool): Promise<string> {
+  async function createEmptyDatabase(): Promise<string> {
     const name = `scb_mig_race_${process.pid}_${randomBytes(4).toString('hex')}_test`;
     // 名前は英小文字・数字・_ だけから作るため、識別子として二重引用符で囲めば安全
     await admin.query(`CREATE DATABASE "${name}"`);
@@ -219,72 +204,85 @@ describe('runMigrations の同時実行', () => {
     return name;
   }
 
-  afterEach(async () => {
-    // 後片付け: 一時データベースへの接続を閉じてから、一時データベースを消す
-    const admin = pools.shift();
+  /** この回の一時データベースへの接続を閉じてから、一時データベースを消す */
+  async function cleanUp(): Promise<void> {
     for (const pool of pools.splice(0)) {
       await pool.end().catch(() => undefined);
     }
-    if (admin !== undefined) {
-      try {
-        for (const name of created.splice(0)) {
-          await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-        }
-      } finally {
-        await admin.end();
-      }
+    for (const name of created.splice(0)) {
+      await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     }
+  }
+
+  // 時間がかかる理由と、ここで先にチェックポイントを取る理由（Sprint 2 C1 動作確認の要修正2）:
+  // DROP DATABASE は PostgreSQL の中で「即時のチェックポイント」を要求し、その完了を待つ（待機の名前は CheckpointDone）。
+  // チェックポイントは DB サーバー全体の書き込みをディスクに同期するため、前に流れたテストファイルの reset
+  // （業務10テーブルの TRUNCATE。1回で約50ファイルを作り直す）が積んだ同期待ちを、最初の DROP がまとめて払う。
+  // 全件の実行では約1万5千ファイル・約9秒（Docker Desktop のボリューム上）になり、既定 10 秒の afterEach を超えていた。
+  // その支払いをここで上限を明示して先に済ませ、本体と後片付けの DROP を速くする（DB の設定は変えない）
+  beforeAll(async () => {
+    admin = createDb(resolveTestDatabaseUrl(process.env)).pool;
+    await admin.query('CHECKPOINT');
+  }, 120_000);
+
+  // 本体が途中で失敗した時の後片付け（成功した時は本体の最後で消し終わっている）。
+  // DROP がチェックポイントを待つため、既定の 10 秒ではなく本体と同じ上限を渡す
+  afterEach(async () => {
+    await cleanUp();
+  }, 60_000);
+
+  afterAll(async () => {
+    await admin?.end();
   });
 
-  it(
-    'S0-1: 空の DB に対して runMigrations を2つ同時に実行すると、両方とも成功し、マイグレーションは1回だけ適用される（S0-1-50）',
-    async () => {
-      const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as {
-        entries: unknown[];
-      };
-      const expectedCount = journal.entries.length;
-      expect(expectedCount).toBeGreaterThan(0);
+  it('S0-1: 空の DB に対して runMigrations を2つ同時に実行すると、両方とも成功し、マイグレーションは1回だけ適用される（S0-1-50）', async () => {
+    const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as {
+      entries: unknown[];
+    };
+    const expectedCount = journal.entries.length;
+    expect(expectedCount).toBeGreaterThan(0);
 
-      const admin = adminPool();
-      // 1回だけだと偶然すれ違って成功することがあるため、空の DB を作り直して3回確かめる
-      for (let round = 1; round <= 3; round += 1) {
-        const name = await createEmptyDatabase(admin);
-        // 別々のプール＝別々の接続から同時に呼ぶ（api の起動時マイグレーションと db:migrate が重なる状況）
-        const a = createDb(urlFor(name));
-        const b = createDb(urlFor(name));
-        pools.push(a.pool, b.pool);
+    // 1回だけだと偶然すれ違って成功することがあるため、空の DB を作り直して3回確かめる
+    for (let round = 1; round <= 3; round += 1) {
+      const name = await createEmptyDatabase();
+      // 別々のプール＝別々の接続から同時に呼ぶ（api の起動時マイグレーションと db:migrate が重なる状況）
+      const a = createDb(urlFor(name));
+      const b = createDb(urlFor(name));
+      pools.push(a.pool, b.pool);
 
-        // runMigrations はプールを受け取る形（コードレビュー R3 の修正の方向性）
-        const results = await Promise.allSettled([runMigrations(a.pool), runMigrations(b.pool)]);
-        const failures = results.flatMap((r) => {
-          if (r.status === 'fulfilled') {
-            return [];
-          }
-          // drizzle は pg のエラーを包むため、SQLSTATE は cause の code にある
-          const reason = r.reason as { code?: unknown; message?: unknown; cause?: { code?: unknown } };
-          return [`code=${String(reason?.code ?? reason?.cause?.code)} message=${String(reason?.message)}`];
-        });
-        expect(failures, `${round}回目: 同時実行の片方または両方が失敗した`).toEqual([]);
+      // runMigrations はプールを受け取る形（コードレビュー R3 の修正の方向性）
+      const results = await Promise.allSettled([runMigrations(a.pool), runMigrations(b.pool)]);
+      const failures = results.flatMap((r) => {
+        if (r.status === 'fulfilled') {
+          return [];
+        }
+        // drizzle は pg のエラーを包むため、SQLSTATE は cause の code にある
+        const reason = r.reason as { code?: unknown; message?: unknown; cause?: { code?: unknown } };
+        return [`code=${String(reason?.code ?? reason?.cause?.code)} message=${String(reason?.message)}`];
+      });
+      expect(failures, `${round}回目: 同時実行の片方または両方が失敗した`).toEqual([]);
 
-        const history = await a.pool.query<{ hash: string }>('SELECT hash FROM drizzle.__drizzle_migrations');
-        expect(history.rowCount, `${round}回目: 適用履歴の件数がマイグレーションの件数と違う`).toBe(expectedCount);
-        expect(new Set(history.rows.map((r) => r.hash)).size, `${round}回目: 同じマイグレーションの履歴が重複している`).toBe(
-          expectedCount,
-        );
+      const history = await a.pool.query<{ hash: string }>('SELECT hash FROM drizzle.__drizzle_migrations');
+      expect(history.rowCount, `${round}回目: 適用履歴の件数がマイグレーションの件数と違う`).toBe(expectedCount);
+      expect(
+        new Set(history.rows.map((r) => r.hash)).size,
+        `${round}回目: 同じマイグレーションの履歴が重複している`,
+      ).toBe(expectedCount);
 
-        // 業務テーブルが作られている（マイグレーションが実際に適用された）
-        const tables = await a.pool.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'peers'",
-        );
-        expect(tables.rows[0]?.n, `${round}回目: peers テーブルが無い`).toBe(1);
+      // 業務テーブルが作られている（マイグレーションが実際に適用された）
+      const tables = await a.pool.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'peers'",
+      );
+      expect(tables.rows[0]?.n, `${round}回目: peers テーブルが無い`).toBe(1);
 
-        // 次の回の前に、この回の接続を閉じる（DROP は afterEach でまとめて行う）
-        await a.pool.end();
-        await b.pool.end();
-        pools.splice(pools.indexOf(a.pool), 1);
-        pools.splice(pools.indexOf(b.pool), 1);
-      }
-    },
-    60_000,
-  );
+      // 次の回の前に、この回の接続を閉じて一時データベースを消す（失敗した時は afterEach が消す）
+      await cleanUp();
+    }
+    // 一時データベースが残っていない
+    const left = await admin.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM pg_database WHERE starts_with(datname, $1)',
+      [`scb_mig_race_${process.pid}_`],
+    );
+    expect(left.rows[0]?.n, '一時データベースが残っている').toBe(0);
+  }, 60_000);
 });

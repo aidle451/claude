@@ -19,7 +19,12 @@ type Person = { id: string; hop: number; x: number; y: number; r: number; z: num
 /** シードと同じ人数の network。degree を全員同じにして円の大きさをそろえる（重なりの式の前提） */
 function seedLikeNetwork(degree: number) {
   const nodes = SEED_COUNTS.flatMap((n, hop) =>
-    Array.from({ length: n }, (_, i) => ({ id: `p${hop}-${String(i).padStart(2, '0')}`, name: `人${hop}-${i}`, hop, degree })),
+    Array.from({ length: n }, (_, i) => ({
+      id: `p${hop}-${String(i).padStart(2, '0')}`,
+      name: `人${hop}-${i}`,
+      hop,
+      degree,
+    })),
   );
   return { center: 'p0-00', nodes, edges: [] } as unknown as Parameters<typeof toGraphElements>[0];
 }
@@ -48,7 +53,8 @@ function overlappingLabels(ps: Person[], w: number, maxHop: number): string[] {
     for (let j = i + 1; j < shown.length; j += 1) {
       const a = labelBox(shown[i]!, w);
       const b = labelBox(shown[j]!, w);
-      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < LABEL_H) pairs.push(`${shown[i]!.id}×${shown[j]!.id}`);
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < LABEL_H)
+        pairs.push(`${shown[i]!.id}×${shown[j]!.id}`);
     }
   }
   return pairs;

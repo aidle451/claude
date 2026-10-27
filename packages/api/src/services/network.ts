@@ -1,33 +1,39 @@
-// 中心のピアのつながりのグラフを組み立てる（GET /peers/{id}/network。docs/design/network.md §6）
+// 中心のピアのつながりのグラフを組み立てる（GET /peers/{id}/network。docs/design/network.md §6・§10）
 import { ERROR_CODE, type Network, type NetworkNode } from '@scb/shared';
 import { similarity } from '../domain/similarity';
 import { AppError } from '../errors';
 import { edgesWithin, reachablePeers } from '../repo/graph';
 import type { DbAccess } from '../repo/guard';
-import { groupTags, tagsOfPeers } from '../repo/peers';
-
-const NO_TAGS = { tags: [], ids: new Set<string>() };
+import { groupByOwner, interfacesOfGroups, interfacesOfPeers } from '../repo/interfaces';
+import { groupHeads, membershipsOf } from '../repo/peer-groups';
 
 /**
- * 問い合わせは「範囲内のピアと hop・degree」「タグ」「線」の3回だけ（ノードごと・線ごとに問い合わせない。§7）。
- * 似ている度はアプリ側で計算する
+ * 問い合わせは「範囲内のピアと hop・degree」「インターフェース」「線」と、ピアグループの「所属」「名前と人数」「インターフェース」の6回だけ
+ * （ノードごと・線ごと・グループごとに問い合わせない。§7・§10.4）。似ている度はアプリ側で計算する。
+ * ホップ数・degree はピアどうしのつながりだけで数え、ピアグループは数えない（§10.1）
  */
 export async function buildNetwork(access: DbAccess, center: string, depth: number): Promise<Network> {
   const reached = await reachablePeers(access, center, depth);
   if (reached.length === 0) {
     throw new AppError(404, ERROR_CODE.PEER_NOT_FOUND);
   }
+  const q = access.use();
   const ids = reached.map((p) => p.id);
-  const tags = groupTags(await tagsOfPeers(access, ids));
+  const peerInterfaces = groupByOwner(await interfacesOfPeers(q, ids));
   const edges = await edgesWithin(access, ids);
 
-  const tagsOf = (id: string) => tags.get(id) ?? NO_TAGS;
+  // 所属はノードの id で絞って読み、グループの一覧はその所属から作る（memberships の両端が必ず groups・nodes にある。§10.4）
+  const memberships = await membershipsOf(q, ids);
+  const groupIds = [...new Set(memberships.map((m) => m.group))];
+  const heads = await groupHeads(q, groupIds);
+  const groupInterfaces = groupByOwner(await interfacesOfGroups(q, groupIds));
+
   const nodes: NetworkNode[] = reached.map((p) => ({
     id: p.id,
     name: p.name,
     hop: p.hop,
     degree: p.degree,
-    tags: tagsOf(p.id).tags,
+    interfaces: peerInterfaces.get(p.id).interfaces,
   }));
   return {
     center,
@@ -36,7 +42,18 @@ export async function buildNetwork(access: DbAccess, center: string, depth: numb
     edges: edges.map((e) => ({
       source: e.source,
       target: e.target,
-      strength: similarity(tagsOf(e.source).ids, tagsOf(e.target).ids),
+      strength: similarity(peerInterfaces.get(e.source).ids, peerInterfaces.get(e.target).ids),
+    })),
+    groups: heads.map((h) => ({
+      id: h.id,
+      name: h.name,
+      memberCount: h.memberCount,
+      interfaces: groupInterfaces.get(h.id).interfaces,
+    })),
+    memberships: memberships.map((m) => ({
+      group: m.group,
+      peer: m.peer,
+      strength: similarity(groupInterfaces.get(m.group).ids, peerInterfaces.get(m.peer).ids),
     })),
   };
 }

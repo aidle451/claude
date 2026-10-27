@@ -72,9 +72,7 @@ describe('App', () => {
     render(<App />);
     // 見出しとバッジが <header>（role="banner"）の中にあることを確かめる（UI 仕様 §1.1・§5）
     const banner = await screen.findByRole('banner');
-    expect(
-      within(banner).getByRole('heading', { level: 1, name: 'SCB つながりマップ' }),
-    ).toBeTruthy();
+    expect(within(banner).getByRole('heading', { level: 1, name: 'SCB つながりマップ' })).toBeTruthy();
     expect(within(banner).getByText('デモモード')).toBeTruthy();
   });
 
@@ -97,9 +95,7 @@ describe('App', () => {
   });
 
   it('S0-1: health が 503（DB_UNAVAILABLE）なら応答の message「データベースに接続できません」を表示する（data-state=db-error）（S0-1-22）', async () => {
-    mockFetch(async () =>
-      jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }),
-    );
+    mockFetch(async () => jsonResponse(503, { code: 'DB_UNAVAILABLE', message: 'データベースに接続できません' }));
     render(<App />);
     const msg = await screen.findByText('データベースに接続できません');
     expect(stateOf(msg)).toBe('db-error');
@@ -193,15 +189,14 @@ describe('App', () => {
     try {
       // 本物の fetch と同じく、signal が中断されたら reject する（中断しない作りでも、上限で打ち切れば表示は変わる）
       mockFetch(
-        ((_input: RequestInfo | URL, init?: RequestInit) =>
+        (_input: RequestInfo | URL, init?: RequestInit) =>
           new Promise<Response>((_resolve, reject) => {
             const signal = init?.signal;
             if (!signal) return;
-            const abort = () =>
-              reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+            const abort = () => reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
             if (signal.aborted) abort();
             else signal.addEventListener('abort', abort);
-          })),
+          }),
       );
       render(<App />);
 
@@ -223,9 +218,7 @@ describe('App', () => {
   });
 
   it('S0-1: DB_UNAVAILABLE 以外の Error 形式（500 INTERNAL_ERROR）なら応答の message を表示する（data-state=api-error）（S0-1-25）', async () => {
-    mockFetch(async () =>
-      jsonResponse(500, { code: 'INTERNAL_ERROR', message: 'サーバーでエラーが発生しました' }),
-    );
+    mockFetch(async () => jsonResponse(500, { code: 'INTERNAL_ERROR', message: 'サーバーでエラーが発生しました' }));
     render(<App />);
     const msg = await screen.findByText('サーバーでエラーが発生しました');
     expect(stateOf(msg)).toBe('api-error');

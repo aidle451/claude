@@ -39,6 +39,9 @@ const ROUTES: { label: string; path: () => string }[] = [
   { label: 'GET /me', path: () => '/api/v1/me' },
   { label: 'GET /peers/{A}', path: () => `/api/v1/peers/${g.id.A}` },
   { label: 'GET /peers/{A}/network', path: () => `/api/v1/peers/${g.id.A}/network?depth=3` },
+  // Sprint 2 で足したログインが必要な GET（同じログインの確認を通すこと。PG-1-03・PG-3-09）
+  { label: 'GET /interfaces', path: () => '/api/v1/interfaces' },
+  { label: 'GET /notifications', path: () => '/api/v1/notifications' },
 ];
 
 describe('ログインが必要なルートの Cookie の確認（S1-1-10〜S1-1-12）', () => {

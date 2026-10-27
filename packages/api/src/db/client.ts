@@ -9,6 +9,9 @@ export const CONNECTION_TIMEOUT_MS = 2000;
 
 export type Db = NodePgDatabase<typeof schema>;
 
+/** 問い合わせを実行するもの（DB 本体とトランザクションのどちらでもよい）。repo と db の片付けで同じ型を使う */
+export type Executor = Pick<Db, 'execute'>;
+
 export function createDb(url: string): { db: Db; pool: pg.Pool } {
   // パスワードは接続 URL に入れず、pg が環境変数 PGPASSWORD から読む（ADR 0006）
   const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS });

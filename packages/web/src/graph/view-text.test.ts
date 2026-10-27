@@ -8,6 +8,7 @@ import {
   hopHeading,
   isEmptyNetwork,
   legendItems,
+  peopleSummary,
   selectionLine,
   summaryTitle,
   switchedMessage,
@@ -36,7 +37,9 @@ describe('中心が誰かの文言（S1-2-26・S1-4-10）', () => {
   });
 
   it('S1-4: キャンバスの読み上げ名は、中心が自分なら「あなた（山田 太郎）」、自分以外なら「佐藤 花子さん」（graph.md §2.3）（S1-4-10）', () => {
-    expect(canvasLabel(SELF, SELF.id)).toBe('つながりの図。中心はあなた（山田 太郎）。図の人は下の一覧からも選べます。');
+    expect(canvasLabel(SELF, SELF.id)).toBe(
+      'つながりの図。中心はあなた（山田 太郎）。図の人は下の一覧からも選べます。',
+    );
     expect(canvasLabel(SATO, SELF.id)).toBe('つながりの図。中心は佐藤 花子さん。図の人は下の一覧からも選べます。');
   });
 
@@ -55,11 +58,18 @@ describe('中心が誰かの文言（S1-2-26・S1-4-10）', () => {
 
 describe('つながりが0本の図（S1-2-27）', () => {
   it('S1-2: nodes が中心1人・edges が空なら空の図、線が1本でもあれば空ではない（S1-2-27）', () => {
-    const one = { center: SELF.id, depth: 3, nodes: [{ id: SELF.id, name: SELF.name, hop: 0, degree: 0, tags: [] }], edges: [] };
+    const one = {
+      center: SELF.id,
+      depth: 3,
+      nodes: [{ id: SELF.id, name: SELF.name, hop: 0, degree: 0, interfaces: [] }],
+      edges: [],
+      groups: [],
+      memberships: [],
+    };
     expect(isEmptyNetwork(one)).toBe(true);
     const two = {
       ...one,
-      nodes: [...one.nodes, { id: SATO.id, name: SATO.name, hop: 1, degree: 1, tags: [] }],
+      nodes: [...one.nodes, { id: SATO.id, name: SATO.name, hop: 1, degree: 1, interfaces: [] }],
       edges: [{ source: SATO.id, target: SELF.id, strength: 0 }],
     };
     expect(isEmptyNetwork(two)).toBe(false);
@@ -139,26 +149,84 @@ describe('凡例 legendItems（graph.md §2.5。S1-4-12）', () => {
   it('S1-4: 中心が自分なら 共通3項目＋「あなた」、「中心の人」は出さない（S1-4-12）', () => {
     for (const phase of ['loading', 'ok', 'error'] as const) {
       const items = legendItems(phase, [{ id: SELF.id }], SELF.id, SELF.id);
-      expect(items.map((i) => i.key)).toEqual([...COMMON, 'self']);
+      expect(items.map(({ key }) => key)).toEqual([...COMMON, 'self']);
     }
   });
 
   it('S1-4: 中心が自分以外で自分が図にいれば「あなた」と「中心の人」（S1-4-12）', () => {
     const items = legendItems('ok', [{ id: SATO.id }, { id: SELF.id }], SATO.id, SELF.id);
-    expect(items.map((i) => i.key)).toEqual([...COMMON, 'self', 'center']);
-    expect(items.find((i) => i.key === 'center')?.text).toBe('真ん中の濃い灰色の円: 中心の人');
+    expect(items.map(({ key }) => key)).toEqual([...COMMON, 'self', 'center']);
+    expect(items.find(({ key }) => key === 'center')?.text).toBe('真ん中の濃い灰色の円: 中心の人');
   });
 
   it('S1-4: 中心が自分以外で自分が図にいなければ「あなたはこの図に入っていません」（S1-4-12）', () => {
     const items = legendItems('ok', [{ id: KIMURA.id }, { id: SATO.id }], KIMURA.id, SELF.id);
-    expect(items.map((i) => i.key)).toEqual([...COMMON, 'self-out', 'center']);
-    expect(items.find((i) => i.key === 'self-out')?.text).toBe('あなたはこの図に入っていません');
+    expect(items.map(({ key }) => key)).toEqual([...COMMON, 'self-out', 'center']);
+    expect(items.find(({ key }) => key === 'self-out')?.text).toBe('あなたはこの図に入っていません');
+  });
+
+  it('PG-6: グループがいる時（成功・静かな取り直しの間）は「ring, size, group, group-note, edge, …, membership」の順で、group-note は「四角は輪には数えません（置き場所は近さを表しません）」。PC かスマホかで項目を変えない（引数に配置を取らない）（graph.md §2.5・§7。サイクル2）（PG-6-22）', () => {
+    for (const phase of ['ok', 'refreshing'] as const) {
+      const items = legendItems(phase, [{ id: SELF.id }], SELF.id, SELF.id, 2);
+      expect(items.map(({ key }) => key)).toEqual([
+        'ring',
+        'size',
+        'group',
+        'group-note',
+        'edge',
+        'self',
+        'membership',
+      ]);
+      expect(items.find(({ key }) => key === 'group')?.text).toBe('四角: ピアグループ');
+      expect(items.find(({ key }) => key === 'group-note')?.text).toBe(
+        '四角は輪には数えません（置き場所は近さを表しません）',
+      );
+    }
+    const other = legendItems('ok', [{ id: SATO.id }, { id: SELF.id }], SATO.id, SELF.id, 1);
+    expect(other.map(({ key }) => key)).toEqual([
+      'ring',
+      'size',
+      'group',
+      'group-note',
+      'edge',
+      'self',
+      'center',
+      'membership',
+    ]);
+  });
+
+  it('PG-6: グループがいない時・読み込み中・エラーの時は group・group-note・membership が無い（Sprint 1 と同じ）（PG-6-22）', () => {
+    expect(legendItems('ok', [{ id: SELF.id }], SELF.id, SELF.id, 0).map(({ key }) => key)).toEqual([
+      ...COMMON,
+      'self',
+    ]);
+    for (const phase of ['loading', 'error'] as const) {
+      expect(legendItems(phase, [{ id: SELF.id }], SELF.id, SELF.id, 3).map(({ key }) => key)).toEqual([
+        ...COMMON,
+        'self',
+      ]);
+    }
   });
 
   it('S1-4: 中心が自分以外で読み込み中・エラーの時は「あなた」の項目を出し分けない（どちらも出さない）（S1-4-12）', () => {
     for (const phase of ['loading', 'error'] as const) {
       const items = legendItems(phase, [], SATO.id, SELF.id);
-      expect(items.map((i) => i.key)).toEqual([...COMMON, 'center']);
+      expect(items.map(({ key }) => key)).toEqual([...COMMON, 'center']);
     }
   });
+});
+
+// 動作確認 C2 軽微1: グループが10以上で「ピアグループ 10つ」と出た。サイクル3 で数によらず「個」にした（graph.md §2.6.1）
+describe('ピアグループの数え方は数によらず「個」（graph.md §2.3・§2.6.1。サイクル3）', () => {
+  for (const n of [9, 10, 13]) {
+    it(`PG-6: グループが ${n} の時、キャンバスの読み上げ名は「図の人とピアグループ（${n}個）は」、<summary> は「ピアグループ ${n}個」（「つ」を使わない）（PG-6-22）`, () => {
+      expect(canvasLabel(SELF, SELF.id, n)).toBe(
+        `つながりの図。中心はあなた（山田 太郎）。図の人とピアグループ（${n}個）は下の一覧からも選べます。`,
+      );
+      expect(canvasLabel(SATO, SELF.id, n)).toBe(
+        `つながりの図。中心は佐藤 花子さん。図の人とピアグループ（${n}個）は下の一覧からも選べます。`,
+      );
+      expect(peopleSummary('ok', 47, n)).toBe(`図の人とピアグループを一覧で選ぶ（47人・ピアグループ ${n}個）`);
+    });
+  }
 });

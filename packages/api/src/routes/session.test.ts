@@ -53,9 +53,12 @@ function app(clock = createClock()) {
   return makeApp({ db: testDb.db, clock });
 }
 
-/** Me の期待値 */
+/**
+ * Me の期待値。Sprint 2 で unreadNotificationCount が加わった（openapi 0.3.0。G にはお知らせが無いので 0）。
+ * 受入条件 sprint-2.md「Sprint 0・1 の受入条件の読み替え」（S1-1-02・S1-1-03・S1-1-17）
+ */
 function meOf(name: keyof GraphG['id'], pendingInboxCount: number) {
-  return { peer: g.summary[name], pendingInboxCount };
+  return { peer: g.summary[name], pendingInboxCount, unreadNotificationCount: 0 };
 }
 
 describe('GET /api/v1/peers', () => {

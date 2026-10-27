@@ -4,18 +4,16 @@ import { EnvError, loadEnv } from '../env';
 import { logError, logInfo } from '../log';
 import { createDb } from './client';
 import { seed } from './seed';
+import { seedSummaryLines } from './seed-report';
 
 async function main(): Promise<void> {
   const env = loadEnv(process.env);
   const { db, pool } = createDb(env.DATABASE_URL);
   try {
     const summary = await seed(db);
-    logInfo('ダミーデータを投入しました');
-    logInfo(`  ピア: ${summary.peers}人`);
-    logInfo(`  タグ: ${summary.tags}個`);
-    logInfo(`  ピアのタグ: ${summary.peerTags}件`);
-    logInfo(`  つながり: ${summary.connections}本`);
-    logInfo(`  承認待ちの申請: ${summary.pendingRequests}件`);
+    for (const line of seedSummaryLines(summary)) {
+      logInfo(line);
+    }
   } finally {
     await pool.end();
   }

@@ -42,6 +42,16 @@ export const GRAPH_TOKENS = {
   selfBorder: 3,
   fontFamily:
     'system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", Meiryo, "Noto Sans JP", sans-serif',
+  // Sprint 2: ピアグループ・所属の線（graph-style.md §2.1・§7 の 7a・8a）
+  colorGroup: '#f3f4f6',
+  colorGroupBorder: '#4b5563',
+  colorMembership: '#4b5563',
+  groupBorder: 2,
+  membershipDash: 6,
+  membershipGap: 4,
+  // 置き場所の計算（§4.6）だけで使い、スタイルには出ない
+  groupGrid: 8,
+  groupClearance: 4,
 } as const;
 
 export type GraphTokens = typeof GRAPH_TOKENS;
@@ -87,4 +97,12 @@ export const GRAPH_TOKEN_SOURCE = {
   depth3Border: '--graph-depth3-border',
   selfBorder: '--graph-self-border',
   fontFamily: '--font-family',
+  colorGroup: '--color-graph-group',
+  colorGroupBorder: '--color-graph-group-border',
+  colorMembership: '--color-graph-membership',
+  groupBorder: '--graph-group-border',
+  membershipDash: '--graph-membership-dash',
+  membershipGap: '--graph-membership-gap',
+  groupGrid: '--graph-group-grid',
+  groupClearance: '--graph-group-clearance',
 } as const satisfies Record<GraphTokenName, string>;

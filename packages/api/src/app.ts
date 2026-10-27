@@ -5,7 +5,11 @@ import type { Db } from './db/client';
 import { toErrorResponse } from './error-response';
 import { logError } from './log';
 import { createDbAccess } from './repo/guard';
+import { groupInvitationRoutes } from './routes/group-invitations';
 import { healthRoute, type CheckDb } from './routes/health';
+import { interfaceRoutes } from './routes/interfaces';
+import { notificationRoutes } from './routes/notifications';
+import { peerGroupRoutes } from './routes/peer-groups';
 import { peerRoutes } from './routes/peers';
 import { sessionRoutes } from './routes/session';
 
@@ -37,8 +41,13 @@ export function createApp(deps: AppDeps): Hono {
   if (hasBusinessDeps(deps)) {
     const { sessionKey, now } = deps;
     const access = createDbAccess(deps.db, deps.isMigrated);
-    app.route(API_BASE_PATH, sessionRoutes({ access, sessionKey, now }));
-    app.route(API_BASE_PATH, peerRoutes({ access, sessionKey, now }));
+    const authDeps = { access, sessionKey, now };
+    app.route(API_BASE_PATH, sessionRoutes(authDeps));
+    app.route(API_BASE_PATH, peerRoutes(authDeps));
+    app.route(API_BASE_PATH, interfaceRoutes(authDeps));
+    app.route(API_BASE_PATH, peerGroupRoutes(authDeps));
+    app.route(API_BASE_PATH, groupInvitationRoutes(authDeps));
+    app.route(API_BASE_PATH, notificationRoutes(authDeps));
   }
 
   // Hono の既定は text/plain のため、全パス共通で Error 形式にそろえる（ADR 0005）。未対応メソッドもここで 404

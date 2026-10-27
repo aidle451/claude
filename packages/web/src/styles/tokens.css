@@ -11,6 +11,11 @@
  *       transparent などのキーワード、トークンどうしの calc）は docs/design/ui/README.md「アクセシビリティの原則」
  *       サイクル3 デザインで、Sprint 2 以降への注意のコメントだけを追加（値の変更なし）
  *       サイクル3 デザインレビューの修正で、点の色相を足さない理由のコメントを直した（値の変更なし）
+ *       Sprint 2 サイクル1 デザインで、Sprint 1 までの呼び名を「インターフェース」に改め（ADR 0008）、種別の色の
+ *       トークンを --color-interface-* に改名（値は同じ）。ピアグループの点・所属の線・置き方、お知らせの未読、件数のバッジ、
+ *       作成の入力欄のトークンを追加（「Sprint 2 で追加」と書いた行。docs/design/ui/README.md「Sprint 2 で決めたこと」）
+ *       Sprint 2 サイクル2 デザインレビューの修正で、スマホの詳細のペインと開いた「仲間を誘う」の最小の高さを追加
+ *       （--detail-min-height-mobile・--invite-open-min-height。README「Sprint 2 サイクル2 で決めたこと」S2C2-3・S2C2-4）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -72,9 +77,9 @@
   --color-match: #facc15;           /* 候補ノードの塗り。--color-text の文字と 9.6:1。白との差が小さいので図形には必ず --color-match-strong の枠を付ける */
   --color-match-strong: #a16207;    /* 候補ノードの枠・強調の文字。白に対して 4.9:1 */
   --color-match-bg: #fef9c3;        /* 候補リストで強調する行の背景。--color-text の文字と 13.7:1。
-                                       注意（サイクル3）: --color-tag-skill-bg と同じ値。強調した行の中に技術のタグを置くと
-                                       タグが背景に溶けるので、Sprint 2 で行の強調の仕方（左の線など）かタグの枠を決める
-                                       （docs/design/ui/README.md「サイクル3で決めたこと」C3-3） */
+                                       注意（サイクル3）: --color-interface-skill-bg と同じ値。強調した行の中に技術の
+                                       インターフェースを置くと背景に溶けるので、候補リストを作る Sprint 4 で行の強調の仕方
+                                       （左の線など）か枠を決める（docs/design/ui/README.md「サイクル3で決めたこと」C3-3） */
 
   /* ===== 色: 選択・強調の面（Sprint 1 で追加） ===== */
   --color-selected-bg: #dbeafe;     /* 一覧で選択中の行の背景。--color-text 12.0:1、--color-text-sub 6.2:1、--color-focus の枠 4.2:1 */
@@ -89,7 +94,7 @@
   --color-success-border: #15803d;
 
   /* warning は Sprint 1 以降の「注意」用に残す。Sprint 0 の接続状態では使わない（DB不可も API不可も error にそろえる）。
-     -bg はデモモードの背景・検索候補・技術タグの黄系と近いため、使う時は文言とアイコンで区別する */
+     -bg はデモモードの背景・検索候補・技術のインターフェースの黄系と近いため、使う時は文言とアイコンで区別する */
   --color-warning-fg: #b45309;      /* 白に対して 5.0:1、--color-warning-bg に対して 4.8:1 */
   --color-warning-bg: #fffbeb;
   --color-warning-border: #b45309;
@@ -106,26 +111,35 @@
   --color-demo-fg: #92400e;         /* --color-demo-bg に対して 6.4:1 */
   --color-demo-bg: #fef3c7;
 
-  /* ===== 色: タグ種別（思い=緑系、技術=黄系、活動=紫系） ===== */
+  /* ===== 色: インターフェースの種別（思い=緑系、技術=黄系、活動=紫系） ===== */
+  /* Sprint 2 で Sprint 1 までの名前から改名（ADR 0008。値は同じ）。旧い名前は残さず、このファイルに旧い呼び名を書かない
+     （受入条件 PG-1-06 の git grep に当たらないように。旧い名前は docs/design/ui/README.md「Sprint 2 で決めたこと」S2-1） */
   /* -fg は -bg の上の文字（4.5:1 以上）。-accent はグラフや目印の図形用（白に対して 3:1 以上） */
-  --color-tag-thought-fg: #166534;  /* 思い。--color-tag-thought-bg に対して 6.5:1 */
-  --color-tag-thought-bg: #dcfce7;
-  --color-tag-thought-accent: #16a34a; /* 白に対して 3.3:1 */
+  --color-interface-thought-fg: #166534;  /* 思い。--color-interface-thought-bg に対して 6.5:1、白に対して 7.1:1 */
+  --color-interface-thought-bg: #dcfce7;
+  --color-interface-thought-accent: #16a34a; /* 白に対して 3.3:1 */
 
-  --color-tag-skill-fg: #854d0e;    /* 技術。--color-tag-skill-bg に対して 6.4:1 */
-  --color-tag-skill-bg: #fef9c3;
-  --color-tag-skill-accent: #ca8a04; /* 白に対して 2.9:1。図形に使う時は --color-tag-skill-fg の枠を付ける */
+  --color-interface-skill-fg: #854d0e;    /* 技術。--color-interface-skill-bg に対して 6.4:1、白に対して 6.8:1 */
+  --color-interface-skill-bg: #fef9c3;
+  --color-interface-skill-accent: #ca8a04; /* 白に対して 2.9:1。図形に使う時は --color-interface-skill-fg の枠を付ける */
 
-  --color-tag-activity-fg: #6b21a8; /* 活動。--color-tag-activity-bg に対して 7.4:1 */
-  --color-tag-activity-bg: #f3e8ff;
-  --color-tag-activity-accent: #9333ea; /* 白に対して 5.4:1 */
+  --color-interface-activity-fg: #6b21a8; /* 活動。--color-interface-activity-bg に対して 7.4:1、白に対して 8.7:1 */
+  --color-interface-activity-bg: #f3e8ff;
+  --color-interface-activity-accent: #9333ea; /* 白に対して 5.4:1 */
+
+  /* ===== 色: お知らせ（Sprint 2 で追加。docs/design/ui/notifications.md） ===== */
+  --color-unread-bg: #eff6ff;       /* 未読のお知らせの背景。--color-text 13.5:1、--color-text-sub 6.9:1。色だけに頼らず「未読」の印と左の線も付ける */
+  --color-unread-accent: #1e3a8a;   /* 未読のお知らせの左の線・「未読」の印の背景（白文字 10.4:1）。白に対して 10.4:1 */
+  --color-count-badge-bg: #ffffff;  /* ヘッダーの「お知らせ」の件数のバッジ（主色の上の図形。--color-primary に対して 10.4:1） */
+  --color-count-badge-fg: #1e3a8a;  /* 件数のバッジの数字。--color-count-badge-bg に対して 10.4:1 */
 
   /* ===== 色: グラフ（Sprint 1 以降。深さ=1次・2次・3次の濃淡、線） ===== */
   /* 色だけに頼らない: 何次かは詳細ペインと候補リストに文字でも出す */
   /* 図の点の塗りは、青=深さ・橙=自分・灰=中心・黄=検索候補（サイクル3で明記）。空いて見える色相も、緑・紫は
-     タグの分類（思い・活動。黄は技術。--color-tag-*）、赤はエラーで使っており、点に使うと「タグの分類」「エラー」と
-     読み違えるので足さない（色覚の多様性にも弱い）。ピアグループなど新しい種類の点は形（shape）で区別し、
-     文字でも伝える。囲み（親の点）はピアグループの位置が決まった後に検討する候補（README「サイクル3で決めたこと」C3-2） */
+     インターフェースの分類（思い・活動。黄は技術。--color-interface-*）、赤はエラーで使っており、点に使うと
+     「インターフェースの分類」「エラー」と読み違えるので足さない（色覚の多様性にも弱い）。ピアグループは形（角の丸い四角）
+     と無彩色に近い薄い灰の塗りで区別し、文字（凡例・一覧の見出し）でも伝える（Sprint 2。囲み（親の点）は採らなかった。
+     README「Sprint 2 で決めたこと」S2-6） */
   --color-depth-1: #1d4ed8;         /* 1次。白に対して 6.7:1 */
   --color-depth-2: #3b82f6;         /* 2次。白に対して 3.7:1 */
   --color-depth-3: #93c5fd;         /* 3次。白に対して 1.8:1 のため --color-depth-3-border の枠を付ける */
@@ -145,6 +159,12 @@
   /* Sprint 1 デザイン R2 で追加: 自分のノードの濃い枠。自分の塗りと2次の塗りは明るさがほぼ同じ（1.03:1）ため、
      枠の有無（形）で見分ける。白に対して 14.7:1、自分の塗りに対して 4.1:1、2次の塗りに対して 4.0:1 */
   --color-graph-self-border: #1f2937;
+  /* Sprint 2 で追加: ピアグループの点と所属の線（graph-style.md §1・§4.6・§7）。照合テストの対象（var() を使わない） */
+  --color-graph-group: #f3f4f6;     /* ピアグループの点の塗り。無彩色に近い薄い灰（R・G・B の差 3）。白に対して 1.1:1 のため、
+                                       見分けは下の枠（7.6:1）と形が担う。中心の濃い灰（14.7:1）とは明るさで大きく違う */
+  --color-graph-group-border: #4b5563; /* ピアグループの点の枠。白に対して 7.6:1、塗りに対して 6.9:1 */
+  --color-graph-membership: #4b5563;   /* 所属の線（ピアグループとメンバー）。白に対して 7.6:1。つながりの線（--color-edge）とは
+                                          色ではなく点線で見分ける（凡例にも文字で書く） */
 
   /* ===== 余白（4px 刻み） ===== */
   --space-0: 0;
@@ -161,12 +181,12 @@
   --radius-sm: 4px;                 /* 入力欄・小さいボタン */
   --radius-md: 8px;                 /* カード・状態表示 */
   --radius-lg: 16px;                /* スマホの詳細シートの上の角 */
-  --radius-pill: 999px;             /* タグ・バッジ */
+  --radius-pill: 999px;             /* インターフェース・バッジ・件数のバッジ */
 
   /* ===== 文字 ===== */
   --font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
     "BIZ UDPGothic", Meiryo, "Noto Sans JP", sans-serif;
-  --font-size-xs: 0.75rem;          /* 12px: グラフの補足の数字のみ。文章には使わない */
+  --font-size-xs: 0.75rem;          /* 12px: グラフの補足の数字と、ヘッダーの件数のバッジの数字（Sprint 2）のみ。文章には使わない */
   --font-size-sm: 0.875rem;         /* 14px: 補助文字・バッジ */
   --font-size-md: 1rem;             /* 16px: 本文・入力欄（iOS で入力時に拡大されない最小値） */
   --font-size-lg: 1.125rem;         /* 18px: ヘッダーのタイトル（スマホ）・カード見出し（太字、--line-height-tight） */
@@ -214,6 +234,17 @@
   --graph-people-max-height: 40vh;  /* PC で「図の人を一覧で選ぶ」を開いた時の一覧の最大の高さ（中でスクロール） */
   --meter-height: 8px;              /* 似ている度の棒の高さ */
   --meter-max-width: 240px;         /* 似ている度の棒の最大幅 */
+  /* Sprint 2 で追加 */
+  --count-badge-size: 20px;         /* ヘッダーの件数のバッジの最小の幅・高さ（数字が2桁以上なら横に伸びる） */
+  --textarea-min-height: 120px;     /* 複数行の入力欄（ピアグループの目的・志）の最小の高さ（16px の文字で約4行） */
+  --shape-icon-size: 14px;          /* 凡例・一覧・詳細で、円と角の丸い四角の形を示す小さな印（飾り。aria-hidden） */
+  /* Sprint 2 サイクル2 デザインレビューの修正で追加 */
+  --detail-min-height-mobile: 100vh; /* スマホの配置の詳細のペインの最小の高さ。ペインはページの最後なので、これで見出しを
+                                       画面の上端まで送れる（detail-pane.md §0.1。375×812 で見出しは上から約 17px）。
+                                       100vh はアドレスバーが隠れた時の大きい方の高さで、見えている高さ以上になる（dvh は使わない）。
+                                       PC の規則では min-height: var(--space-0) に戻す */
+  --invite-open-min-height: 50vh;   /* 開いた「仲間を誘う」の最小の高さ（PC・スマホ）。作った直後に一覧の応答を待つ間も、
+                                       <summary> を画面（PC はペイン）の真ん中まで送れる（peer-group.md §4.5） */
 
   /* グラフのノードの大きさ（多さ=直接つながり数に比例。下限・上限）と線の太さ（似ている度に比例） */
   /* Cytoscape.js は CSS 変数を直接読めない。値を TS の定数 GRAPH_TOKENS に写し、照合テストで一致を確かめる
@@ -262,6 +293,12 @@
   --graph-selected-outline: 3px;    /* 選択中の外側の枠（--color-graph-selected-outer） */
   --graph-depth3-border: 2px;       /* 3次のノードの枠（--color-depth-3-border） */
   --graph-self-border: 3px;         /* 自分のノードの濃い枠（--color-graph-self-border。R2 で追加） */
+  /* Sprint 2 で追加: ピアグループ（graph-style.md §4.6・§7） */
+  --graph-group-border: 2px;        /* ピアグループの点の枠（--color-graph-group-border。縮尺をかけない） */
+  --graph-membership-dash: 6px;     /* 所属の線の点線の線の長さ（グラフの座標。図と一緒に拡大・縮小する） */
+  --graph-membership-gap: 4px;      /* 所属の線の点線の隙間 */
+  --graph-group-grid: 8px;          /* ピアグループの置き場所を探す格子の間隔（グラフの座標。§4.6） */
+  --graph-group-clearance: 4px;     /* ピアグループの点・名前と、人の円・名前・ほかのグループとの間に最低限あける間 */
 
   /* ===== 重なり順 ===== */
   --z-header: 100;

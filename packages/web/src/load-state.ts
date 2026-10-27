@@ -24,6 +24,10 @@ export function isPeerNotFound(load: LoadState<unknown>): boolean {
   return load.kind === 'error' && load.code === ERROR_CODE.PEER_NOT_FOUND;
 }
 
+export function isGroupNotFound(load: LoadState<unknown>): boolean {
+  return load.kind === 'error' && load.code === ERROR_CODE.PEER_GROUP_NOT_FOUND;
+}
+
 /** 再試行のボタンを押すよう促す補足（errors.md §2.1） */
 export const RETRY_HINT = 'しばらくしてから、「もう一度読み込む」を押してください';
 export const RETRY_LABEL = 'もう一度読み込む';
