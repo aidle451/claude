@@ -4,7 +4,7 @@
 // 型 ErrorCode は T1-2-01 で名前が決まっている
 import { readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { API_BASE_PATH, ERROR_CODES, type ErrorCode } from './index';
+import { API_BASE_PATH, ERROR_CODES, ERROR_MESSAGES, type ErrorCode } from './index';
 
 const SPEC = readFileSync(new URL('../../../spec/openapi.yaml', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
@@ -47,6 +47,15 @@ describe('@scb/shared の定数', () => {
     expect(fromSpec.length).toBeGreaterThan(0);
     expect([...ERROR_CODES].sort()).toEqual([...fromSpec].sort());
     expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length);
+  });
+
+  it('T1-2: ERROR_MESSAGES の文言が openapi.yaml の ErrorCode の説明（「- `CODE`（status）: 文言」）とちょうど一致する（Sprint 3 で9コード追加。T1-2-01）', () => {
+    const start = SPEC.indexOf('\n    ErrorCode:\n');
+    const section = SPEC.slice(start, SPEC.indexOf('\n      enum:', start));
+    const fromSpec: Record<string, string> = {};
+    for (const m of section.matchAll(/^ {8}- `([A-Z_]+)`（[^）]*）: (.+)$/gm)) fromSpec[m[1]!] = m[2]!.trim();
+    expect(Object.keys(fromSpec).sort()).toEqual([...errorCodeEnum()].sort());
+    expect({ ...ERROR_MESSAGES }).toEqual(fromSpec);
   });
 
   it('T1-2: Web 内部の API_UNREACHABLE は ERROR_CODES に含めない（T1-2-01）', () => {

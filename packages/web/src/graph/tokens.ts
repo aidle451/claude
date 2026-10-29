@@ -52,6 +52,17 @@ export const GRAPH_TOKENS = {
   // 置き場所の計算（§4.6）だけで使い、スタイルには出ない
   groupGrid: 8,
   groupClearance: 4,
+  // Sprint 3: 接続の線・四角の大きさ（graph-style.md §10.1.1・§10.5）・注目の線（§11.5）
+  colorGroupConnection: '#4b5563',
+  groupMin: 30,
+  groupMax: 48,
+  groupDegreeCap: 4,
+  colorGraphHighlight: '#1f2937',
+  colorGraphDim: '#949494',
+  highlightExtra: 2,
+  highlightPulse: 5,
+  highlightPulseMs: 1500,
+  highlightPulseCount: 3,
 } as const;
 
 export type GraphTokens = typeof GRAPH_TOKENS;
@@ -105,4 +116,14 @@ export const GRAPH_TOKEN_SOURCE = {
   membershipGap: '--graph-membership-gap',
   groupGrid: '--graph-group-grid',
   groupClearance: '--graph-group-clearance',
+  colorGroupConnection: '--color-graph-connection',
+  groupMin: '--graph-group-min',
+  groupMax: '--graph-group-max',
+  groupDegreeCap: '--graph-group-degree-cap',
+  colorGraphHighlight: '--color-graph-highlight',
+  colorGraphDim: '--color-graph-dim',
+  highlightExtra: '--graph-highlight-extra',
+  highlightPulse: '--graph-highlight-pulse',
+  highlightPulseMs: '--graph-highlight-pulse-ms',
+  highlightPulseCount: '--graph-highlight-pulse-count',
 } as const satisfies Record<GraphTokenName, string>;

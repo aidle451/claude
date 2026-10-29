@@ -16,6 +16,7 @@ import type { ApiGuard } from './screens/api-guard';
 import { type MainControl, MainScreen } from './screens/MainScreen';
 import './screens/screens.css';
 import './screens/groups.css';
+import './screens/connect.css';
 
 type AppState =
   | { screen: 'boot' }

@@ -188,6 +188,8 @@ describe('スマホの配置で、ペインの中のボタン・再試行から�
     await openMain();
     await openNotices();
     await waitFor(() => expect(noticeItems()).toHaveLength(1));
+    // Sprint 3 の読み替え: 返事の要らない項目は閉じて出るので、見出しの行を押して開いてから「見る」を押す（notifications.md §8.2）
+    fireEvent.click(noticeOf(GROUP_NAME.bousai).querySelector('button.notice__toggle')!);
     records = [];
     fireEvent.click(
       within(noticeOf(GROUP_NAME.bousai)).getByRole('button', { name: `「${GROUP_NAME.bousai}」を見る` }),

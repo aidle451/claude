@@ -1,10 +1,12 @@
-# つながりの計算の定義（Sprint 1。Sprint 2 でピアグループを追加）
+# つながりの計算の定義（Sprint 1。Sprint 2 でピアグループ、Sprint 3 でピアグループが関わる接続を追加）
 
-- 対象 API: `GET /peers/{id}`（`relationToMe`・`degree`）、`GET /peers/{id}/network`（`nodes`・`edges`・`groups`・`memberships`）、`GET /peer-groups/{id}`（`relationToMe`。§10）
+- 対象 API: `GET /peers/{id}`（`relationToMe`・`degree`・`groups`）、`GET /peers/{id}/network`（`nodes`・`edges`・`groups`・`memberships`・`groupConnections`・`groupGroupConnections`）、`GET /peer-groups/{id}`（`relationToMe`・`connectionRequests`。§10・§11）
+- Sprint 3 の変更（ADR 0010。ユーザー決定 2026-10-28「範囲の線引き4」）: 多さ（degree）に、ピアとピアグループの接続の数を足す（§3）。ホップ数（何次か・輪）は今までどおりピアどうしのつながりだけで数える（§2）
 - 用語の変更（Sprint 2。ADR 0008）: Sprint 1 までの「タグ」は「インターフェース」と呼ぶ。この文書の「インターフェース集合」は、Sprint 1 の文書・受入条件の「タグ集合」と同じもの
 - 正本の関係: 応答の形は `spec/openapi.yaml`、指標の意味は設計書 §2.2、テーブルは `docs/design/data-model.md`。この文書は「どう数えるか」を定める
 - 用語: **自分** = ログイン中のピア（Cookie のピア）。**中心** = `network` の `{id}` のピア。**相手** = `GET /peers/{id}` の `{id}` のピア
-- つながりは `connections` の行だけを見る。申請（`connection_requests`）は status を問わず数えない
+- つながり（ホップ数・共通の知人・`edges`）は `connections` の行だけを見る。申請（`connection_requests`・`group_connection_requests`）は status を問わず数えない
+- 多さ（degree）は `connections` と `peer_group_connections`（ピアとピアグループの接続）の行を数える（§3）。ピアグループどうしの接続（`group_group_connections`）はピアの多さには関係しない
 
 ## 1. 似ている度（強さ・Jaccard 係数）
 - 2つのインターフェース集合 A・B（インターフェースの id の集合）について `|A ∩ B| / |A ∪ B|`
@@ -26,9 +28,13 @@
 - `connections` には `peer_a` 側に主キー、`peer_b` 側に `connections_peer_b_idx` があり、両向きのたどりはどちらもインデックスで引ける（data-model §2.5）
 
 ## 3. degree（多さ）
-- そのピアが `peer_a` または `peer_b` に現れる `connections` の行数（＝直接つながっている人数。自己ループは制約で無い）
-- **表示範囲内ではなく全体での数**。`network` の範囲外の人とのつながりも数える（設計書 §3.4）
+- **Sprint 3 で定義を変えた（ADR 0010。ユーザー決定 2026-10-28）**: そのピアが `peer_a` または `peer_b` に現れる `connections` の行数（＝直接つながっている人数。自己ループは制約で無い）**と、そのピアの `peer_group_connections` の行数（＝接続しているピアグループの数）の合計**
+  - Sprint 2 までは `connections` の行数だけだった。ピアグループの接続が無い間（Sprint 1・2 の受入条件のグラフ G・G+）は値が変わらない
+  - ピアグループのメンバーであることは今までどおり数えない（`peer_group_members` は見ない）
+- **表示範囲内ではなく全体での数**。`network` の範囲外の人・グループとのつながりも数える（設計書 §3.4）
 - `GET /peers/{id}` の `degree` も同じ定義
+- ピアグループの多さ（`NetworkGroup.degree`）: そのグループの `peer_group_connections` の行数と、そのグループが `group_a` または `group_b` に現れる `group_group_connections` の行数の合計（全体での数）。メンバーの人数は数えない。図の四角の大きさはこの多さで描く（ユーザー決定 2026-10-28。ADR 0010 末尾。写し方は `docs/design/ui/graph-style.md` §10.1.1 の `groupSize`）
+- 理由: 多さは「どれだけ多くとつながっているか」を円の大きさで見せる指標で、申請と承認（過半数の賛成）でできたピアグループとの接続も、つながりの1つとして見せる（ユーザー決定）。ホップ数に数えないのは、グループを1次として輪に置くと「何次の人か」の意味が崩れるため（ADR 0009 から変えない）
 
 ## 4. 共通の知人
 - 自分と相手の **両方と直接つながっている** ピア X の集合（X は自分でも相手でもない）
@@ -105,6 +111,10 @@
   - 上の 1〜3 で、画面が前提にする形（線の端が必ずノードにある）は守られている。web 側で線を捨てる防御を足す必要もない
 - 見直す時: Sprint 3（申請の承認でつながりが増える）の設計で、承認の直後の読み込みが別の利用者の操作と重なった時の見え方を確かめ、問題があれば読み取り専用のトランザクションにまとめる（問い合わせの回数は変わらない）
 - Sprint 2 の追記: Sprint 2 では利用者の書き込み（ピアグループの作成・誘いの承認）が始まるが、`connections` は変わらない（hop・degree・線は Sprint 1 と同じく変わらない）。変わるのはグループとメンバーだけで、混ざっても「メンバーの人数と所属の線が1本ずれる」程度で、次に読み込めば直る。そのため Sprint 2 でもトランザクションにまとめない。ただし §10.4 の形の整合は守る
+- **Sprint 3 の追記（見直しの結果。Sprint 1 からの申し送り (2)）**: Sprint 3 では承認・賛成で `connections`・`peer_group_connections`・`group_group_connections` が増える。読み込みの途中に別の利用者の承認が確定すると、1つの応答の中で「線はあるが degree が1少ない」「hop は2だが直接の線がある」などが混ざりうる。**それでもトランザクションにまとめない**（決定は変えない）
+  - 理由: 混ざるのは承認の瞬間と読み込みが数ミリ秒の幅で重なった時だけで、画面が前提にする形（線の端が必ずノード・グループにある。§9 の 1〜3、§10.4 の 4・5）は問い合わせの組み立てで守られ、画面は壊れない。承認した本人の画面は承認の応答の後に読み込み直すので、自分の操作の結果は必ず次の読み込みに入る（書き込みのトランザクションが確定してから応答を返すため）。ほかの利用者の画面は次の読み込みで直る。読み取り専用のトランザクションにまとめると、プールの接続を1本占める時間が延び、問い合わせの組み立てを1つの接続に寄せる直しが要る。得るもの（ごく短い幅の一時的なずれを消す）に見合わない
+  - 見直す時: 機能レビュー会・動作確認で、承認の直後の図や詳細に、読み込み直しても直らないずれ、または利用者が気付くずれが見つかった時。その時は network・詳細の読み込みを `REPEATABLE READ` の読み取り専用のトランザクションにまとめる（問い合わせの回数は変えない）
+  - 詳細の `connectionRequests`（§11.4）の `votes.memberCount` と `members` の件数も、別の問い合わせで数えるとずれうる。ずれても次の読み込みで直り、判定（API の書き込み側でロックを持って数える。data-model §2.16）には影響しない
 
 ## 10. ピアグループ（Sprint 2。ADR 0009）
 
@@ -114,7 +124,7 @@
 - ピアグループ自体はホップ数を持たない（輪の上に置かない。図の中の置き方は UI 仕様で決める）
 
 ### 10.2 network の groups と memberships
-- `groups`: `nodes` のピアが1人以上メンバーになっているピアグループすべて。範囲内にメンバーがいないグループは含めない
+- `groups`: `nodes` のピアが1人以上メンバーになっているピアグループすべて。範囲内にメンバーがいないグループは含めない（**Sprint 3 で広げた**: `nodes` のピアと接続しているピアグループも含める。§11.2）
   - `groups[].memberCount`: メンバーの人数（**全体での数**。範囲外のメンバーも数える。§3 の degree と同じ考え方）
   - `groups[].interfaces`: グループのインターフェースすべて（並び順は §6 の `nodes[].interfaces` と同じ）
 - `memberships`: `groups` のグループと `nodes` のピアの所属（`peer_group_members` の行）すべて。範囲外のメンバーへの線は含めない
@@ -133,5 +143,46 @@
 ### 10.4 問い合わせと形の整合
 - network に足す問い合わせは、最初の問い合わせで得たノードの id の一覧を使って「その人たちの所属（グループの id とピアの id）」を1回で読み、そのグループの情報（名前・全体の人数）とインターフェースを1〜2回でまとめて読む。グループごと・ピアごとに問い合わせを発行しない（§7 と同じく N+1 を作らない）
 - 形の整合（§9 の 1〜3 に足す）:
-  4. `memberships` の `peer` は必ず `nodes` にあり、`group` は必ず `groups` にある。`groups` の各グループは `memberships` に1本以上の線を持つ。所属はノードの id の一覧で絞って読み、グループの一覧はその所属から作る。守っている受入条件: PG-6-04
+  4. `memberships` の `peer` は必ず `nodes` にあり、`group` は必ず `groups` にある。`groups` の各グループは `memberships` に1本以上の線を持つ。所属はノードの id の一覧で絞って読み、グループの一覧はその所属から作る。守っている受入条件: PG-6-04（**Sprint 3 で「`groups` の各グループは `memberships` か `groupConnections` に1本以上の線を持つ」に読み替える**。§11.2 の 5）
 - 計算量の目安: 1人が入るグループ数を g（シードは0〜2）とすると、所属の行は ノード数 × g、似ている度の計算は 所属の行数 × T。シードの規模で数十行で、Sprint 1 の応答時間の見込み（§7）は変わらない
+
+## 11. ピアグループが関わる接続（Sprint 3。PG-7。ADR 0010）
+
+### 11.1 ホップ数には数えず、多さには数える
+- ピアとピアグループの接続（`peer_group_connections`）、ピアグループどうしの接続（`group_group_connections`）は、ホップ数（§2）に数えない。ピアがグループと接続しても、そのグループのメンバー・そのグループと接続しているピアは近くならない
+- ピアの多さ（§3）にピアとピアグループの接続を数える。ピアグループの多さ（`NetworkGroup.degree`）は §3 の末尾
+- 共通の知人（§4）は今までどおりピアどうしのつながりだけ
+
+### 11.2 network の groups・groupConnections・groupGroupConnections
+- `groups`（§10.2 を広げる）: 次のどちらかに当たるピアグループすべて（重ねて出さない）
+  1. `nodes` のピアが1人以上メンバー
+  2. `nodes` のピアと接続している（`peer_group_connections` に行がある）
+  - ピアグループどうしの接続をたどってグループを増やすことはしない（範囲を `nodes` から1段に保つ。グループどうしの接続の先のグループは、そのグループに範囲内のメンバー・接続が無ければ出ない）
+- `groupConnections`: `nodes` のピアと、そのピアが接続しているピアグループの線すべて（`peer_group_connections` の行のうちピアが `nodes` にあるもの。グループは上の 2 で必ず `groups` にある）
+  - `strength`: グループのインターフェース集合とピアのインターフェース集合の似ている度（§1）
+- `groupGroupConnections`: 両端のグループがともに `groups` にある `group_group_connections` の行すべて。片方だけが `groups` にある線は含めない（`edges` と同じ考え方）
+  - `source` は2つの id のうち文字列として小さい方（`group_a` と同じ）
+  - `strength`: 2つのグループのインターフェース集合の似ている度（§1）
+- `groups[].degree`: §3 の末尾の定義（全体での数。範囲外の接続も数える）
+- 並び順
+  - `groups`: 今までどおり name の文字コード順 → id の文字列順
+  - `groupConnections`: group の id の文字列順 → peer の id の文字列順（`memberships` と同じ）
+  - `groupGroupConnections`: source の文字列順 → target の文字列順（`edges` と同じ）
+- 形の整合（§9・§10.4 に足す）:
+  5. `groupConnections` の `peer` は必ず `nodes` に、`group` は必ず `groups` にある。`groupGroupConnections` の両端は必ず `groups` にある。`groups` の各グループは `memberships` か `groupConnections` に1本以上の線を持つ（上の 1 なら所属の線、2 なら接続の線）。グループの一覧は「所属と接続の行（ノードの id の一覧で絞って読んだもの）」から作り、グループどうしの線はそのグループの id の一覧で両端を絞って読む
+- 同じピアが、あるグループのメンバーでもあり接続もしている、ということは作らない（申請の時に 409 `CONNECT_OWN_GROUP`。申請が返事待ちの間に端のピアがそのグループに加わることも、誘い・誘いの承認の 409 `PENDING_REQUEST_WITH_GROUP` で防ぐ。ADR 0010）。ただし接続ができた後に誘いでメンバーになった場合は両方の線が出る（脱退・解除は Sprint 3 の範囲外。data-model §2.12）
+- 問い合わせ: 接続の行もノードの id の一覧で1回で読み（所属と同じ問い合わせにまとめてもよい）、グループどうしの線はグループの id の一覧で1回、多さは範囲内のピアとグループについて1〜2回でまとめて数える。1要求の問い合わせは定数回のまま（§7）
+- 計算量の目安: 接続の行は ノード数 × 1人あたりの接続の数で、シードの規模（デモで数本）では今の見込み（§7）は変わらない
+
+### 11.3 ピアの詳細の groups と pendingRequest（`GET /peers/{id}`）
+- `groups`: そのピアが `peer_group_members` にいるグループすべて（接続しているだけのグループは含めない。FB2-5）。並び順は name の文字コード順 → id の文字列順。`memberCount` は全体のメンバーの人数
+- `relationToMe.pendingRequest`: 自分と相手の間の `connection_requests` の `status='pending'` の行（向きを問わず最大1件。data-model §2.4 の部分ユニーク）。自分が `from` なら `outgoing`、`to` なら `incoming`。相手が自分なら null
+- 自分とつながっているかは `relationToMe.hop` が 1 かで分かる（別の項目を足さない）
+
+### 11.4 ピアグループの詳細の pendingInvitations・connectionRequests・relationToMe.connected（`GET /peer-groups/{id}`）
+- `pendingInvitations`: 自分がメンバーの時だけ、そのグループの `group_invitations` の `status='pending'` の行すべて（FB2-2）。メンバーでなければ空配列
+- `connectionRequests`: そのグループが `from_group_id` または `to_group_id` にある `group_connection_requests` の `status='pending'` の行すべて（段階 `from` の申請も含む。理由は ADR 0010 の 2）。誰が見ても同じ申請
+  - `votes`: 今の段階（`stage`）の側について、その側の今の人数（グループならメンバーの人数、ピアなら1）、`majority`（人数を2で割って切り捨て + 1）、`approve`・`reject` の行数、自分の賛否（自分のその側の行。無ければ null）、`canVote`（返事待ち・自分がその側のメンバー（ピアならそのピア）・その側でまだ賛否をしていない）
+  - 人数は読んだ時点の値。メンバーが増えると `memberCount`・`majority` が増え、必要な人数が増えて見える（ADR 0009 の未決2 の答え。ADR 0009「Sprint 3 設計 追記」）
+- `relationToMe.connected`: 自分とこのグループの `peer_group_connections` の行があるか
+- 同じ形の `GroupConnectionRequest` を、接続の申請の API の応答と、お知らせの `groupRequest` にも使う（`votes` はいつも「その応答・お知らせを読む人」から見た形）

@@ -374,8 +374,13 @@ describe('中心が自分以外の時の詳細（S1-4-13・S1-4-14）', () => {
 });
 
 describe('選択中の行で自分を選んだ時（graph.md §2.4。サイクル2 デザイン C2-2）', () => {
+  // Sprint 3 の読み替え: 行の後ろの注目の説明（.graph-selection__hint。graph.md §8.6）を除いた selectionLine の文で比べる
   function selectionText(): string {
-    return text(graphPane().querySelector('.graph-selection'));
+    const el = graphPane().querySelector('.graph-selection');
+    if (!el) return '';
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('.graph-selection__hint').forEach((h) => h.remove());
+    return text(copy);
   }
 
   it('S1-3: 自分を選ぶと図の下の行が「あなた（山田 太郎）を選んでいます」（PC。「山田 太郎さん」にしない）（S1-3-20）', async () => {

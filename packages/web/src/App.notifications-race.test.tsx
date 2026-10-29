@@ -79,8 +79,20 @@ describe('409 の後の取り直しと、その間の別の返事（コードレ
     await waitFor(() => expect(noticeOf(GROUP_NAME.bousai)).toBeTruthy());
 
     // 409 の後の取り直しを止めておく。届く一覧は「ラボは辞退済み・防災テックの会は返事待ち」（防災テックの会の返事より前に読まれた）
+    // Sprint 3 の読み替え（PG-7-36）: 防災テックの会の承認の後にも一覧を静かに取り直すので、3回目からは返事の後の一覧（サーバーと同じ）を返す
     const refetch = deferred();
-    api.on(PATH2.notifications, () => refetch.promise);
+    let listCalls = 1;
+    api.on(PATH2.notifications, () => {
+      listCalls += 1;
+      if (listCalls === 2) return refetch.promise;
+      return json(
+        200,
+        noticeList([
+          invitationNotice(1, 'lab', 'kimura', 'declined', true, INVITATION_ID.lab),
+          invitationNotice(2, 'bousai', 'suzuki', 'accepted', true, INVITATION_ID.bousai),
+        ]),
+      );
+    });
     fireEvent.click(within(noticeOf(GROUP_NAME.lab)).getByRole('button', { name: '参加する' }));
     await waitFor(() => expect(api.callsOf(PATH2.notifications)).toHaveLength(2));
 
@@ -111,7 +123,8 @@ describe('409 の後の取り直しと、その間の別の返事（コードレ
 });
 
 describe('返事の後の件数の取り直しと既読の順（コードレビュー C1 提案2）', () => {
-  it('PG-4: お知らせを開く（作成のお知らせ1件を自動で既読にする要求を止めておく）→ 返事待ちの誘いに「参加する」が 200 → 既読の応答が届くまで GET /me を送らない。既読の応答の後に送った GET /me の値（既読の後の件数）が件数の表示に残る（PG-4-22）', async () => {
+  // Sprint 3 の読み替え（PG-3-22 → FB2-6-20）: まとめての自動の既読が無くなったので、作成のお知らせを「開いて」既読の要求を出す
+  it('PG-4: お知らせを開き、作成のお知らせ1件を開いて既読にする（その要求を止めておく）→ 返事待ちの誘いに「参加する」が 200 → 既読の応答が届くまで GET /me を送らない。既読の応答の後に送った GET /me の値（既読の後の件数）が件数の表示に残る（PG-4-22）', async () => {
     const list = [
       invitationNotice(1, 'lab', 'kimura', 'pending', false, INVITATION_ID.lab),
       createdNotice(2, 'kodomo', 'sato', false),
@@ -130,6 +143,10 @@ describe('返事の後の件数の取り直しと既読の順（コードレビ�
     const meCalls = api.callsOf(PATH.me).length;
     api.on(PATH.me, () => json(200, { ...ME, unreadNotificationCount: readDone ? 3 : 5 }));
     await openNotices();
+    await waitFor(() => expect(noticeOf(GROUP_NAME.kodomo)).toBeTruthy());
+    // 承認の後の一覧の静かな取り直し（Sprint 3 の PG-7-36）は、この確かめ（GET /me の順番）に関わらないよう応答しないままにする
+    api.on(PATH2.notifications, () => new Promise<Response>(() => {}));
+    fireEvent.click(noticeOf(GROUP_NAME.kodomo).querySelector('button.notice__toggle')!);
     await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(1));
 
     fireEvent.click(within(noticeOf(GROUP_NAME.lab)).getByRole('button', { name: '参加する' }));

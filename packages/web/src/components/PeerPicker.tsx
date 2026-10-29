@@ -14,9 +14,19 @@ type FilterProps = {
   announcedCount: number;
   /** 件数の前置き（例「誘える人 」）。ログイン画面は無し */
   countPrefix?: string;
+  /** 件数の行を出すか（一覧の読み込み中は出さず、その場所に状態表示を出す。peer-group.md §7.4） */
+  showCount?: boolean;
 };
 
-export function PeerFilterField({ inputId, value, onChange, total, announcedCount, countPrefix = '' }: FilterProps) {
+export function PeerFilterField({
+  inputId,
+  value,
+  onChange,
+  total,
+  announcedCount,
+  countPrefix = '',
+  showCount = true,
+}: FilterProps) {
   const exampleId = `${inputId}-example`;
   return (
     <div className="login-filter">
@@ -39,10 +49,12 @@ export function PeerFilterField({ inputId, value, onChange, total, announcedCoun
       <p id={exampleId} className="login-filter__example">
         例: 山田
       </p>
-      <p className="login-count" role="status">
-        {countPrefix}
-        {total}人中 {announcedCount}人を表示
-      </p>
+      {showCount && (
+        <p className="login-count" role="status">
+          {countPrefix}
+          {total}人中 {announcedCount}人を表示
+        </p>
+      )}
     </div>
   );
 }

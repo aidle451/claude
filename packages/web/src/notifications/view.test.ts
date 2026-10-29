@@ -1,4 +1,9 @@
-// お知らせの表示用の形と、既読にする id を選ぶ純関数のテスト。受入条件 PG-3-21・PG-3-22・PG-3-24・PG-4-22 の前提
+// お知らせの表示用の形の純関数のテスト（Sprint 2 の2種類）。受入条件 PG-3-21・PG-3-24・PG-4-22 の前提
+// Sprint 3 サイクル1 のテスト設計で読み替えた（sprint-3.md「Sprint 0〜2 の受入条件の読み替え」）:
+//   - お知らせの形を openapi 0.4.0 に（actionRequired を足し、group_created は invitation を持たない）。「返事待ち」の印と返事の操作は actionRequired で決まる
+//   - PG-3-22 の置き換え（FB2-6-20）で idsToMarkRead とそのテストを消した（一覧を出してもまとめて既読にしない。開いた1件だけ。view-s3.test.ts の shouldMarkReadOnOpen）
+//   - PG-3-24 の知らない種類の例を connection_request（Sprint 3 で知っている種類になる）から group_left（11種以外）に替えた
+//   - Sprint 3 の11種・3つ目の引数 myId は view-s3.test.ts
 // 仕様: docs/design/ui/notifications.md §2.2（印・種類・本文・人数・返事・状態・見る）・§3.1（既読にするもの）・§7
 // 関数の名前は画面仕様の例（noticeView・idsToMarkRead）のとおり。置き場所 src/notifications/view.ts と戻り値の形はテストで仮に決めた:
 //   noticeView(n, now) → { badges: string[]; kindLabel: string; time: string; text: string; sub: string | null;
@@ -7,7 +12,7 @@
 //   idsToMarkRead(notifications) → string[][]（既読にする id を、応答の順のまま100件ずつに分けたもの。0件なら []）
 import { describe, expect, it } from 'vitest';
 import { LEGACY_WORD } from '../test/legacy-names';
-import { idsToMarkRead, noticeView } from './view';
+import { noticeView } from './view';
 
 const NOW = new Date('2026-10-27T03:00:00.000Z');
 
@@ -22,9 +27,9 @@ function created(id: string, read: boolean) {
     kind: 'group_created',
     createdAt: '2026-10-26T09:30:00.000Z',
     read,
+    actionRequired: false,
     group: { id: 'bbbbbbbb-0000-4000-8000-000000000021', name: '試合の日をもっと楽しく', memberCount: 2 },
     actor: NAKAMURA,
-    invitation: null,
   };
 }
 
@@ -34,6 +39,7 @@ function invitation(id: string, status: Status, read: boolean) {
     kind: 'group_invitation',
     createdAt: '2026-10-26T23:00:00.000Z',
     read,
+    actionRequired: status === 'pending',
     group: { id: 'bbbbbbbb-0000-4000-8000-000000000022', name: 'まちの実証実験ラボ', memberCount: 3 },
     actor: HARADA,
     invitation: { id: 'eeeeeeee-0000-4000-8000-000000000031', status },
@@ -95,8 +101,8 @@ describe('noticeView（notifications.md §2.2・§7）', () => {
     expect(v.status).toBe('「まちの実証実験ラボ」への誘いを辞退しました');
   });
 
-  it('PG-3: 知らない種類（connection_request）→ 種類「お知らせ」・本文「この種類のお知らせは、今の画面では表示できません。」、人数・「見る」・返事なし（PG-3-24）', () => {
-    const v = view({ ...created('n3', false), kind: 'connection_request' });
+  it('PG-3: 知らない種類（group_left。Sprint 3 の11種以外）→ 種類「お知らせ」・本文「この種類のお知らせは、今の画面では表示できません。」、人数・「見る」・返事なし（PG-3-24）', () => {
+    const v = view({ ...created('n3', false), kind: 'group_left' });
     expect(v.kindLabel).toBe('お知らせ');
     expect(v.text).toBe('この種類のお知らせは、今の画面では表示できません。');
     expect(v.sub).toBeNull();
@@ -121,49 +127,5 @@ describe('noticeView（notifications.md §2.2・§7）', () => {
         expect(s).not.toContain('ホップ');
       }
     }
-  });
-});
-
-describe('idsToMarkRead（notifications.md §3.1。PG-3-22）', () => {
-  const ids = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
-
-  it('PG-3: 既読にするものが0件（全部既読・返事待ちの誘いだけ）→ []（呼ばない）（PG-3-22）', () => {
-    expect(idsToMarkRead([])).toEqual([]);
-    expect(idsToMarkRead([created('a', true), invitation('b', 'pending', false)])).toEqual([]);
-  });
-
-  it('PG-3: 未読のうち返事待ちの誘い以外を、応答の順のまま選ぶ（既読・返事待ちの誘いは含めない。承認済み・辞退済みの未読は含める）（PG-3-22）', () => {
-    const list = [
-      invitation('p1', 'pending', false),
-      created('c1', false),
-      created('c2', true),
-      invitation('a1', 'accepted', false),
-      created('c3', false),
-      invitation('d1', 'declined', false),
-    ];
-    expect(idsToMarkRead(list)).toEqual([['c1', 'a1', 'c3', 'd1']]);
-  });
-
-  it('PG-3: 100件 → 1回分（100件）（PG-3-22）', () => {
-    const list = ids(100, 'c').map((id) => created(id, false));
-    const chunks = idsToMarkRead(list);
-    expect(chunks).toHaveLength(1);
-    expect(chunks[0]).toEqual(ids(100, 'c'));
-  });
-
-  it('PG-3: 101件 → 2回分（1回目100件・2回目1件。先頭から順に）（PG-3-22）', () => {
-    const list = ids(101, 'c').map((id) => created(id, false));
-    const chunks = idsToMarkRead(list);
-    expect(chunks.map((c) => c.length)).toEqual([100, 1]);
-    expect(chunks.flat()).toEqual(ids(101, 'c'));
-  });
-
-  it('PG-3: 返事待ちの誘いが混ざった101件の未読 → 返事待ちを除いた100件で1回分（PG-3-22）', () => {
-    const list = [invitation('p0', 'pending', false), ...ids(100, 'c').map((id) => created(id, false))];
-    expect(idsToMarkRead(list)).toEqual([ids(100, 'c')]);
-  });
-
-  it('PG-3: 知らない種類の未読も既読にする（返事待ちの誘いではないため）（PG-3-22・PG-3-24）', () => {
-    expect(idsToMarkRead([{ ...created('x1', false), kind: 'connection_request' }] as never)).toEqual([['x1']]);
   });
 });

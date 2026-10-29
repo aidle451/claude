@@ -9,28 +9,20 @@
 import { describe, expect, it } from 'vitest';
 import { toGraphElements } from './elements';
 import { graphScale } from './scale';
+import { SEED_LIKE_CENTER, seedLikeNetwork } from '../test/seed-like-network';
 
 const LABEL_H = 20;
 const CENTER_LABEL_W = 100;
-const SEED_COUNTS = [1, 7, 21, 19];
 
 type Person = { id: string; hop: number; x: number; y: number; r: number; z: number };
 
-/** シードと同じ人数の network。degree を全員同じにして円の大きさをそろえる（重なりの式の前提） */
-function seedLikeNetwork(degree: number) {
-  const nodes = SEED_COUNTS.flatMap((n, hop) =>
-    Array.from({ length: n }, (_, i) => ({
-      id: `p${hop}-${String(i).padStart(2, '0')}`,
-      name: `人${hop}-${i}`,
-      hop,
-      degree,
-    })),
-  );
-  return { center: 'p0-00', nodes, edges: [] } as unknown as Parameters<typeof toGraphElements>[0];
-}
-
 function people(width: number, height: number, degree: number): Person[] {
-  const el = toGraphElements(seedLikeNetwork(degree), 'p0-00', graphScale(width, height));
+  // degree を全員同じにして円の大きさをそろえる（重なりの式の前提）
+  const el = toGraphElements(
+    seedLikeNetwork(() => degree),
+    SEED_LIKE_CENTER,
+    graphScale(width, height),
+  );
   return el.nodes.map((n) => ({
     id: n.data.id,
     hop: n.data.hop,

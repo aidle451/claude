@@ -121,7 +121,10 @@ describe('図の人とピアグループの一覧（PG-6-22）', () => {
       .getAllByRole('heading', { level: 3, hidden: true })
       .map((h) => text(h));
     expect(headings.at(-1)).toBe('ピアグループ（2個）');
-    expect(text(peopleList())).toContain('輪には数えません。メンバーと点線で結んでいます。');
+    // Sprint 3 の読み替え（graph.md §8.2）: 段の補足に「四角の大きさは接続の数です（円とは大きさの決め方が違います）。」が入る
+    expect(text(peopleList())).toContain(
+      '輪には数えません。四角の大きさは接続の数です（円とは大きさの決め方が違います）。メンバーと点線で結んでいます。',
+    );
   });
 
   it('PG-6: グループの行は「名前 ピアグループ・メンバー N人」、人の行は「名前 つながり N人」で、文字でも見分けられる。並びは groups の順（PG-6-22）', async () => {

@@ -23,7 +23,7 @@ afterAll(async () => {
   await testDb?.pool.end();
 });
 
-/** 業務10テーブル（data-model §0） */
+/** 業務14テーブル（data-model §0。Sprint 3 で4テーブル追加。T2-1-03 の読み替え） */
 const TABLES = [
   'peers',
   'interfaces',
@@ -35,6 +35,10 @@ const TABLES = [
   'peer_group_members',
   'group_invitations',
   'notifications',
+  'peer_group_connections',
+  'group_group_connections',
+  'group_connection_requests',
+  'group_connection_votes',
 ] as const;
 
 const YAMADA = '山田 太郎';
@@ -61,7 +65,7 @@ async function actualCounts() {
   };
 }
 
-/** 10テーブルそれぞれの行数 */
+/** 14テーブルそれぞれの行数 */
 async function tableCounts(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   for (const t of TABLES) out[t] = await count(`SELECT count(*)::int AS n FROM ${t}`);
@@ -228,7 +232,7 @@ describe('SeedSummary の項目名と出力（PG-1-09）', () => {
 });
 
 describe('Sprint 2 のシード（T2-1）', () => {
-  it('T2-1: SeedSummary が peers 50・interfaces 30・connections 60以上・pendingRequests 3・peerGroups 4・peerGroupMembers 14・groupInvitations 2・notifications 198 で、peerInterfaces を含む全項目が DB の行数と一致する（T2-1-02）', async () => {
+  it('T2-1: SeedSummary が peers 50・interfaces 30・connections 60以上・pendingRequests 3・peerGroups 4・peerGroupMembers 14・groupInvitations 2・notifications 202（Sprint 3 で 198 から読み替え）で、peerInterfaces を含む全項目が DB の行数と一致する（T2-1-02）', async () => {
     const summary = await seed(testDb.db);
     expect(summary).toEqual(await actualCounts());
     expect(summary.peers).toBe(50);
@@ -238,10 +242,10 @@ describe('Sprint 2 のシード（T2-1）', () => {
     expect(summary.peerGroups).toBe(4);
     expect(summary.peerGroupMembers).toBe(14);
     expect(summary.groupInvitations).toBe(2);
-    expect(summary.notifications).toBe(198);
+    expect(summary.notifications).toBe(202);
   });
 
-  it('T2-1: シード済みの DB で、お知らせの投入が失敗するように差し替えて seed を実行すると例外になり、10テーブルの行数と 山田 太郎・グループの id が元のまま（T2-1-03）', async () => {
+  it('T2-1: シード済みの DB で、お知らせの投入が失敗するように差し替えて seed を実行すると例外になり、14テーブルの行数と 山田 太郎・グループの id が元のまま（T2-1-03）', async () => {
     await seed(testDb.db);
     const before = await tableCounts();
     const yamada = await idOfPeer(YAMADA);
@@ -265,7 +269,7 @@ describe('Sprint 2 のシード（T2-1）', () => {
     expect((await snapshot()).groupIdByName).toEqual(groupsBefore);
   });
 
-  it('T2-1: 空の DB で同じく失敗させると、10テーブルとも0行のまま（T2-1-03）', async () => {
+  it('T2-1: 空の DB で同じく失敗させると、14テーブルとも0行のまま（T2-1-03）', async () => {
     await addFailTrigger();
     try {
       await expect(seed(testDb.db)).rejects.toThrow();
@@ -276,21 +280,34 @@ describe('Sprint 2 のシード（T2-1）', () => {
     for (const t of TABLES) expect(counts[t], t).toBe(0);
   });
 
-  it('T2-1: 山田 太郎 の未読のお知らせはちょうど1件で、原田 颯太 からの「まちの実証実験ラボ」への返事待ちの誘い（T2-1-04 (1)）', async () => {
+  it('T2-1: 山田 太郎 の未読のお知らせはちょうど4件 — 原田 颯太 からの「まちの実証実験ラボ」への返事待ちの誘い1件と、返事待ちの申請3件それぞれの connection_request（Sprint 3 で 1件から読み替え。data-model §4.3）（T2-1-04 (1)）', async () => {
     await seed(testDb.db);
-    const res = await testDb.pool.query<{ kind: string; actor: string; grp: string; status: string | null }>(
-      `SELECT n.kind, pa.name AS actor, g.name AS grp, i.status
+    const res = await testDb.pool.query<{ kind: string; actor: string; grp: string | null; status: string | null }>(
+      `SELECT n.kind, pa.name AS actor, g.name AS grp, COALESCE(i.status, r.status) AS status
          FROM notifications n
          JOIN peers pr ON pr.id = n.recipient_peer_id
          JOIN peers pa ON pa.id = n.actor_peer_id
-         JOIN peer_groups g ON g.id = n.group_id
+         LEFT JOIN peer_groups g ON g.id = n.group_id
          LEFT JOIN group_invitations i ON i.id = n.invitation_id
-        WHERE pr.name = $1 AND n.read_at IS NULL`,
+         LEFT JOIN connection_requests r ON r.id = n.connection_request_id
+        WHERE pr.name = $1 AND n.read_at IS NULL
+        ORDER BY n.kind, pa.name`,
       [YAMADA],
     );
-    expect(res.rows).toEqual([
+    expect(res.rows.filter((r) => r.kind === 'group_invitation')).toEqual([
       { kind: 'group_invitation', actor: HARADA, grp: 'まちの実証実験ラボ', status: 'pending' },
     ]);
+    const requests = res.rows.filter((r) => r.kind === 'connection_request');
+    expect(requests).toHaveLength(3);
+    expect(requests.every((r) => r.status === 'pending' && r.grp === null)).toBe(true);
+    expect(res.rows).toHaveLength(4);
+    // 申請のお知らせは、返事待ちの申請の送り手・受け手・日時と同じ（data-model §4.5）
+    const match = await testDb.pool.query<{ ok: boolean }>(
+      `SELECT (n.actor_peer_id = r.from_peer_id AND n.recipient_peer_id = r.to_peer_id AND n.created_at = r.created_at) AS ok
+         FROM notifications n JOIN connection_requests r ON r.id = n.connection_request_id
+        WHERE n.kind = 'connection_request'`,
+    );
+    expect(match.rows).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
   });
 
   it('T2-1: 作成のお知らせは4グループそれぞれ、作った人以外の49人に1件ずつで、すべて既読（T2-1-04 (2)）', async () => {
@@ -360,12 +377,43 @@ describe('Sprint 2 のシード（T2-1）', () => {
     // 辞退済みの誘いのお知らせは既読、返事待ちの誘いのお知らせは未読
     const states = await testDb.pool.query<{ status: string; read: boolean }>(
       `SELECT i.status, (n.read_at IS NOT NULL) AS read
-         FROM notifications n JOIN group_invitations i ON i.id = n.invitation_id ORDER BY i.status`,
+         FROM notifications n JOIN group_invitations i ON i.id = n.invitation_id
+        WHERE n.kind = 'group_invitation' ORDER BY i.status`,
     );
     expect(states.rows).toEqual([
       { status: 'declined', read: true },
       { status: 'pending', read: false },
     ]);
+  });
+
+  it('FB2-3: 中村 健太 宛の group_invitation_declined がちょうど1件（きっかけの人は 吉田 優花、既読、グループは「試合の日をもっと楽しく」）（FB2-3-04）', async () => {
+    await seed(testDb.db);
+    const res = await testDb.pool.query<{ recipient: string; actor: string; grp: string; read: boolean; ok: boolean }>(
+      `SELECT pr.name AS recipient, pa.name AS actor, g.name AS grp, (n.read_at IS NOT NULL) AS read,
+              (n.group_id = i.group_id AND n.actor_peer_id = i.to_peer_id AND n.recipient_peer_id = i.from_peer_id) AS ok
+         FROM notifications n
+         JOIN peers pr ON pr.id = n.recipient_peer_id
+         JOIN peers pa ON pa.id = n.actor_peer_id
+         JOIN peer_groups g ON g.id = n.group_id
+         JOIN group_invitations i ON i.id = n.invitation_id
+        WHERE n.kind = 'group_invitation_declined'`,
+    );
+    expect(res.rows).toEqual([
+      { recipient: '中村 健太', actor: '吉田 優花', grp: '試合の日をもっと楽しく', read: true, ok: true },
+    ]);
+  });
+
+  it('T2-1: 新しい4テーブル（接続・接続の申請・賛否）はシードの後0行（data-model §4.2。T2-1-03 の読み替え）（T2-1-03）', async () => {
+    await seed(testDb.db);
+    const counts = await tableCounts();
+    for (const t of [
+      'peer_group_connections',
+      'group_group_connections',
+      'group_connection_requests',
+      'group_connection_votes',
+    ]) {
+      expect(counts[t], t).toBe(0);
+    }
   });
 
   it('T2-1: seed(db) を2回続けて実行してもエラーにならず、件数とピア・インターフェース・ピアグループの id が1回目と同じで buildSeedData() の id と一致する（T2-1-05）', async () => {

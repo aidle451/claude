@@ -87,7 +87,7 @@ async function rows() {
 }
 
 describe('POST /api/v1/peer-groups 正常系（PG-2-01・PG-2-02・PG-2-09）', () => {
-  it('PG-2: 201 で、ちょうど9項目。interfaces は t1 → t4（種別 → name の順）、createdBy は A、createdAt は Z で終わる ISO 8601 で要求の前後の間、memberCount 1、members [A]、relationToMe {isMember: true, similarity: 1/4}。続けて GET すると本文が同じ（PG-2-01）', async () => {
+  it('PG-2: 201 で、ちょうど11項目（Sprint 3 で読み替え）。interfaces は t1 → t4（種別 → name の順）、createdBy は A、createdAt は Z で終わる ISO 8601 で要求の前後の間、memberCount 1、members [A]、relationToMe {isMember: true, similarity: 1/4}。続けて GET すると本文が同じ（PG-2-01）', async () => {
     const { a, cookie } = await asA();
     const before = Date.now();
     const res = await post(a, cookie, validBody());
@@ -98,6 +98,7 @@ describe('POST /api/v1/peer-groups 正常系（PG-2-01・PG-2-02・PG-2-09）', 
     const body = JSON.parse(text) as PeerGroupDetail;
     expect(Object.keys(body).sort()).toEqual(
       [
+        'connectionRequests',
         'createdAt',
         'createdBy',
         'id',
@@ -105,6 +106,7 @@ describe('POST /api/v1/peer-groups 正常系（PG-2-01・PG-2-02・PG-2-09）', 
         'memberCount',
         'members',
         'name',
+        'pendingInvitations',
         'purpose',
         'relationToMe',
       ].sort(),
@@ -123,7 +125,8 @@ describe('POST /api/v1/peer-groups 正常系（PG-2-01・PG-2-02・PG-2-09）', 
     expect(t).toBeLessThanOrEqual(after + 1);
     expect(body.memberCount).toBe(1);
     expect(body.members).toEqual([g.summary.A]);
-    expect(Object.keys(body.relationToMe).sort()).toEqual(['isMember', 'similarity']);
+    expect(Object.keys(body.relationToMe).sort()).toEqual(['connected', 'isMember', 'similarity']);
+    expect((body.relationToMe as unknown as { connected: boolean }).connected).toBe(false);
     expect(body.relationToMe.isMember).toBe(true);
     expectClose(body.relationToMe.similarity, 1 / 4);
 
@@ -168,16 +171,12 @@ describe('POST /api/v1/peer-groups 正常系（PG-2-01・PG-2-02・PG-2-09）', 
     expect(row.rows).toEqual([{ name: '新しい会', purpose: '一行目\n二行目' }]);
   });
 
-  it('PG-2: 同じ name・purpose・interfaceIds で2回作ると、どちらも 201 で id が異なる（名前の重複は断らない）（PG-2-09）', async () => {
+  // Sprint 3 で置き換え（FB2-1-01）: 2回目は 409 PEER_GROUP_NAME_TAKEN。詳しくは peer-groups-name.test.ts
+  it('PG-2: 同じ name・purpose・interfaceIds で2回作ると、1回目は 201、2回目は 409 PEER_GROUP_NAME_TAKEN（Sprint 3 の FB2-1-01 で置き換え）（PG-2-09）', async () => {
     const { a, cookie } = await asA();
     const r1 = await post(a, cookie, validBody());
-    const r2 = await post(a, cookie, validBody());
     expect(r1.status).toBe(201);
-    expect(r2.status).toBe(201);
-    const b1 = (await r1.json()) as PeerGroupDetail;
-    const b2 = (await r2.json()) as PeerGroupDetail;
-    expect(b1.id).not.toBe(b2.id);
-    expect(b1.name).toBe(b2.name);
+    await expectError(await post(a, cookie, validBody()), 409, 'PEER_GROUP_NAME_TAKEN');
   });
 });
 

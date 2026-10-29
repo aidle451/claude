@@ -1,5 +1,6 @@
 // 図の人を一覧で選ぶ（graph.md §2.6）。キャンバスを使わずにキーボードと読み上げで同じ人を選べるようにする
 import type { NetworkGroup, NetworkNode } from '@scb/shared';
+import { degreeLabel } from '../detail/labels';
 import { type Center, type GraphPhase, hopHeading, peopleSummary } from '../graph/view-text';
 import { DETAIL_TITLE_ID } from './focus-targets';
 
@@ -12,12 +13,25 @@ type Props = {
   center: Center;
   selfId: string;
   selectedId: string | null;
+  /** 図に接続の線があるか（ピアグループの段の補足の最後の文を替える。graph.md §8.2） */
+  hasConnections: boolean;
   open: boolean;
   onToggle: (open: boolean) => void;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
 };
 
-export function PeopleList({ phase, nodes, groups, center, selfId, selectedId, open, onToggle, onSelect }: Props) {
+export function PeopleList({
+  phase,
+  nodes,
+  groups,
+  center,
+  selfId,
+  selectedId,
+  hasConnections,
+  open,
+  onToggle,
+  onSelect,
+}: Props) {
   const others = nodes.filter((n) => n.hop !== 0);
   const summary = peopleSummary(phase, others.length, phase === 'ok' ? groups.length : 0);
   const selectPeer = (id: string, name: string) => onSelect('peer', id, name);
@@ -53,6 +67,7 @@ export function PeopleList({ phase, nodes, groups, center, selfId, selectedId, o
               <GroupSection
                 groups={groups}
                 selectedId={selectedId}
+                hasConnections={hasConnections}
                 onSelect={(id, name) => onSelect('group', id, name)}
               />
             )}
@@ -91,7 +106,7 @@ function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
                     {n.name}
                     {n.id === selfId ? '（あなた）' : ''}
                   </span>{' '}
-                  <span className="person-option__sub">つながり {n.degree}人</span>
+                  <span className="person-option__sub">つながり {degreeLabel(n.degree)}</span>
                 </button>
                 {/* 選んだ行から Tab 1回で詳細へ移れるようにする（一覧が長くても残りの行を送らずに済む） */}
                 {selected && (
@@ -111,15 +126,19 @@ function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
 type GroupSectionProps = {
   groups: readonly NetworkGroup[];
   selectedId: string | null;
+  hasConnections: boolean;
   onSelect: (id: string, name: string) => void;
 };
 
 /** 一覧のピアグループの段（graph.md §2.6.1）。人の段の後に置き、行の文字でも人と見分けられるようにする */
-function GroupSection({ groups, selectedId, onSelect }: GroupSectionProps) {
+function GroupSection({ groups, selectedId, hasConnections, onSelect }: GroupSectionProps) {
   return (
     <section className="graph-people__group">
       <h3 className="graph-people__title">ピアグループ（{groups.length}個）</h3>
-      <p className="graph-people__hint">輪には数えません。メンバーと点線で結んでいます。</p>
+      <p className="graph-people__hint">
+        輪には数えません。四角の大きさは接続の数です（円とは大きさの決め方が違います）。
+        {hasConnections ? 'メンバーと点線で、接続した相手と実線で結んでいます。' : 'メンバーと点線で結んでいます。'}
+      </p>
       <ul className="person-list">
         {groups.map((g) => {
           const selected = g.id === selectedId;
@@ -134,7 +153,10 @@ function GroupSection({ groups, selectedId, onSelect }: GroupSectionProps) {
               >
                 <span className="shape-icon shape-icon--group" aria-hidden="true" />
                 <span className="person-option__name">{g.name}</span>{' '}
-                <span className="person-option__sub">ピアグループ・メンバー {g.memberCount}人</span>
+                {/* 多さ（接続の数）は四角の大きさと同じ情報。0 も出す（graph.md §8.2） */}
+                <span className="person-option__sub">
+                  ピアグループ・メンバー {g.memberCount}人・接続 {g.degree}
+                </span>
               </button>
               {selected && (
                 <a href={`#${DETAIL_TITLE_ID}`} className="person-option__jump">

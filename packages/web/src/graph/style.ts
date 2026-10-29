@@ -7,9 +7,28 @@ import type { GraphTokens } from './tokens';
 /** 名前を隠すクラス（graph/labels.ts が付け外しする。graph-style.md §6.1） */
 export const LABEL_HIDDEN_CLASS = 'label-hidden';
 
-export type GraphStyleRule = { selector: string; style: Record<string, string | number | readonly number[]> };
+/** 線の太さを、もとの太さ（data の width）に足して求める関数（注目の線。data に項目を足さないため） */
+type EdgeWidthFn = (edge: { data: (name: string) => unknown }) => number;
 
-export function buildGraphStyle(t: GraphTokens): GraphStyleRule[] {
+export type GraphStyleRule = {
+  selector: string;
+  style: Record<string, string | number | readonly number[] | EdgeWidthFn>;
+};
+
+/** 図の動きの設定（graph-style.md §11.3。Cytoscape.js は CSS の @media を読めないため、アプリが読んで渡す） */
+export type GraphStyleOptions = { reducedMotion: boolean };
+
+function widthPlus(extra: number): EdgeWidthFn {
+  return (edge) => Number(edge.data('width')) + extra;
+}
+
+export function buildGraphStyle(
+  t: GraphTokens,
+  options: GraphStyleOptions = { reducedMotion: false },
+): GraphStyleRule[] {
+  // 太さの移り変わりは脈打つ1回の半分（750ms。§11.4 の 8d の 0.75秒）。動きを減らす時は 0。
+  // Cytoscape.js は単位の無い数をミリ秒として読むので、秒に直さずミリ秒の数で渡す
+  const transitionMs = options.reducedMotion ? 0 : t.highlightPulseMs / 2;
   return [
     {
       selector: 'node',
@@ -94,6 +113,24 @@ export function buildGraphStyle(t: GraphTokens): GraphStyleRule[] {
         'z-index': 5,
       },
     },
+    // 接続の線（8b。Sprint 3）。申請と承認でできた線なのでつながりと同じ実線。8a の後に置き、点線が混ざらない
+    {
+      selector: 'edge[?isGroupConnection], edge[?isGroupGroupConnection]',
+      style: { 'line-style': 'solid', 'line-color': t.colorGroupConnection, 'z-index': 10 },
+    },
+    // 注目の線・控えめの線（8c〜8e。§11.4）。模様（line-style）は書かず、種類の見分けを残す
+    { selector: 'edge.is-dim-edge', style: { 'line-color': t.colorGraphDim } },
+    {
+      selector: 'edge.is-focus-edge',
+      style: {
+        'line-color': t.colorGraphHighlight,
+        width: widthPlus(t.highlightExtra),
+        'z-index': 15,
+        'transition-property': 'width',
+        'transition-duration': transitionMs,
+      },
+    },
+    { selector: 'edge.is-focus-edge.is-pulse', style: { width: widthPlus(t.highlightPulse) } },
     {
       selector: 'node.ring-guide',
       style: {

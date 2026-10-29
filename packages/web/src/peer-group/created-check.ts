@@ -28,7 +28,7 @@ export function findCreatedGroup(
 }
 
 /** 「作れたか確かめる」の結果の文（name は送った名前） */
-export function createdCheckText(check: CreatedCheck, name: string): string {
+export function createdCheckText(check: CreatedCheck, name: string, nameTaken = false): string {
   switch (check) {
     case 'idle':
       return '';
@@ -37,6 +37,10 @@ export function createdCheckText(check: CreatedCheck, name: string): string {
     case 'found':
       return `「${name}」は作れていました。もう一度「作る」を押す必要はありません。入力は「やめる」で閉じられます。`;
     case 'not-found':
+      // 409（同じ名前がある）の後なら「作れていない・もう一度作る」は誤り（押すとまた 409）なので文を替える（peer-group.md §7.5）
+      if (nameTaken) {
+        return `「${name}」は、あなたが作ったピアグループではありませんでした（同じ名前のピアグループがほかにあります）。名前を変えて、もう一度「作る」を押してください。`;
+      }
       return `「${name}」は見つかりませんでした。作れていないようです。直前まで接続できなかった時は、少し待ってからもう一度確かめてください。それでも見つからない時は、もう一度「作る」を押してください（入力はそのまま残っています）。`;
     case 'failed':
       return 'まだ確かめられません（つながりの図を読み込めませんでした）。作れていることもあるので、「作る」はまだ押さずに、少し時間をおいてから、もう一度「作れたか確かめる」を押してください。';

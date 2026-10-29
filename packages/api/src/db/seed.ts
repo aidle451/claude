@@ -1,5 +1,6 @@
 // ダミーデータの投入（data-model §4.4）
-// 業務10テーブルを空にしてから入れ直すので、何度実行しても同じ状態になる
+// 業務14テーブルを空にしてから入れ直すので、何度実行しても同じ状態になる。
+// 接続・接続の申請・賛否（Sprint 3 の4テーブル）は入れない（デモはその場で申請する。data-model §4.2）
 import { randomUUID } from 'node:crypto';
 import type { Db } from './client';
 import {
@@ -30,6 +31,8 @@ export type SeedSummary = {
 };
 
 const HOUR_MS = 60 * 60 * 1000;
+/** 返事待ちの申請どうしの日時の間隔（誘いの1時間前より後に収まる） */
+const REQUEST_STEP_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** 名前から id を引く。シードの参照切れはデータの誤りなので、すぐ分かるよう例外にする */
@@ -57,11 +60,15 @@ function buildRows(data: SeedData, seededAt: number) {
     const [peerA, peerB] = [peerId(x), peerId(y)].sort();
     return { peerA: peerA!, peerB: peerB! };
   });
-  const requestRows = data.pendingRequests.map((r) => ({
+  // 申請の id・日時はここで決める（届いた申請のお知らせから同じ id・日時を参照するため。data-model §4.5）。
+  // 日時は全グループの作成と誘いより後で、互いに異なる（お知らせの並び順を決まった順にするため）
+  const requestRows = data.pendingRequests.map((r, i) => ({
+    id: randomUUID(),
     fromPeerId: peerId(r.from),
     toPeerId: peerId(r.to),
     message: r.message,
     status: 'pending' as const,
+    createdAt: new Date(seededAt - (data.pendingRequests.length - i) * REQUEST_STEP_MS),
   }));
 
   // 作った人はメンバーの先頭に置く約束（加わった日時を作成日時にそろえるため。data-model §2.9）。
@@ -184,7 +191,32 @@ export async function seed(db: Db): Promise<SeedSummary> {
       // 返事待ちは未読（デモの主役の未読1件）、返事済みは既読
       readAt: i.status === 'pending' ? null : rows.respondedAt,
     }));
-    const noticeRows = [...rows.createdNoticeRows, ...invitationNoticeRows];
+    // 辞退済みの誘いは、誘った本人へ結果のお知らせ（既読。FB2-3-04）。日時は辞退した時刻
+    const invitationResultRows = invitationRows
+      .filter((i) => i.status !== 'pending')
+      .map((i) => ({
+        recipientPeerId: i.fromPeerId,
+        kind: 'group_invitation_declined' as const,
+        groupId: i.groupId,
+        actorPeerId: i.toPeerId,
+        invitationId: i.id,
+        createdAt: rows.respondedAt,
+        readAt: rows.respondedAt,
+      }));
+    // 返事待ちの申請は、受け手へ届いた申請のお知らせ（未読。返事をするまで既読にならない。data-model §4.3）
+    const requestNoticeRows = rows.requestRows.map((r) => ({
+      recipientPeerId: r.toPeerId,
+      kind: 'connection_request' as const,
+      actorPeerId: r.fromPeerId,
+      connectionRequestId: r.id,
+      createdAt: r.createdAt,
+    }));
+    const noticeRows = [
+      ...rows.createdNoticeRows,
+      ...invitationNoticeRows,
+      ...invitationResultRows,
+      ...requestNoticeRows,
+    ];
     await tx.insert(notifications).values(noticeRows);
     return noticeRows.length;
   });

@@ -9,10 +9,10 @@ import { fetchNetwork } from '../api/peers';
 import { useRequestTracker } from '../hooks/useRequestTracker';
 import { type CreatedCheck, findCreatedGroup } from '../peer-group/created-check';
 import type { GroupDraft } from '../peer-group/form';
-import { type SubmitError, submitErrorOf } from '../peer-group/submit-result';
+import { type SubmitError, isNameTaken, nameTakenErrorOf, submitErrorOf } from '../peer-group/submit-result';
 import type { ApiGuard } from './api-guard';
 
-export const EMPTY_DRAFT: GroupDraft = { name: '', purpose: '', interfaceIds: [] };
+const EMPTY_DRAFT: GroupDraft = { name: '', purpose: '', interfaceIds: [] };
 
 type Options = {
   guard: ApiGuard;
@@ -53,6 +53,8 @@ export function useGroupCreate({ guard, selfId, onCreated, onFailed, beginSelfNe
   const [createdCheck, setCreatedCheck] = useState<CreatedCheck>('idle');
   // 確かめている間の2回目の押下を、次の描画を待たずに止める（要求は1回）
   const checkingRef = useRef(false);
+  // 直前の送信が「作れたかどうか分からない」失敗だった時の、送った名前（名前の重複の出し分け。peer-group.md §7.5）
+  const lastUnknownNameRef = useRef<string | null>(null);
   // 作るの送信。画面を離れた（ログアウトした）後に届いた応答を捨てるためだけに使う（§2.6.1 の補足）
   const createRequests = useRequestTracker();
   // 「作れたか確かめる」。次に「作る」を押した後・画面を離れた後に届いた応答を捨てる
@@ -93,13 +95,18 @@ export function useGroupCreate({ guard, selfId, onCreated, onFailed, beginSelfNe
       if (!isCurrent()) return;
       finish();
       if (!isUnauthorized(err)) {
-        setSubmitError(submitErrorOf(err, body.name));
+        const failed = isNameTaken(err)
+          ? nameTakenErrorOf(err, body.name, lastUnknownNameRef.current === body.name)
+          : submitErrorOf(err, body.name);
+        lastUnknownNameRef.current = failed.unknownResult && !failed.nameTaken ? body.name : null;
+        setSubmitError(failed);
         onFailed(err, body.name);
       }
       return;
     }
     if (!isCurrent()) return;
     finish();
+    lastUnknownNameRef.current = null;
     // 届いた時の表示によらず下書きを捨てる（§2.9）
     setDraft(EMPTY_DRAFT);
     onCreated(group);

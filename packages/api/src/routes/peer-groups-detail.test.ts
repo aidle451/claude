@@ -63,13 +63,14 @@ async function detail(as: GName, groupId: string): Promise<PeerGroupDetail> {
 }
 
 describe('GET /api/v1/peer-groups/{id}（PG-5-01・PG-5-02）', () => {
-  it('PG-5: C でログインして P → 200、ちょうど9項目。interfaces は t1 → t3、createdBy は A、memberCount 2、members [A, B]、relationToMe {isMember: false, similarity: 0}（PG-5-01）', async () => {
+  it('PG-5: C でログインして P → 200、ちょうど11項目（Sprint 3 で読み替え）。interfaces は t1 → t3、createdBy は A、memberCount 2、members [A, B]、relationToMe {isMember: false, similarity: 0}（PG-5-01）', async () => {
     const res = await getGroup('C', gp.P);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
     const d = (await res.json()) as PeerGroupDetail;
     expect(Object.keys(d).sort()).toEqual(
       [
+        'connectionRequests',
         'createdAt',
         'createdBy',
         'id',
@@ -77,6 +78,7 @@ describe('GET /api/v1/peer-groups/{id}（PG-5-01・PG-5-02）', () => {
         'memberCount',
         'members',
         'name',
+        'pendingInvitations',
         'purpose',
         'relationToMe',
       ].sort(),
@@ -93,7 +95,7 @@ describe('GET /api/v1/peer-groups/{id}（PG-5-01・PG-5-02）', () => {
     expect(d.memberCount).toBe(2);
     expect(d.members).toEqual([g.summary.A, g.summary.B]);
     for (const m of d.members) expect(Object.keys(m).sort()).toEqual(['affiliation', 'id', 'name', 'subnet']);
-    expect(d.relationToMe).toEqual({ isMember: false, similarity: 0 });
+    expect(d.relationToMe).toEqual({ isMember: false, similarity: 0, connected: false });
   });
 
   it('PG-5: A で P → {isMember: true, similarity: 2/3}、B で P → {true, 1/3}、D で P → {false, 2/3}（メンバーでなくても似ている度を返す。誤差 1e-9）（PG-5-02）', async () => {
@@ -104,7 +106,7 @@ describe('GET /api/v1/peer-groups/{id}（PG-5-01・PG-5-02）', () => {
     ];
     for (const [as, isMember, sim] of cases) {
       const d = await detail(as, gp.P);
-      expect(Object.keys(d.relationToMe).sort(), as).toEqual(['isMember', 'similarity']);
+      expect(Object.keys(d.relationToMe).sort(), as).toEqual(['connected', 'isMember', 'similarity']);
       expect(d.relationToMe.isMember, as).toBe(isMember);
       expectClose(d.relationToMe.similarity, sim);
     }

@@ -16,6 +16,10 @@ const UNDEFINED: [string, string][] = [
   ['GET', `/api/v1/group-invitations/${ANY_ID}/accept`],
   ['GET', '/api/v1/notifications/read'],
   ['DELETE', '/api/v1/notifications'],
+  // Sprint 3 で足したパス（sprint-3.md の読み替えの表の PG-2-10。同じテストに足す）
+  ['GET', '/api/v1/connection-requests'],
+  ['GET', `/api/v1/group-connection-requests/${ANY_ID}`],
+  ['GET', `/api/v1/connection-requests/${ANY_ID}/accept`],
 ];
 
 let testDb: Awaited<ReturnType<typeof createTestDb>>;
@@ -36,7 +40,7 @@ afterAll(async () => {
 });
 
 describe('Sprint 2 のパスの未対応メソッド（PG-2-10）', () => {
-  it('PG-2: Cookie なしで7つの組 → すべて 404 NOT_FOUND（本文ちょうど）、Set-Cookie なし（401 にならない）（PG-2-10）', async () => {
+  it('PG-2: Cookie なしで10の組（Sprint 3 で3つ足した） → すべて 404 NOT_FOUND（本文ちょうど）、Set-Cookie なし（401 にならない）（PG-2-10）', async () => {
     const a = makeApp({ db: testDb.db });
     for (const [method, path] of UNDEFINED) {
       const res = await call(a, path, { method });
@@ -46,7 +50,7 @@ describe('Sprint 2 のパスの未対応メソッド（PG-2-10）', () => {
     }
   });
 
-  it('PG-2: A でログイン済みの Cookie を付けても7つの組 → すべて 404 NOT_FOUND（本文ちょうど）、Set-Cookie なし（PG-2-10）', async () => {
+  it('PG-2: A でログイン済みの Cookie を付けても10の組（Sprint 3 で3つ足した） → すべて 404 NOT_FOUND（本文ちょうど）、Set-Cookie なし（PG-2-10）', async () => {
     const a = makeApp({ db: testDb.db });
     const cookie = await login(a, g.id.A);
     for (const [method, path] of UNDEFINED) {

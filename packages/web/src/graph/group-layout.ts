@@ -7,7 +7,7 @@ import { type Box, BoxIndex, overlaps } from './box-index';
 import { labelVisibility } from './labels';
 import { type Hop, ringRadius } from './layout';
 import type { GraphScale } from './scale';
-import { nodeSize } from './size';
+import { groupSize } from './size';
 import { GRAPH_TOKENS } from './tokens';
 
 /** 置き方の計算に使う人の形（toGraphElements の人のノードから作る） */
@@ -121,7 +121,7 @@ function fewer(a: Counted, b: Counted | null): boolean {
   return b === null || a.n < b.n || (a.n === b.n && before(a, b));
 }
 
-/** メンバー（範囲内）の位置の平均。線が無いグループ（API では起きない）は原点 */
+/** 目標（範囲内のメンバーと接続しているピアの位置の平均。§10.3）。線が無いグループ（API では起きない）は原点 */
 function memberCenter(members: readonly LayoutPerson[]): { x: number; y: number } {
   if (members.length === 0) return { x: 0, y: 0 };
   return {
@@ -185,8 +185,9 @@ export type GroupPlacement = { x: number; y: number; labelRoom: boolean };
  * 輪をまたぐかは点の大きさだけで決まるので、格子の点ごとに覚えて同じ大きさのグループで使い回す
  */
 export function groupPositions(
-  groups: readonly { id: string; name: string; memberCount: number }[],
-  memberships: readonly { group: string; peer: string }[],
+  groups: readonly { id: string; name: string; degree: number }[],
+  /** 所属と接続（ピアとグループ）の線。目標を決めるのに使う（同じピアは重ねて数えない。graph-style.md §10.3） */
+  lines: readonly { group: string; peer: string }[],
   persons: readonly LayoutPerson[],
   scale: GraphScale,
   canvas: { width: number; height: number },
@@ -226,11 +227,10 @@ export function groupPositions(
 
   const result = new Map<string, GroupPlacement>();
   for (const g of groups) {
-    const size = nodeSize(g.memberCount, false, scale.node);
-    const members = memberships
-      .filter((m) => m.group === g.id)
-      .map((m) => byId.get(m.peer))
-      .filter((p): p is LayoutPerson => p !== undefined);
+    // 四角の一辺は要素（toGroupElements）と同じ式（graph-style.md §10.6.1）
+    const size = groupSize(g.degree, scale.node);
+    const peerIds = new Set(lines.filter((m) => m.group === g.id).map((m) => m.peer));
+    const members = [...peerIds].map((id) => byId.get(id)).filter((p): p is LayoutPerson => p !== undefined);
     const target = memberCenter(members);
     let memo = ringMemo.get(size);
     if (!memo) {

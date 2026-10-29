@@ -13,6 +13,13 @@ async function dropLeftoverTestTriggers(pool: pg.Pool): Promise<void> {
   await pool.query(
     "DO $$ BEGIN IF to_regclass('notifications') IS NOT NULL THEN DROP TRIGGER IF EXISTS scb_test_fail_notifications ON notifications; END IF; END $$",
   );
+  // Sprint 3: つながり・ピアとグループの接続の insert を失敗させるトリガー（test/sprint3.ts の failInsert）
+  await pool.query(
+    "DO $$ BEGIN IF to_regclass('connections') IS NOT NULL THEN DROP TRIGGER IF EXISTS scb_test_fail_connections ON connections; END IF; END $$",
+  );
+  await pool.query(
+    "DO $$ BEGIN IF to_regclass('peer_group_connections') IS NOT NULL THEN DROP TRIGGER IF EXISTS scb_test_fail_pg_connections ON peer_group_connections; END IF; END $$",
+  );
   await pool.query('DROP FUNCTION IF EXISTS scb_test_fail_insert()');
   // reset が1つのトランザクションであることのテスト（db.test.ts）が peers に置く DELETE のトリガー。
   // 残っていると、各テストの最初の reset が毎回失敗し、DB を使うテストのほぼ全部が落ちる

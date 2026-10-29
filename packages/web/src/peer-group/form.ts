@@ -75,7 +75,3 @@ export function validateGroupForm(draft: GroupDraft, catalog: CatalogState): Gro
   const focus: GroupFormFocus | null = name !== null ? 'name' : purpose !== null ? 'purpose' : interfaceFocus;
   return { errors: { name, purpose, interfaces }, focus };
 }
-
-// 「作れたか確かめる」の判定は created-check.ts に置いた（決まりを1か所にまとめるため。コードレビュー C2 提案2）。
-// 判定のテスト（created-check.test.ts）はここから読むので、同じ名前で書き出し続ける
-export { findCreatedGroup } from './created-check';

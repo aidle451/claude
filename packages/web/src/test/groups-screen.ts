@@ -107,9 +107,17 @@ export async function findDetailHeading(name: string): Promise<HTMLElement> {
   return within(detailPane()).findByRole('heading', { level: 3, name: new RegExp(name) });
 }
 
-/** 選択中の行（graph.md §2.4） */
+/**
+ * 選択中の行（graph.md §2.4）のうち、Sprint 1・2 の selectionLine の文の所。
+ * Sprint 3 で行の後ろに注目の説明（.graph-selection__hint。graph.md §8.6）が付くので、その部分を除いて返す（読み替え。説明の全文は
+ * connect-screen.ts の selectionFullText と App.graph-s3.test.tsx の UR3-1-24 で確かめる）
+ */
 export function selectionLineText(): string {
-  return text(graphPane().querySelector('.graph-selection'));
+  const el = graphPane().querySelector('.graph-selection');
+  if (!el) return '';
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('.graph-selection__hint').forEach((h) => h.remove());
+  return text(copy);
 }
 
 /** 「仲間を誘う」の <details>（peer-group.md §3.3・§4） */

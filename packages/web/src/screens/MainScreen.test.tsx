@@ -84,7 +84,10 @@ describe('MainScreen の中心の保持（S1-4-10・S1-4-11）', () => {
     view.rerender(<MainScreen me={ME} guard={makeGuard()} />);
     await waitShortly();
     expect(await findDetailName('sato')).toBeTruthy();
-    expect(text(graphPane().querySelector('.graph-selection'))).toBe(`${NAME.sato}さんを選んでいます`);
+    // Sprint 3 の読み替え: 注目の説明（.graph-selection__hint）を除いた所で比べる（graph.md §8.6）
+    const line = graphPane().querySelector('.graph-selection')!.cloneNode(true) as HTMLElement;
+    line.querySelectorAll('.graph-selection__hint').forEach((h) => h.remove());
+    expect(text(line)).toBe(`${NAME.sato}さんを選んでいます`);
   });
 
   it('S1-4: 自分を中心に戻す操作は guard の作り直しの後も使え、自分の network を呼んで中心が戻る（S1-4-11）', async () => {

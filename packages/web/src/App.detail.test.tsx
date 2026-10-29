@@ -58,7 +58,8 @@ describe('詳細の表示（S1-3-20）', () => {
     expect(ddOf('サブネット')).toBe(d.subnet);
     expect(ddOf('地域')).toBe(d.area);
     expect(ddOf('自己紹介')).toBe(d.bio);
-    expect(ddOf('つながり')).toBe(`直接 ${d.degree}人`);
+    // Sprint 3 の読み替え（S1-3-20。detail-pane.md §9.4）: dt「つながりの多さ」と dd の数（補足「人とのつながりと、…」が続く）
+    expect(ddOf('つながりの多さ')).toMatch(new RegExp(`^${d.degree}(\\s|$)`));
     // インターフェースは種別（思い・技術・活動）の項目名の下に出る
     expect(ddOf('思い')).toContain('地域を元気にしたい');
     expect(ddOf('技術')).toContain('データ分析');

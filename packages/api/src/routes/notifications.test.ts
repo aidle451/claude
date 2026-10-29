@@ -56,7 +56,7 @@ async function cookieOf(who: GName): Promise<string> {
 }
 
 /** who がグループを作り、id を返す */
-async function createGroup(who: GName, name: string): Promise<string> {
+async function createGroupForNotices(who: GName, name: string): Promise<string> {
   const res = await call(app(), '/api/v1/peer-groups', {
     method: 'POST',
     cookie: await cookieOf(who),
@@ -85,8 +85,8 @@ async function createdNoticeOf(who: GName, groupId: string): Promise<Notice> {
 }
 
 describe('GET /api/v1/notifications（PG-3-01・PG-3-03）', () => {
-  it('PG-3: A が N1 を作る → A 以外の6人それぞれに、ちょうど7項目のお知らせが1件（kind group_created・group {id, name, memberCount: 1}・actor A・invitation null・read false）、unreadCount 1（PG-3-01）', async () => {
-    const n1 = await createGroup('A', 'N1');
+  it('PG-3: A が N1 を作る → A 以外の6人それぞれに、ちょうど7項目のお知らせが1件（Sprint 3 の読み替え: invitation が無く actionRequired false。kind group_created・group {id, name, memberCount: 1}・actor A・read false）、unreadCount 1（PG-3-01）', async () => {
+    const n1 = await createGroupForNotices('A', 'N1');
     for (const who of G_NAMES.filter((n) => n !== 'A')) {
       const res = await call(app(), LIST, { cookie: await cookieOf(who) });
       expect(res.status, who).toBe(200);
@@ -96,7 +96,7 @@ describe('GET /api/v1/notifications（PG-3-01・PG-3-03）', () => {
       expect(body.notifications, who).toHaveLength(1);
       const n = body.notifications[0]!;
       expect(Object.keys(n).sort(), who).toEqual(
-        ['actor', 'createdAt', 'group', 'id', 'invitation', 'kind', 'read'].sort(),
+        ['actionRequired', 'actor', 'createdAt', 'group', 'id', 'kind', 'read'].sort(),
       );
       expect(n.id, who).toMatch(UUID_LOWER);
       expect(n.kind, who).toBe('group_created');
@@ -104,20 +104,21 @@ describe('GET /api/v1/notifications（PG-3-01・PG-3-03）', () => {
       expect(n.group, who).toEqual({ id: n1, name: 'N1', memberCount: 1 });
       expect(Object.keys(n.group).sort()).toEqual(['id', 'memberCount', 'name']);
       expect(n.actor, who).toEqual(g.summary.A);
-      expect(n.invitation, who).toBeNull();
+      expect(n, who).not.toHaveProperty('invitation');
+      expect((n as unknown as { actionRequired: boolean }).actionRequired, who).toBe(false);
       expect(n.read, who).toBe(false);
       expect(body.unreadCount, who).toBe(1);
     }
   });
 
   it('PG-3: 作った A 自身には届かない（notifications が空配列、unreadCount 0）（PG-3-01）', async () => {
-    await createGroup('A', 'N1');
+    await createGroupForNotices('A', 'N1');
     expect(await listOf('A')).toEqual({ notifications: [], unreadCount: 0 });
   });
 
   it('PG-3: A が N1、その後 B が N2 を作る → C の一覧は [N2, N1]（新しい順）、B の一覧は [N1] だけ（PG-3-03）', async () => {
-    const n1 = await createGroup('A', 'N1');
-    const n2 = await createGroup('B', 'N2');
+    const n1 = await createGroupForNotices('A', 'N1');
+    const n2 = await createGroupForNotices('B', 'N2');
     expect((await listOf('C')).notifications.map((n) => n.group.id)).toEqual([n2, n1]);
     expect((await listOf('B')).notifications.map((n) => n.group.id)).toEqual([n1]);
     expect((await listOf('A')).notifications.map((n) => n.group.id)).toEqual([n2]);
@@ -154,7 +155,7 @@ describe('GET /api/v1/notifications（PG-3-01・PG-3-03）', () => {
 
 describe('GET /me・POST /session の未読の件数（PG-3-02）', () => {
   it('PG-3: N1 の後、B の GET /me の unreadNotificationCount は 1、A は 0。B の POST /session の本文も同じ値。Me はちょうど3項目（PG-3-02）', async () => {
-    await createGroup('A', 'N1');
+    await createGroupForNotices('A', 'N1');
     const meB = (await (await call(app(), '/api/v1/me', { cookie: await cookieOf('B') })).json()) as Record<
       string,
       unknown
@@ -176,8 +177,8 @@ describe('GET /me・POST /session の未読の件数（PG-3-02）', () => {
 
 describe('POST /api/v1/notifications/read（PG-3-04〜PG-3-06）', () => {
   async function twoGroups() {
-    const n1 = await createGroup('A', 'N1');
-    const n2 = await createGroup('B', 'N2');
+    const n1 = await createGroupForNotices('A', 'N1');
+    const n2 = await createGroupForNotices('B', 'N2');
     const c1 = await createdNoticeOf('C', n1);
     const c2 = await createdNoticeOf('C', n2);
     return { n1, n2, c1, c2 };
@@ -364,7 +365,7 @@ describe('お知らせの 401・503（PG-3-09）', () => {
 
 describe('読んだ時点の人数（PG-3-10）', () => {
   it('PG-3: A が N1 を作り B を誘い、B が承認 → C の N1 のお知らせの group.memberCount が 2（PG-3-10）', async () => {
-    const n1 = await createGroup('A', 'N1');
+    const n1 = await createGroupForNotices('A', 'N1');
     expect((await createdNoticeOf('C', n1)).group.memberCount).toBe(1);
     const inv = await call(app(), `/api/v1/peer-groups/${n1}/invitations`, {
       method: 'POST',

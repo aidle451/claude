@@ -1,41 +1,59 @@
-// お知らせ（notifications.md）。詳細のペインに一覧を出し、表示した直後に返事待ちの誘い以外の未読を既読にする。
-// 開くたびに作り直す（MainScreen が key を替える）ので、一覧の取得・既読の一連の要求の世代はこの部品の中で数える。
-// 件数の表示は MainScreen が1つの世代で持つ（beginCount で「後から始めた要求の応答」だけを使う）
-import { ERROR_CODE, type GroupInvitation, type Me, type Notification, type PeerGroupSummary } from '@scb/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiClientError, isUnauthorized } from '../api/client';
+// お知らせ（notifications.md §8）。詳細のペインに一覧を出す。1件ずつ折りたたみ、開いた1件だけを既読にする。
+// 開くたびに作り直す（MainScreen が key を替える）ので、一覧の取得の世代はこの部品の中で数える。
+// 件数の表示は MainScreen が1つの世代で持つ（beginCount で「後から始めた要求の応答」だけを使う）。
+// 30秒ごとの取り直し（§8.5）は MainScreen の時計から、一覧を出している間だけ pollRef の関数を呼んでもらう
+import {
+  type ConnectionRequest,
+  ERROR_CODE,
+  type GroupConnectionRequest,
+  type GroupInvitation,
+  type Me,
+  type Notification,
+} from '@scb/shared';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isUnauthorized } from '../api/client';
+import { respondToConnectionRequest, respondToGroupConnectionRequest } from '../api/connections';
 import { respondToInvitation } from '../api/groups';
 import { fetchNotifications, markNotificationsRead } from '../api/notifications';
 import { fetchMe } from '../api/session';
 import { StatusView } from '../components/StatusView';
-import { statusFromError } from '../connection-status';
+import { type ActionError, errorCode, plainError, retryLaterError } from '../connections/action-error';
 import { useRequestTracker } from '../hooks/useRequestTracker';
 import { LOADING, type LoadState, RETRY_HINT, RETRY_LABEL, toErrorLoad } from '../load-state';
-import { idsToMarkRead, isPendingInvitation, noticeView } from '../notifications/view';
+import { applyReply, hasFreshNotices, shouldMarkReadOnOpen } from '../notifications/view';
 import type { ApiGuard } from './api-guard';
 import { focusDetailTitle } from './focus-targets';
-
-type Answer = 'accept' | 'decline';
+import { NoticeItem, type NoticeOpenTarget, type ReplyChoice } from './NoticeItem';
 
 /** 項目ごとの返事の状態（送信中・エラー）。一覧を取り直しても同じお知らせの id に残す */
-type ItemState = { busy: Answer | null; error: { message: string; hint: string | null } | null };
+export type NoticeItemState = { busy: ReplyChoice | null; error: ActionError | null };
+
+/** 30秒ごとの取り直しの口（一覧を出していない時は false を返し、時計は GET /me を呼ぶ） */
+export type NoticesPoll = () => Promise<boolean>;
 
 type Props = {
   guard: ApiGuard;
+  /** ログイン中の自分（端・きっかけの人が自分なら「あなた」と書く） */
+  selfId: string;
   /** 件数の要求を1つ始める。戻り値の関数に応答の件数を渡すと、まだ最新の要求なら件数の表示に使う */
   beginCount: () => (count: number) => void;
-  /** 誘いを承認した（図を静かに取り直す。graph.md §4.2） */
-  onAccepted: () => void;
-  onOpenGroup: (group: PeerGroupSummary) => void;
+  /** つながり・接続・グループへの参加ができた（図を静かに取り直す。graph.md §4.2・§8.3） */
+  onConnected: () => void;
+  onOpenGroup: (group: NoticeOpenTarget) => void;
+  onOpenPeer: (peer: NoticeOpenTarget) => void;
   onClose: () => void;
   /**
    * 詳細のペインの表示の読み上げを1つ始める（読み込みを始める時に呼ぶ）。戻り値の関数に文を渡すと、
    * 始めた後に作るの結果の読み上げが入っていなければ読み上げに使う（peer-group.md §2.6.1 (3)）
    */
   beginAnnounce: () => (text: string) => void;
+  /** 30秒ごとの取り直しの口を差し込む所 */
+  pollRef?: RefObject<NoticesPoll | null>;
 };
 
-const READ_FAILED_NOTE = 'お知らせを既読にできませんでした。次にお知らせを開いた時に、もう一度既読にします。';
+const READ_FAILED_NOTE = 'お知らせを既読にできませんでした。閉じてからもう一度開くと、既読にし直します。';
+const PENDING_WITH_GROUP_HINT =
+  '先に、このピアグループとの接続の申請を取り消すか、申請が終わる（成立・不成立）のを待ってください。辞退はできます。';
 
 function statusElementId(noticeId: string): string {
   return `notice-status-${noticeId}`;
@@ -45,88 +63,110 @@ function shownMessage(unread: number): string {
   return `お知らせを表示しました。${unread > 0 ? `未読は ${unread}件です。` : '未読はありません。'}`;
 }
 
-/** 返事の応答で項目を替える（状態・人数。API が既読にしたので「未読」の印も外す） */
-function applyAnswer(list: Notification[], noticeId: string, res: GroupInvitation): Notification[] {
-  return list.map((n) =>
-    n.id === noticeId && n.invitation
-      ? {
-          ...n,
-          read: true,
-          invitation: { ...n.invitation, status: res.status },
-          group: { ...n.group, memberCount: res.group.memberCount },
-        }
-      : n,
-  );
+/** 誘いの返事の応答で項目を替える（状態・人数。API が既読にしたので「未読」の印も外す） */
+function applyInvitation(n: Notification, res: GroupInvitation): Notification {
+  if (
+    n.kind !== 'group_invitation' &&
+    n.kind !== 'group_invitation_accepted' &&
+    n.kind !== 'group_invitation_declined'
+  ) {
+    return n;
+  }
+  return {
+    ...n,
+    read: true,
+    actionRequired: false,
+    invitation: { ...n.invitation, status: res.status },
+    group: { ...n.group, memberCount: res.group.memberCount },
+  };
 }
 
-export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClose, beginAnnounce }: Props) {
+/** 返事の応答（誘い・ピアどうしの申請・接続の申請）を項目に当てる */
+type Reply =
+  | { api: 'invitation'; res: GroupInvitation }
+  | { api: 'request'; res: ConnectionRequest }
+  | { api: 'group-request'; res: GroupConnectionRequest };
+
+function applyAnyReply(n: Notification, reply: Reply): Notification {
+  return reply.api === 'invitation' ? applyInvitation(n, reply.res) : applyReply(n, reply.res);
+}
+
+export function NoticesView({
+  guard,
+  selfId,
+  beginCount,
+  onConnected,
+  onOpenGroup,
+  onOpenPeer,
+  onClose,
+  beginAnnounce,
+  pollRef,
+}: Props) {
   const [list, setList] = useState<LoadState<Notification[]>>(LOADING);
   // 一覧が届いた時刻（日時の「今年」の判定に使う。描画のたびに時計を読まない）
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [items, setItems] = useState<Record<string, ItemState>>({});
+  const [items, setItems] = useState<Record<string, NoticeItemState>>({});
+  // 開閉はお知らせの id ごとに持つ。無い id は最初の開閉（= actionRequired）で決める（§8.2）
+  const [openState, setOpenState] = useState<Record<string, boolean>>({});
+  // 新しいお知らせの案内（§8.5）。一度出したら、押すか開き直すまで残す
+  const [fresh, setFresh] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ id: string } | null>(null);
-  // 一覧の取得（開く・もう一度読み込む・409 の後の取り直し）と既読の一連の要求は、それぞれ最後に始めたものだけを使う
+  // 一覧の取得（開く・もう一度読み込む・409 の後・誘いの承認の後の取り直し）は最後に始めたものだけを使う
   const listRequests = useRequestTracker();
-  const readChains = useRequestTracker();
   // 送信中の2回目の操作を止める印（state は次の描画まで反映されないため ref でも持つ）
   const busyRef = useRef(new Set<string>());
+  // 既読の要求が応答待ちの項目（同じ項目をもう一度開いても重ねて送らない。§8.3）
+  const readPendingRef = useRef(new Set<string>());
   // 返事が成功した項目の結果と、成功した順の番号。一覧の取り直しの応答がその返事より前に読まれたものでも、
-  // 手元の結果を古い状態で上書きしないために使う（コードレビュー C1 提案）
-  const answersRef = useRef(new Map<string, { res: GroupInvitation; seq: number }>());
+  // 手元の結果を古い状態で上書きしないために使う
+  const answersRef = useRef(new Map<string, { reply: Reply; seq: number }>());
   const answerSeqRef = useRef(0);
-  // 進行中の既読の一連の要求（終わると解決する）。返事の後の GET /me は、これが終わってから送る
-  // （既読の書き込みより先に件数を読むと、自動で既読にした分を含む古い件数が残るため。コードレビュー C1 提案）
-  const readChainRef = useRef<Promise<void>>(Promise.resolve());
+  // 応答待ちの既読の要求。返事の後の GET /me は、これが終わってから送る
+  // （既読の書き込みより先に件数を読むと、既読にする前の多い件数が残るため。コードレビュー C1 提案2）
+  const readsRef = useRef(new Set<Promise<void>>());
+  // 表示中の一覧（取り直しの比べ方に使う。§8.5）
+  const shownRef = useRef<Notification[] | null>(null);
+  const mountedRef = useRef(true);
 
-  const markRead = useCallback(
-    async (notices: Notification[]) => {
-      const chunks = idsToMarkRead(notices);
-      if (chunks.length === 0) return;
-      const isCurrent = readChains.start();
-      for (let i = 0; i < chunks.length; i += 1) {
-        if (!isCurrent()) return;
-        // 件数の表示に使うのは、一連の要求の最後の応答だけ（notifications.md §3.1）
-        const setCount = i === chunks.length - 1 ? beginCount() : null;
-        try {
-          const res = await guard(markNotificationsRead(chunks[i]!));
-          if (setCount && isCurrent()) setCount(res.unreadCount);
-        } catch (err) {
-          // 失敗しても件数の表示は変えず、一覧はそのまま使える。残りは送らない（次に開いた時にもう一度既読にする）
-          if (isCurrent() && !isUnauthorized(err)) setReadFailed(true);
-          return;
-        }
-      }
-    },
-    [beginCount, guard, readChains],
-  );
+  useEffect(() => {
+    shownRef.current = list.kind === 'ok' ? list.data : null;
+  }, [list]);
 
-  /** 一覧を取る。quiet は 409 の後の取り直し（読み込み中を出さず、届いたら差し替える） */
+  /**
+   * 一覧を取る。quiet は 409 の後・誘いの承認の後の取り直し（読み込み中を出さず、届いたら差し替える）。
+   * focusAfter は差し替えでボタンが消えたらフォーカスを移す項目（§3.4）
+   */
   const load = useCallback(
     (quiet: boolean, focusAfter: string | null = null) => {
       const isCurrent = listRequests.start();
       const setCount = beginCount();
       // 読み込みを始めた時点で読み上げの順番を取る。届く前に作るの結果の読み上げが入ったら、それを上書きしない
-      const announce = beginAnnounce();
+      const announce = quiet ? null : beginAnnounce();
       const answeredBefore = answerSeqRef.current;
       guard(fetchNotifications()).then(
         (res) => {
           if (!isCurrent()) return;
           // 取り直しを始めた後に返事が成功した項目は、応答より手元の結果のほうが新しい
-          let data = res.notifications;
-          for (const [id, a] of answersRef.current) {
-            if (a.seq > answeredBefore) data = applyAnswer(data, id, a.res);
-          }
+          const data = res.notifications.map((n) => {
+            const a = answersRef.current.get(n.id);
+            return a && a.seq > answeredBefore ? applyAnyReply(n, a.reply) : n;
+          });
           setList({ kind: 'ok', data });
+          // 開閉は id ごとに保つ。新しく来た項目だけ最初の開閉（= actionRequired）にする（§8.2）
+          setOpenState((m) => {
+            const next = { ...m };
+            for (const n of data) if (next[n.id] === undefined) next[n.id] = n.actionRequired;
+            return next;
+          });
           setLoadedAt(new Date());
           setCount(res.unreadCount);
-          if (!quiet) announce(shownMessage(res.unreadCount));
+          announce?.(shownMessage(res.unreadCount));
           if (focusAfter !== null) {
             const item = data.find((n) => n.id === focusAfter);
-            // 差し替えで返事のボタンが消えたら、フォーカスはその項目の状態の文へ移す（§3.4）
-            if (item && !isPendingInvitation(item)) setFocusRequest({ id: focusAfter });
+            // 差し替えで返事のボタンが消えたら、フォーカスはその項目の状態の文へ移す
+            if (item && !item.actionRequired) setFocusRequest({ id: focusAfter });
           }
-          readChainRef.current = markRead(data);
         },
         (err: unknown) => {
           if (!isCurrent() || isUnauthorized(err)) return;
@@ -135,7 +175,7 @@ export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClos
         },
       );
     },
-    [beginAnnounce, beginCount, guard, listRequests, markRead],
+    [beginAnnounce, beginCount, guard, listRequests],
   );
 
   // 開いた時に1回だけ取る（もう一度「お知らせ」を押した時は、MainScreen がこの部品ごと作り直す）
@@ -146,69 +186,159 @@ export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClos
   useEffect(() => {
     loadRef.current(false);
   }, []);
-  useEffect(
-    () => () => {
-      // 閉じた後に届いた応答で、一覧も件数も書き換えない。既読の残りも送らない
-      listRequests.cancel();
-      readChains.cancel();
-    },
-    [listRequests, readChains],
-  );
-
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      // 閉じた後に届いた応答で、一覧も件数も書き換えない
+      mountedRef.current = false;
+      listRequests.cancel();
+    };
+  }, [listRequests]);
+
+  // 30秒ごとの取り直し（§8.5）。一覧を出している時だけ GET /notifications で比べ、一覧は差し替えない
+  useEffect(() => {
+    if (!pollRef) return;
+    pollRef.current = async () => {
+      const shown = shownRef.current;
+      if (shown === null) return false;
+      const setCount = beginCount();
+      try {
+        const res = await guard(fetchNotifications());
+        if (!mountedRef.current) return true;
+        setCount(res.unreadCount);
+        if (hasFreshNotices(shown, res.notifications, busyRef.current)) setFresh(true);
+      } catch {
+        // 失敗しても何も出さない（次の間隔でまた呼ぶ。401 は guard がログイン画面へ戻す）
+      }
+      return true;
+    };
+    return () => {
+      pollRef.current = null;
+    };
+  }, [beginCount, guard, pollRef]);
+
+  // フォーカスは描画と同じ時点で移す（useLayoutEffect）。useEffect だと、結果の文が画面に入った後、フォーカスが移るまでに
+  // 間が空くことがあり、その間は文だけ見えてフォーカスが元のまま（全件のテストで5回に1回落ちた原因。sprint-3-C1-dev-web-fix.md）
+  useLayoutEffect(() => {
     if (focusRequest !== null) document.getElementById(statusElementId(focusRequest.id))?.focus();
   }, [focusRequest]);
 
   function retry() {
     setList(LOADING);
+    setFresh(false);
     beginAnnounce()('');
     // 押したボタンが読み込み中に消えるので、ペインの見出しへ移す（errors.md §2.2）
     focusDetailTitle();
     load(false);
   }
 
-  function setItem(id: string, next: ItemState) {
+  function setItem(id: string, next: NoticeItemState) {
     setItems((m) => ({ ...m, [id]: next }));
   }
 
-  async function answer(n: Notification, choice: Answer) {
-    if (!n.invitation || busyRef.current.has(n.id)) return;
+  function isOpen(n: Notification): boolean {
+    return openState[n.id] ?? n.actionRequired;
+  }
+
+  /** 見出しの行を押した。閉じている未読の項目を開いた時だけ、その1件を既読にする（§8.3） */
+  function toggle(n: Notification) {
+    const opening = !isOpen(n);
+    setOpenState((m) => ({ ...m, [n.id]: opening }));
+    if (opening && shouldMarkReadOnOpen(n, readPendingRef.current)) {
+      const p = markRead(n.id);
+      readsRef.current.add(p);
+      void p.finally(() => readsRef.current.delete(p));
+    }
+  }
+
+  async function markRead(id: string) {
+    readPendingRef.current.add(id);
+    const setCount = beginCount();
+    try {
+      const res = await guard(markNotificationsRead([id]));
+      if (!mountedRef.current) return;
+      setList((l) =>
+        l.kind === 'ok' ? { kind: 'ok', data: l.data.map((n) => (n.id === id ? { ...n, read: true } : n)) } : l,
+      );
+      setCount(res.unreadCount);
+      setReadFailed(false);
+    } catch (err) {
+      // 未読の見た目と件数はそのまま。一覧の上の一文で伝える（エラー色・再試行のボタンは出さない。FB2-6-21）
+      if (mountedRef.current && !isUnauthorized(err)) setReadFailed(true);
+    } finally {
+      readPendingRef.current.delete(id);
+    }
+  }
+
+  /** 返事の成功の後: 件数を取り直す（手元で数え直さない）。失敗しても何も出さない */
+  function refreshCount() {
+    // 件数の世代は送る時に始める（応答待ちの既読や一覧の取り直しより後から始めた要求として扱う）
+    void Promise.allSettled([...readsRef.current]).then(() => {
+      if (!mountedRef.current) return;
+      const setCount = beginCount();
+      guard<Me>(fetchMe()).then(
+        (me) => setCount(me.unreadNotificationCount),
+        () => {},
+      );
+    });
+  }
+
+  async function reply(n: Notification, choice: ReplyChoice, target: { api: Reply['api']; id: string }) {
+    if (busyRef.current.has(n.id)) return;
     busyRef.current.add(n.id);
     setItem(n.id, { busy: choice, error: null });
     try {
-      const res = await guard(respondToInvitation(n.invitation.id, choice));
+      const done = await send(target, choice);
       answerSeqRef.current += 1;
-      answersRef.current.set(n.id, { res, seq: answerSeqRef.current });
-      setList((l) => (l.kind === 'ok' ? { kind: 'ok', data: applyAnswer(l.data, n.id, res) } : l));
+      answersRef.current.set(n.id, { reply: done, seq: answerSeqRef.current });
+      setList((l) =>
+        l.kind === 'ok' ? { kind: 'ok', data: l.data.map((x) => (x.id === n.id ? applyAnyReply(x, done) : x)) } : l,
+      );
       setItem(n.id, { busy: null, error: null });
+      // 返事をして返事が要らなくなっても開いたままにする（状態の文と「見る」が見える。§8.2）
+      setOpenState((m) => ({ ...m, [n.id]: true }));
       // 結果はフォーカスの移動だけで伝える（状態の文が読まれる。§3.4・§6）
       setFocusRequest({ id: n.id });
-      // 件数を取り直す。失敗しても件数の表示は変えず、何も出さない（401 だけはアプリ全体の規則）
-      // 進行中の既読の要求が終わってから送る（件数の世代はその時に始める）
-      void readChainRef.current.then(() => {
-        const setCount = beginCount();
-        guard<Me>(fetchMe()).then(
-          (me) => setCount(me.unreadNotificationCount),
-          () => {},
-        );
-      });
-      if (res.status === 'accepted') onAccepted();
+      if (isConnected(done)) onConnected();
+      // 誘いを承認した時は、加わったグループの返事待ちの接続の申請のお知らせが届くので一覧を静かに取り直す（PG-7-36）
+      if (done.api === 'invitation' && done.res.status === 'accepted') load(true);
+      // 件数は GET /me で取り直す（手元で数え直さない）。一覧の取り直しより後に始めて、こちらの件数を使う
+      refreshCount();
     } catch (err) {
       if (isUnauthorized(err)) return;
-      const message = statusFromError(err).message;
-      const code = err instanceof ApiClientError ? err.code : null;
-      const status = err instanceof ApiClientError ? err.status : 0;
-      if (code === ERROR_CODE.INVITATION_NOT_PENDING) {
-        // すでに返事をしている。一覧を取り直して最新の状態にし、その項目に message を残す（PG-4-23）
-        setItem(n.id, { busy: null, error: { message, hint: null } });
+      const { code } = errorCode(err);
+      if (
+        code === ERROR_CODE.INVITATION_NOT_PENDING ||
+        code === ERROR_CODE.REQUEST_NOT_PENDING ||
+        code === ERROR_CODE.ALREADY_VOTED
+      ) {
+        // すでに終わっている。一覧を取り直して最新の状態にし、その項目に message を残す（PG-4-23・S3-2-21）
+        setItem(n.id, { busy: null, error: plainError(err) });
         load(true, n.id);
         return;
       }
-      const hint = status === 403 || status === 404 ? null : 'しばらくしてから、もう一度押してください';
-      setItem(n.id, { busy: null, error: { message, hint } });
+      if (code === ERROR_CODE.PENDING_REQUEST_WITH_GROUP) {
+        // 項目は返事待ちのまま。取り直さない（PG-7-35 (2)）
+        setItem(n.id, { busy: null, error: { ...plainError(err), hint: PENDING_WITH_GROUP_HINT } });
+        return;
+      }
+      setItem(n.id, { busy: null, error: retryLaterError(err) });
     } finally {
       busyRef.current.delete(n.id);
     }
+  }
+
+  async function send(target: { api: Reply['api']; id: string }, choice: ReplyChoice): Promise<Reply> {
+    if (target.api === 'invitation') {
+      const res = await guard(respondToInvitation(target.id, choice === 'approve' ? 'accept' : 'decline'));
+      return { api: 'invitation', res };
+    }
+    if (target.api === 'request') {
+      const res = await guard(respondToConnectionRequest(target.id, choice === 'approve' ? 'accept' : 'decline'));
+      return { api: 'request', res };
+    }
+    const res = await guard(respondToGroupConnectionRequest(target.id, choice));
+    return { api: 'group-request', res };
   }
 
   return (
@@ -231,6 +361,16 @@ export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClos
       <p className="notice-view__note" role="status">
         {readFailed ? READ_FAILED_NOTE : ''}
       </p>
+      {fresh && list.kind === 'ok' && (
+        <div className="notice-view__fresh-row">
+          <p className="notice-view__fresh" role="status">
+            新しいお知らせが届いています。
+          </p>
+          <button type="button" className="button-sub" onClick={retry}>
+            読み込む
+          </button>
+        </div>
+      )}
       {list.kind === 'ok' && list.data.length === 0 && <p className="notice-view__empty">お知らせはまだありません。</p>}
       {list.kind === 'ok' && loadedAt !== null && list.data.length > 0 && (
         <ol className="notice-list" aria-label="お知らせの一覧（新しい順）">
@@ -239,9 +379,14 @@ export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClos
               key={n.id}
               notice={n}
               now={loadedAt}
+              selfId={selfId}
+              open={isOpen(n)}
               state={items[n.id] ?? { busy: null, error: null }}
-              onAnswer={(choice) => void answer(n, choice)}
-              onOpenGroup={() => onOpenGroup(n.group)}
+              statusId={statusElementId(n.id)}
+              onToggle={() => toggle(n)}
+              onReply={(choice, target) => void reply(n, choice, target)}
+              onOpenGroup={onOpenGroup}
+              onOpenPeer={onOpenPeer}
             />
           ))}
         </ol>
@@ -250,86 +395,7 @@ export function NoticesView({ guard, beginCount, onAccepted, onOpenGroup, onClos
   );
 }
 
-type ItemProps = {
-  notice: Notification;
-  now: Date;
-  state: ItemState;
-  onAnswer: (choice: Answer) => void;
-  onOpenGroup: () => void;
-};
-
-function NoticeItem({ notice, now, state, onAnswer, onOpenGroup }: ItemProps) {
-  const v = noticeView(notice, now);
-  const kind: string = notice.kind;
-  const busy = state.busy !== null;
-  const accepted = notice.invitation?.status === 'accepted';
-  return (
-    <li className="notice" data-kind={kind} data-unread={notice.read ? undefined : 'true'}>
-      <div className="notice__head">
-        {v.badges.map((b) => (
-          <span key={b} className={b === '未読' ? 'notice__badge notice__badge--unread' : 'notice__badge'}>
-            {b}
-          </span>
-        ))}
-        <span className="notice__kind">{v.kindLabel}</span>
-        <time className="notice__time" dateTime={notice.createdAt}>
-          {v.time}
-        </time>
-      </div>
-      <p className="notice__text">{v.text}</p>
-      {v.sub !== null && <p className="notice__sub">{v.sub}</p>}
-      {kind === 'group_invitation' && (
-        <div className="notice__result" role="alert">
-          {state.error && (
-            <>
-              <p className="notice__result-message">{state.error.message}</p>
-              {state.error.hint !== null && <p className="notice__result-hint">{state.error.hint}</p>}
-            </>
-          )}
-        </div>
-      )}
-      {v.actions && (
-        <div className="notice__actions">
-          {/* 送信中も disabled にしない（押したボタンからフォーカスが外れるため。app-shell.md §5） */}
-          <button
-            type="button"
-            className="button-main"
-            aria-disabled={busy ? 'true' : undefined}
-            onClick={() => {
-              if (!busy) onAnswer('accept');
-            }}
-          >
-            {state.busy === 'accept' ? '参加しています…' : '参加する'}
-          </button>
-          <button
-            type="button"
-            className="button-sub"
-            aria-disabled={busy ? 'true' : undefined}
-            onClick={() => {
-              if (!busy) onAnswer('decline');
-            }}
-          >
-            {state.busy === 'decline' ? '辞退しています…' : '辞退する'}
-          </button>
-        </div>
-      )}
-      {v.status !== null && (
-        <p
-          id={statusElementId(notice.id)}
-          className={accepted ? 'notice__status notice__status--accepted' : 'notice__status'}
-          tabIndex={-1}
-        >
-          <span className="notice__status-icon" aria-hidden="true">
-            {accepted ? '✓' : '―'}
-          </span>
-          {v.status}
-        </p>
-      )}
-      {v.groupButton !== null && (
-        <button type="button" className="button-sub notice__open" onClick={onOpenGroup}>
-          {v.groupButton}
-        </button>
-      )}
-    </li>
-  );
+/** つながり・接続・参加ができた返事か（図を静かに取り直す） */
+function isConnected(reply: Reply): boolean {
+  return reply.res.status === 'accepted';
 }

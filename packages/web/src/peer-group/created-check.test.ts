@@ -3,11 +3,11 @@
 //   network.groups のうち、name が送った名前と同じで、memberCount が 1 で、memberships に（そのグループ, 自分）があるもの が
 //   1つ以上あれば「作れていた」
 // 関数の名前と引数は画面仕様の例に合わせ、置き場所はテストで仮に決めた（報告に記載）:
-//   findCreatedGroup(network, sentName, myId) — peer-group/form.ts から書き出す。sentName は前後の空白を除いた送った名前。
+//   findCreatedGroup(network, sentName, myId) — peer-group/created-check.ts から書き出す（コードレビュー C2 提案2 で form.ts から移した）。sentName は前後の空白を除いた送った名前。
 //   戻り値は「作れていた」かどうかが真偽で分かる値（true／見つけたグループ のどちらでもよいので、テストは真偽で比べる）
 import type { Network } from '@scb/shared';
 import { describe, expect, it } from 'vitest';
-import { findCreatedGroup } from './form';
+import { findCreatedGroup } from './created-check';
 
 const ME = '11111111-0000-4000-8000-000000000001';
 const OTHER = '11111111-0000-4000-8000-000000000002';
@@ -18,7 +18,8 @@ type Group = Network['groups'][number];
 type Membership = Network['memberships'][number];
 
 function group(id: string, name: string, memberCount: number): Group {
-  return { id, name, memberCount, interfaces: [{ category: 'thought', name: '地域を元気にしたい' }] };
+  // degree は 0.4.0 で必須（PG-7。判定には使わない）
+  return { id, name, memberCount, degree: 0, interfaces: [{ category: 'thought', name: '地域を元気にしたい' }] };
 }
 
 function line(groupId: string, peer: string): Membership {

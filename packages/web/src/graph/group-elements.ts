@@ -1,11 +1,11 @@
 // ピアグループと所属の線の要素（docs/design/ui/graph-style.md §2.1）。
 // 人のノード・つながりの線（toGraphElements）は Sprint 1 のまま変えず、この関数の結果を足して Cytoscape.js に渡す。
 // グループのノードは hop を持たない（輪の位置・concentric の値・輪の楕円の計算の対象にしない。PG-6-20）
-import type { NetworkGroup, NetworkMembership } from '@scb/shared';
+import type { NetworkGroup, NetworkGroupConnection, NetworkGroupGroupConnection, NetworkMembership } from '@scb/shared';
 import { type GraphElements, PERSON_Z_BASE } from './elements';
 import { groupPositions } from './group-layout';
 import type { GraphScale } from './scale';
-import { edgeWidth, nodeSize } from './size';
+import { edgeWidth, groupSize } from './size';
 
 export type GroupNodeData = {
   id: string;
@@ -14,6 +14,8 @@ export type GroupNodeData = {
   /** 「ピアグループ」の印（スタイルの node[?isGroup]） */
   isGroup: true;
   memberCount: number;
+  /** 多さ（接続の数。Sprint 3）。四角の大きさ size = groupSize(degree, scale.node) の元（graph-style.md §10.1.1） */
+  degree: number;
   size: number;
   /** 重なり順。人と同じ帯（620〜1380）に収め、線より上・選択中より下に描く（§7） */
   z: number;
@@ -34,9 +36,32 @@ export type MembershipEdgeData = {
   width: number;
 };
 
+/** ピアとピアグループの接続の線（Sprint 3。graph-style.md §10.2） */
+export type GroupConnectionEdgeData = {
+  id: string;
+  source: string;
+  target: string;
+  isGroupConnection: true;
+  /** 線の種類の印は1つだけ（ほかの印は持たない。種類をまたいで読めるよう型に置く） */
+  isMembership?: undefined;
+  strength: number;
+  width: number;
+};
+
+/** ピアグループどうしの接続の線（Sprint 3） */
+export type GroupGroupConnectionEdgeData = {
+  id: string;
+  source: string;
+  target: string;
+  isGroupGroupConnection: true;
+  isMembership?: undefined;
+  strength: number;
+  width: number;
+};
+
 export type GroupElements = {
   nodes: { group: 'nodes'; data: GroupNodeData; position: { x: number; y: number } }[];
-  edges: { group: 'edges'; data: MembershipEdgeData }[];
+  edges: { group: 'edges'; data: MembershipEdgeData | GroupConnectionEdgeData | GroupGroupConnectionEdgeData }[];
 };
 
 /** 人の z の帯（y が ±380 以内なので 620〜1380）。グループもこの中に収める */
@@ -50,17 +75,23 @@ export function membershipEdgeId(group: string, peer: string): string {
 
 export function toGroupElements(
   network: {
-    groups: readonly Pick<NetworkGroup, 'id' | 'name' | 'memberCount'>[];
+    groups: readonly Pick<NetworkGroup, 'id' | 'name' | 'memberCount' | 'degree'>[];
     memberships: readonly NetworkMembership[];
+    /** Sprint 2 の形（接続の配列が無い）でも使えるよう省略できる */
+    groupConnections?: readonly NetworkGroupConnection[];
+    groupGroupConnections?: readonly NetworkGroupGroupConnection[];
   },
   persons: GraphElements['nodes'],
   scale: GraphScale,
   canvas: { width: number; height: number },
 ): GroupElements {
   if (network.groups.length === 0) return { nodes: [], edges: [] };
+  const connections = network.groupConnections ?? [];
+  const groupGroup = network.groupGroupConnections ?? [];
   const positions = groupPositions(
     network.groups,
-    network.memberships,
+    // 目標はメンバーと接続しているピアの位置の平均（graph-style.md §10.3。グループどうしの接続は入れない）
+    [...network.memberships, ...connections],
     persons.map((p) => ({
       id: p.data.id,
       hop: p.data.hop,
@@ -83,14 +114,15 @@ export function toGroupElements(
         label: g.name,
         isGroup: true as const,
         memberCount: g.memberCount,
-        size: nodeSize(g.memberCount, false, scale.node),
+        degree: g.degree,
+        size: groupSize(g.degree, scale.node),
         z: Math.min(Z_MAX, Math.max(Z_MIN, PERSON_Z_BASE - Math.round(position.y))),
         labelRoom: placed.labelRoom,
       },
       position,
     };
   });
-  const edges = network.memberships.map((m) => ({
+  const memberEdges = network.memberships.map((m) => ({
     group: 'edges' as const,
     data: {
       id: membershipEdgeId(m.group, m.peer),
@@ -101,5 +133,27 @@ export function toGroupElements(
       width: edgeWidth(m.strength, scale.node),
     },
   }));
-  return { nodes, edges };
+  const connectionEdges = connections.map((c) => ({
+    group: 'edges' as const,
+    data: {
+      id: `gc__${c.group}__${c.peer}`,
+      source: c.group,
+      target: c.peer,
+      isGroupConnection: true as const,
+      strength: c.strength,
+      width: edgeWidth(c.strength, scale.node),
+    },
+  }));
+  const groupGroupEdges = groupGroup.map((c) => ({
+    group: 'edges' as const,
+    data: {
+      id: `gg__${c.source}__${c.target}`,
+      source: c.source,
+      target: c.target,
+      isGroupGroupConnection: true as const,
+      strength: c.strength,
+      width: edgeWidth(c.strength, scale.node),
+    },
+  }));
+  return { nodes, edges: [...memberEdges, ...connectionEdges, ...groupGroupEdges] };
 }

@@ -9,22 +9,47 @@
 // (B) 段B1→段B2→段3→段4・並び）をこのテストの中で数え直し、実装の位置と labelRoom が「数え直した段の中で一番よい候補」と同じかを照らす。
 // 段の数の期待値は developer の実装の前の計算（sprint-2-C2-layout-calc2.md §3.1）と同じ値で、位置は直書きしない。
 // スマホのキャンバスでグループが3周目の外に置かれることは期待値にしない（図の形から決まる結果で、守る性質ではないため。PG-6-24）
+//
+// Sprint 3 サイクル1 のテスト設計で読み替えた（sprint-3.md の読み替えの表。graph-style.md §10.1.1・§10.6.1、
+// docs/sprints/reports/sprint-3-C1-layout-check.md §4.2 の「案1 の詳しい結果」）:
+//   - groups の項目は { id, name, memberCount } から { id, name, degree } に。四角の一辺は groupSize(degree, scale.node)
+//     （最小 30・最大 48・上限 4・平方根。このテストの中では実装を使わず式を独立に書く: squareSize）。決まった入力の degree はどれも 0
+//   - 段の数の期待値: 614×433 は 5つ 段1 5・4つ 段1 4・6つ 段1 6、375×373・320×318 の6つは 段B1 6（Sprint 2 の 段B1 5・段B2 1 から）。
+//     ほかのキャンバスは Sprint 2 と同じ。段2a・段B2 のグループの名前の期待値（NAMED_TIERS）は無くなった
+//   - G9 の対象を「段2a・段B1」から「段1・段2a・段B1」に広げた（614×433 で段2a が0個になり、対象が無くなるため。
+//     段1 は名前の箱がどの物とも重ならない、より強い条件なので、G9 の確かめはそのまま成り立つ）
+//   - 2つ目の引数（目標にするピアの線）は、所属（memberships）と接続（groupConnections）をまとめた { group, peer }[] を渡す
+//     （graph-style.md §10.3。接続しているピアも目標に入れる。重ねて数えない）。PG-7-38 のデモの後の形で使う
+//   - PG-7-38: デモの後の形（実シード・山田 太郎 中心。「防災テックの会」degree 2・「まちの実証実験ラボ」degree 1、佐藤 花子 の degree +1、
+//     佐藤 花子 と「防災テックの会」の接続を目標に入れる）を決まった入力に足した（末尾の describe）
 import { describe, expect, it } from 'vitest';
 import { toGraphElements } from './elements';
 import { groupPositions, labelWidth } from './group-layout';
 import { labelVisibility } from './labels';
 import { type Hop, ringRadius } from './layout';
 import { type GraphScale, graphScale } from './scale';
-import { nodeSize } from './size';
 import { GRAPH_TOKENS } from './tokens';
 import { LARGE_COUNTS, largeGroups, personsByCounts } from '../test/group-layout-input';
+import {
+  SEED_YAMADA_GROUPS,
+  SEED_YAMADA_MEMBERSHIPS,
+  SEED_YAMADA_NODES,
+  seedGroupId,
+  seedNodeId,
+} from '../test/seed-network-input';
 
 const SEED_COUNTS = [1, 7, 21, 19];
 const CENTER = 'p0-00';
 const LABEL_H = 20;
 
 type Person = { id: string; hop: number; x: number; y: number; size: number; label: string };
-type Group = { id: string; name: string; memberCount: number };
+type Group = { id: string; name: string; degree: number };
+
+/** 四角の一辺（graph-style.md §10.1.1。実装の groupSize と同じ式を、テストの中で独立に書く。最小 30・最大 48・上限 4） */
+function squareSize(degree: number, nodeScale: number): number {
+  const d = Number.isFinite(degree) ? Math.min(Math.max(degree, 0), 4) : 0;
+  return (30 + (48 - 30) * Math.sqrt(d / 4)) * nodeScale;
+}
 type Line = { group: string; peer: string };
 type Box = { x: number; y: number; w: number; h: number };
 type Tier = '1' | '2a' | '2b' | 'B1' | 'B2' | '3' | '4';
@@ -37,22 +62,22 @@ function seedLikePersons(scale: GraphScale): Person[] {
 
 /** §9.2 の決まった入力（network の groups と同じ name の文字コード順） */
 const GROUPS5: { group: Group; members: string[] }[] = [
-  { group: { id: 'g-lab', name: 'まちの実証実験ラボ', memberCount: 3 }, members: ['p3-14'] },
+  { group: { id: 'g-lab', name: 'まちの実証実験ラボ', degree: 0 }, members: ['p3-14'] },
   {
-    group: { id: 'g-kodomo', name: '子どもの居場所づくり', memberCount: 4 },
+    group: { id: 'g-kodomo', name: '子どもの居場所づくり', degree: 0 },
     members: ['p1-05', 'p2-15', 'p3-03', 'p3-16'],
   },
-  { group: { id: 'g-new', name: '新しい会', memberCount: 1 }, members: ['p0-00'] },
-  { group: { id: 'g-match', name: '試合の日をもっと楽しく', memberCount: 3 }, members: ['p2-01', 'p2-02', 'p3-08'] },
-  { group: { id: 'g-bousai', name: '防災テックの会', memberCount: 4 }, members: ['p0-00', 'p1-02', 'p2-07', 'p3-11'] },
+  { group: { id: 'g-new', name: '新しい会', degree: 0 }, members: ['p0-00'] },
+  { group: { id: 'g-match', name: '試合の日をもっと楽しく', degree: 0 }, members: ['p2-01', 'p2-02', 'p3-08'] },
+  { group: { id: 'g-bousai', name: '防災テックの会', degree: 0 }, members: ['p0-00', 'p1-02', 'p2-07', 'p3-11'] },
 ];
 /** 4つ: 5つから「新しい会」を除いたもの（§9.2 の実装の前の計算の入力） */
 const GROUPS4 = GROUPS5.filter((x) => x.group.id !== 'g-new');
 /** 6つ: 5つから「新しい会」を除き、中心だけがメンバーの「確認の会」「API確認の会」を足したもの（動作確認 C1 の再現。§9.2「サイクル2 で足す入力」） */
 const GROUPS6 = [
   ...GROUPS4,
-  { group: { id: 'g-check', name: '確認の会', memberCount: 1 }, members: ['p0-00'] },
-  { group: { id: 'g-api', name: 'API確認の会', memberCount: 1 }, members: ['p0-00'] },
+  { group: { id: 'g-check', name: '確認の会', degree: 0 }, members: ['p0-00'] },
+  { group: { id: 'g-api', name: 'API確認の会', degree: 0 }, members: ['p0-00'] },
 ].sort((a, b) => (a.group.name < b.group.name ? -1 : a.group.name > b.group.name ? 1 : 0));
 
 type Input = { label: string; groups: { group: Group; members: string[] }[] };
@@ -62,7 +87,7 @@ const INPUTS: Input[] = [
   { label: '6つ', groups: GROUPS6 },
 ];
 
-/** 段の数の期待値（sprint-2-C2-layout-calc2.md §3.1。graph-style.md §9.2）。B2 の行はそのグループの名前も書く */
+/** 段の数の期待値（sprint-2-C2-layout-calc2.md §3.1 を、Sprint 3 の四角の大きさで sprint-3-C1-layout-check.md §4.2 の案1 に読み替えた） */
 type TierCount = Partial<Record<Tier, number>>;
 const CANVASES: { label: string; w: number; h: number; mode: 'A' | 'B'; tiers: Record<string, TierCount> }[] = [
   { label: 'PC 869×465', w: 869, h: 465, mode: 'A', tiers: { '5つ': { 1: 5 }, '4つ': { 1: 4 }, '6つ': { 1: 6 } } },
@@ -78,7 +103,7 @@ const CANVASES: { label: string; w: number; h: number; mode: 'A' | 'B'; tiers: R
     w: 614,
     h: 433,
     mode: 'A',
-    tiers: { '5つ': { 1: 4, '2a': 1 }, '4つ': { 1: 3, '2a': 1 }, '6つ': { 1: 5, '2a': 1 } },
+    tiers: { '5つ': { 1: 5 }, '4つ': { 1: 4 }, '6つ': { 1: 6 } },
   },
   {
     label: 'PC で一覧を開いた時 869×318',
@@ -99,23 +124,19 @@ const CANVASES: { label: string; w: number; h: number; mode: 'A' | 'B'; tiers: R
     w: 375,
     h: 373,
     mode: 'B',
-    tiers: { '5つ': { B1: 5 }, '4つ': { B1: 4 }, '6つ': { B1: 5, B2: 1 } },
+    tiers: { '5つ': { B1: 5 }, '4つ': { B1: 4 }, '6つ': { B1: 6 } },
   },
   {
     label: 'スマホ 320×318',
     w: 320,
     h: 318,
     mode: 'B',
-    tiers: { '5つ': { B1: 5 }, '4つ': { B1: 4 }, '6つ': { B1: 5, B2: 1 } },
+    tiers: { '5つ': { B1: 5 }, '4つ': { B1: 4 }, '6つ': { B1: 6 } },
   },
 ];
 
-/** 段2a・段2b・段B2 に当たるグループの名前の期待値（計算の結果。それ以外は段1 か段B1） */
-const NAMED_TIERS: Record<string, Partial<Record<Tier, string[]>>> = {
-  'PC 1024×768 のキャンバス 614×433': { '2a': ['防災テックの会'] },
-  'スマホ 375×373（375×812）/6つ': { B2: ['試合の日をもっと楽しく'] },
-  'スマホ 320×318/6つ': { B2: ['試合の日をもっと楽しく'] },
-};
+/** 段2a・段2b・段B2 に当たるグループの名前の期待値（計算の結果。それ以外は段1 か段B1）。Sprint 3 の大きさでは決まった入力に無い */
+const NAMED_TIERS: Record<string, Partial<Record<Tier, string[]>>> = {};
 
 // ---- §4.6.2・§4.6.3 の手順を数え直す道具 ----
 
@@ -134,13 +155,13 @@ function overlaps(a: Box, b: Box, clearance: number): boolean {
 }
 
 function pointBox(g: Group, pos: { x: number; y: number }, scale: GraphScale): Box {
-  const s = nodeSize(g.memberCount, false, scale.node);
+  const s = squareSize(g.degree, scale.node);
   return { x: pos.x, y: pos.y, w: s + 12, h: s + 12 };
 }
 
 /** 選んだ時に出る名前の箱（§4.6.2 の3） */
 function nameBox(g: Group, pos: { x: number; y: number }, scale: GraphScale): Box {
-  const s = nodeSize(g.memberCount, false, scale.node);
+  const s = squareSize(g.degree, scale.node);
   return { x: pos.x, y: pos.y + s / 2 + 4 + 10, w: expectedLabelWidth(g.name), h: LABEL_H };
 }
 
@@ -212,7 +233,7 @@ function recount(groups: Group[], lines: Line[], persons: Person[], scale: Graph
   const pointsBySize = new Map<number, { x: number; y: number }[]>();
   const out: Recounted[] = [];
   for (const g of groups) {
-    const size = nodeSize(g.memberCount, false, scale.node);
+    const size = squareSize(g.degree, scale.node);
     let points = pointsBySize.get(size);
     if (!points) {
       points = [];
@@ -225,7 +246,8 @@ function recount(groups: Group[], lines: Line[], persons: Person[], scale: Graph
       }
       pointsBySize.set(size, points);
     }
-    const ms = lines.filter((l) => l.group === g.id).map((l) => byId.get(l.peer)!);
+    // 目標は所属と接続のピアの位置の平均（同じピアを重ねて数えない。graph-style.md §10.3）
+    const ms = [...new Set(lines.filter((l) => l.group === g.id).map((l) => l.peer))].map((id) => byId.get(id)!);
     const target = { x: ms.reduce((s, p) => s + p.x, 0) / ms.length, y: ms.reduce((s, p) => s + p.y, 0) / ms.length };
     // 距離は 100万分の1 に丸めた整数で比べ、同じ値なら y・x の順で決める（§4.6.2 の8）
     const cands = points
@@ -411,13 +433,13 @@ describe('groupPositions の性質（PG-6-24。G1〜G9）', () => {
   const G9_CANVASES = CANVASES.filter((c) => [375, 390, 614].includes(c.w));
   for (const c of G9_CANVASES) {
     for (const input of INPUTS) {
-      it(`PG-6: ${c.label}・${input.label} — G9: 段2a・段B1 のグループ（1個以上ある）は、選んだ時の名前の箱（間 4）が描ける範囲に入り、中心と1次の人の点・名前の箱と重ならない（PG-6-24）`, () => {
+      it(`PG-6: ${c.label}・${input.label} — G9: 段1・段2a・段B1 のグループ（1個以上ある）は、選んだ時の名前の箱（間 4）が描ける範囲に入り、中心と1次の人の点・名前の箱と重ならない（PG-6-24）`, () => {
         const { scale, persons, positions, list, lines } = run(c.w, c.h, input.groups);
         const { results, X, Y } = recount(list, lines, persons, scale, c.w, c.h);
         const people = personBoxes(persons, scale);
-        const targets = results.filter((r) => r.tier === '2a' || r.tier === 'B1');
+        const targets = results.filter((r) => r.tier === '1' || r.tier === '2a' || r.tier === 'B1');
         // 対象が0個のまま合格にしない（§9.2）
-        expect(targets.length, '確かめる対象（段2a・段B1 のグループ）が0個').toBeGreaterThanOrEqual(1);
+        expect(targets.length, '確かめる対象（段1・段2a・段B1 のグループ）が0個').toBeGreaterThanOrEqual(1);
         for (const r of targets) {
           const nb = nameBox(r.group, positions.get(r.group.id)!, scale);
           expect(inside([nb], X, Y), `${r.group.name} の名前がキャンバスの外に出る`).toBe(true);
@@ -451,7 +473,7 @@ describe('groupPositions の性質（PG-6-24。G1〜G9）', () => {
       size: n.data.size,
       label: n.data.label,
     }));
-    const g = { id: 'g1', name: '新しい会', memberCount: 1 };
+    const g = { id: 'g1', name: '新しい会', degree: 0 };
     const pos = groupPositions([g], [{ group: 'g1', peer: CENTER }], persons, scale, { width: 869, height: 465 }).get(
       'g1',
     )!;
@@ -540,4 +562,112 @@ describe('groupPositions の計算の重さ（コードレビュー C1 要修正
     // 前提: この入力では全部のグループが段1（§4.6.3 の「空きが無い時」には入らない）
     expect(tierCounts(results)).toEqual({ 1: groups.length });
   }, 60_000);
+});
+
+// ---- PG-7-38: デモの後の形（graph-style.md §10.6.1 の入力 2・合格の条件 (5)。sprint-3-C1-layout-check.md §4.2 の案1）----
+// 実シード（山田 太郎 中心・depth 3）に、D-3・D-4 の後の多さを入れる:「防災テックの会」degree 2・「まちの実証実験ラボ」degree 1、
+// 佐藤 花子 の degree +1（円が少し大きくなる）、佐藤 花子 と「防災テックの会」の接続（目標に佐藤 花子 を入れる。§10.3）
+const DEMO_DEGREE: Record<string, number> = { 防災テックの会: 2, まちの実証実験ラボ: 1 };
+
+function demoAfterInput(scale: GraphScale): { persons: Person[]; groups: Group[]; lines: Line[] } {
+  const satoIndex = SEED_YAMADA_NODES.findIndex(([name]) => name === '佐藤 花子');
+  const network = {
+    center: seedNodeId(0),
+    nodes: SEED_YAMADA_NODES.map(([name, hop, degree], i) => ({
+      id: seedNodeId(i),
+      name,
+      hop,
+      degree: i === satoIndex ? degree + 1 : degree,
+    })),
+    edges: [],
+  } as unknown as Parameters<typeof toGraphElements>[0];
+  const persons = toGraphElements(network, seedNodeId(0), scale).nodes.map((n) => ({
+    id: n.data.id,
+    hop: n.data.hop,
+    x: n.position.x,
+    y: n.position.y,
+    size: n.data.size,
+    label: n.data.label,
+  }));
+  const groups = SEED_YAMADA_GROUPS.map(([name], i) => ({ id: seedGroupId(i), name, degree: DEMO_DEGREE[name] ?? 0 }));
+  const lines: Line[] = SEED_YAMADA_MEMBERSHIPS.map(([g, p]) => ({ group: seedGroupId(g), peer: seedNodeId(p) }));
+  const bousai = groups.find((g) => g.name === '防災テックの会')!;
+  lines.push({ group: bousai.id, peer: seedNodeId(satoIndex) });
+  return { persons, groups, lines };
+}
+
+describe('PG-7-38: デモの後の形の置き場所（graph-style.md §10.6.1 (5)）', () => {
+  it('PG-7: 前提 — 入力は実シードの形（中心1・1次7・2次21・3次19、グループ4つ）で、佐藤 花子 は2次・「防災テックの会」のメンバーではない（PG-7-38）', () => {
+    const byHop = [0, 1, 2, 3].map((h) => SEED_YAMADA_NODES.filter(([, hop]) => hop === h).length);
+    expect(byHop).toEqual([1, 7, 21, 19]);
+    expect(SEED_YAMADA_GROUPS.map(([name]) => name)).toEqual([
+      'まちの実証実験ラボ',
+      '子どもの居場所づくり',
+      '試合の日をもっと楽しく',
+      '防災テックの会',
+    ]);
+    const satoIndex = SEED_YAMADA_NODES.findIndex(([name]) => name === '佐藤 花子');
+    expect(SEED_YAMADA_NODES[satoIndex]![1]).toBe(2);
+    const bousaiIndex = SEED_YAMADA_GROUPS.findIndex(([name]) => name === '防災テックの会');
+    expect(SEED_YAMADA_MEMBERSHIPS.some(([g, p]) => g === bousaiIndex && p === satoIndex)).toBe(false);
+  });
+
+  const DEMO_CANVASES: {
+    label: string;
+    w: number;
+    h: number;
+    tiers: TierCount;
+    named?: Partial<Record<Tier, string[]>>;
+  }[] = [
+    { label: 'スマホ 375×373（375×812）', w: 375, h: 373, tiers: { B1: 4 } },
+    { label: 'スマホ 390×388', w: 390, h: 388, tiers: { B1: 4 } },
+    { label: 'スマホ 320×318', w: 320, h: 318, tiers: { B1: 4 } },
+    { label: 'PC 869×465', w: 869, h: 465, tiers: { 1: 4 } },
+    { label: 'PC 870×458（1280×800 の実測）', w: 870, h: 458, tiers: { 1: 4 } },
+    { label: 'PC 870×436（凡例が3行。graph-style.md §10.7）', w: 870, h: 436, tiers: { 1: 4 } },
+    {
+      label: 'PC 1024×768 のキャンバス 614×433',
+      w: 614,
+      h: 433,
+      tiers: { 1: 3, '2a': 1 },
+      named: { '2a': ['防災テックの会'] },
+    },
+  ];
+
+  for (const c of DEMO_CANVASES) {
+    it(`PG-7: ${c.label} — 数え直しの段の数が ${JSON.stringify(c.tiers)}${c.w <= 390 ? '（どのグループも段B1。選んだ名前がキャンバスに収まる）' : ''}（PG-7-38）`, () => {
+      const scale = graphScale(c.w, c.h);
+      const { persons, groups, lines } = demoAfterInput(scale);
+      const { results } = recount(groups, lines, persons, scale, c.w, c.h);
+      expect(tierCounts(results)).toEqual(c.tiers);
+      for (const [tier, names] of Object.entries(c.named ?? {})) {
+        expect(results.filter((r) => r.tier === tier).map((r) => r.group.name)).toEqual(names);
+      }
+    });
+
+    it(`PG-7: ${c.label} — groupPositions の位置と labelRoom が、数え直した段の一番よい候補と同じ（接続のピアも目標に入れる。四角の一辺は groupSize(degree)）（PG-7-38）`, () => {
+      const scale = graphScale(c.w, c.h);
+      const { persons, groups, lines } = demoAfterInput(scale);
+      const actual = groupPositions(groups as never, lines, persons, scale, { width: c.w, height: c.h }) as Map<
+        string,
+        Placed
+      >;
+      const { results } = recount(groups, lines, persons, scale, c.w, c.h);
+      expect(results.map((r) => ({ name: r.group.name, ...actual.get(r.group.id) }))).toEqual(
+        results.map((r) => ({ name: r.group.name, x: r.x, y: r.y, labelRoom: r.tier === '1' })),
+      );
+    });
+  }
+
+  it('PG-7: スマホ 375×373 — 段B1 のどのグループも、選んだ時の名前の箱が描ける範囲に入り、中心と1次の人に重ならない（G9）（PG-7-38）', () => {
+    const scale = graphScale(375, 373);
+    const { persons, groups, lines } = demoAfterInput(scale);
+    const { results, X, Y } = recount(groups, lines, persons, scale, 375, 373);
+    const people = personBoxes(persons, scale);
+    for (const r of results) {
+      const nb = nameBox(r.group, { x: r.x, y: r.y }, scale);
+      expect(inside([nb], X, Y), `${r.group.name} の名前がキャンバスの外に出る`).toBe(true);
+      expect(overlapCount(nb, people.near), `${r.group.name} の名前が中心・1次に重なる`).toBe(0);
+    }
+  });
 });

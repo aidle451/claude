@@ -1,4 +1,10 @@
 // お知らせの画面のテスト。受入条件 PG-3-20〜PG-3-24・PG-4-22〜PG-4-24
+// Sprint 3 サイクル1 のテスト設計で読み替えた（sprint-3.md「Sprint 0〜2 の受入条件の読み替え」）:
+//   - PG-3-22（一覧を出した時にまとめて既読）は置き換え（FB2-6-20。開いた1件だけ既読）。「既読の付け方（PG-3-22）」の describe と、
+//     PG-3-23 の「POST /notifications/read が失敗」の2件を消した（App.notifications-s3.test.tsx の FB2-6-20・FB2-6-21 で確かめる）
+//   - お知らせは1件ずつ折りたたみ（ユーザー決定 2026-10-28。notifications.md §8.2）なので、返事の要らない項目の「「◯◯」を見る」は
+//     見出しの行（button.notice__toggle）を押して開いてから押す
+//   - PG-3-24 の知らない種類の例を connection_request から group_left（11種以外）に替えた
 // 画面仕様: docs/design/ui/notifications.md、app-shell.md §5.1（ヘッダーの「お知らせ」と件数のバッジ）、graph.md §4.2（静かな取り直し）
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +26,6 @@ import {
   installLoggedIn,
   invitationBody,
   invitationNotice,
-  noticeId,
   noticeList,
   type NoticeFixture,
 } from './test/fixtures';
@@ -165,6 +170,8 @@ describe('お知らせの一覧（PG-3-21）', () => {
     await openMain();
     await openNotices();
     await waitFor(() => expect(noticeItems()).toHaveLength(3));
+    // 返事の要らない項目は閉じて出るので、見出しの行を押して開く（notifications.md §8.2）
+    fireEvent.click(noticeOf(GROUP_NAME.kodomo).querySelector('button.notice__toggle')!);
     fireEvent.click(
       within(noticeOf(GROUP_NAME.kodomo)).getByRole('button', { name: `「${GROUP_NAME.kodomo}」を見る` }),
     );
@@ -192,86 +199,7 @@ describe('お知らせの一覧（PG-3-21）', () => {
   });
 });
 
-describe('既読の付け方（PG-3-22）', () => {
-  it('PG-3: 表示した直後に、未読のうち返事待ちの誘い以外の id で POST /notifications/read を1回呼び、件数は応答の unreadCount になる（PG-3-22）', async () => {
-    const api = install(2, mixedList());
-    // 応答の値を手元の数え直し（2 − 1 = 1）と違う値にする。ほかのブラウザで誘われて増えた分も応答の値で反映する（notifications.md §3.3）
-    api.on(PATH2.read, json(200, { unreadCount: 5 }));
-    await openMain();
-    await waitFor(() => expect(badgeText()).toBe('2'));
-    await openNotices();
-    await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(1));
-    expect(api.callsOf(PATH2.read)[0]!.body).toEqual({ ids: [noticeId(2)] });
-    await waitFor(() => expect(badgeText()).toBe('5'));
-    // その表示の間は「未読」の印を残す（notifications.md §3.2）
-    expect(text(noticeOf(GROUP_NAME.kodomo))).toContain('未読');
-  });
-
-  it('PG-3: 既読にするものが0件（既読と返事待ちの誘いだけ）なら呼ばない（PG-3-22）', async () => {
-    const api = install(1, [
-      invitationNotice(1, 'lab', 'kimura', 'pending', false),
-      createdNotice(2, 'kodomo', 'sato', true),
-    ]);
-    await openMain();
-    await openNotices();
-    await waitFor(() => expect(noticeItems()).toHaveLength(2));
-    await settle(50);
-    expect(api.callsOf(PATH2.read)).toHaveLength(0);
-  });
-
-  it('PG-3: 既読にするものが100件なら1回（100件）（PG-3-22）', async () => {
-    const list = Array.from({ length: 100 }, (_, i) => createdNotice(i + 1, 'kodomo', 'sato', false));
-    const api = install(100, list);
-    await openMain();
-    await openNotices();
-    await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(1));
-    await settle(50);
-    expect(api.callsOf(PATH2.read)).toHaveLength(1);
-    expect((api.callsOf(PATH2.read)[0]!.body as { ids: string[] }).ids).toEqual(list.map((n) => n.id));
-    await waitFor(() => expect(badgeText()).toBeNull());
-  });
-
-  it('PG-3: 101件なら2回（1回目100件・2回目1件）で、2回目は1回目の応答を待ってから送る。件数は最後の応答（PG-3-22）', async () => {
-    const list = Array.from({ length: 101 }, (_, i) => createdNotice(i + 1, 'kodomo', 'sato', false));
-    const api = install(101, list);
-    const first = deferred();
-    let n = 0;
-    // 最後の応答の unreadCount を、手元の数え直し（101 − 101 = 0）と違う 3 にする（ほかのブラウザで誘われて増えた想定）
-    api.on(PATH2.read, () => {
-      n += 1;
-      if (n === 1) return first.promise;
-      return json(200, { unreadCount: 3 });
-    });
-    await openMain();
-    await openNotices();
-    await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(1));
-    await settle(50);
-    // 1回目の応答を待っている間は2回目を送らない
-    expect(api.callsOf(PATH2.read)).toHaveLength(1);
-    expect((api.callsOf(PATH2.read)[0]!.body as { ids: string[] }).ids).toEqual(list.slice(0, 100).map((x) => x.id));
-    await act(async () => {
-      first.resolve(json(200, { unreadCount: 1 }));
-    });
-    await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(2));
-    expect((api.callsOf(PATH2.read)[1]!.body as { ids: string[] }).ids).toEqual([list[100]!.id]);
-    await waitFor(() => expect(badgeText()).toBe('3'));
-  });
-
-  it('PG-3: 返事待ちの誘いが混ざっていても、その id はどの要求にも含めない（PG-3-22）', async () => {
-    const list = [
-      ...Array.from({ length: 100 }, (_, i) => createdNotice(i + 1, 'kodomo', 'sato', false)),
-      invitationNotice(500, 'lab', 'kimura', 'pending', false),
-      createdNotice(501, 'bousai', 'suzuki', false),
-    ];
-    const api = install(102, list);
-    await openMain();
-    await openNotices();
-    await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(2));
-    const sent = api.callsOf(PATH2.read).flatMap((c) => (c.body as { ids: string[] }).ids);
-    expect(sent).not.toContain(noticeId(500));
-    expect(sent).toHaveLength(101);
-  });
-});
+// 「既読の付け方（PG-3-22）」は Sprint 3 で置き換え（FB2-6-20。App.notifications-s3.test.tsx）
 
 describe('お知らせの失敗（PG-3-23）', () => {
   const failures: [string, () => Response | 'unreachable', string][] = [
@@ -294,28 +222,13 @@ describe('お知らせの失敗（PG-3-23）', () => {
       expect(api.callsOf(PATH2.notifications)).toHaveLength(2);
       expect(document.activeElement?.id).toBe('detail-title');
     });
-
-    it(`PG-3: POST /notifications/read が ${label} → 件数の表示を変えず、一覧はそのまま使え、既読にできなかった旨の一文が出る（PG-3-23）`, async () => {
-      const api = install(2, mixedList());
-      api.on(PATH2.read, () => reply());
-      await openMain();
-      await waitFor(() => expect(badgeText()).toBe('2'));
-      await openNotices();
-      await waitFor(() => expect(api.callsOf(PATH2.read)).toHaveLength(1));
-      await within(detailPane()).findByText('お知らせを既読にできませんでした', { exact: false });
-      expect(badgeText()).toBe('2');
-      expect(noticeItems()).toHaveLength(3);
-      // 一覧の操作（グループを見る）は使える
-      expect(
-        within(noticeOf(GROUP_NAME.kodomo)).getByRole('button', { name: `「${GROUP_NAME.kodomo}」を見る` }),
-      ).toBeTruthy();
-    });
+    // 「POST /notifications/read が失敗」は Sprint 3 で FB2-6-21 に置き換え（開いた1件の既読の失敗。App.notifications-s3.test.tsx）
   }
 });
 
 describe('知らない種類（PG-3-24）', () => {
-  it('PG-3: kind が connection_request の項目を含む一覧 → 画面が壊れず、ほかのお知らせは表示され、知らない項目は汎用の文言（PG-3-24）', async () => {
-    const unknown = { ...createdNotice(9, 'bousai', 'suzuki', false), kind: 'connection_request' };
+  it('PG-3: kind が group_left（Sprint 3 の11種以外）の項目を含む一覧 → 画面が壊れず、ほかのお知らせは表示され、知らない項目は汎用の文言（PG-3-24）', async () => {
+    const unknown = { ...createdNotice(9, 'bousai', 'suzuki', false), kind: 'group_left' };
     install(2, [unknown, createdNotice(2, 'kodomo', 'sato', false)]);
     await openMain();
     await openNotices();
@@ -327,16 +240,23 @@ describe('知らない種類（PG-3-24）', () => {
 });
 
 describe('誘いへの返事（PG-4-22・PG-4-23）', () => {
+  // Sprint 3 の読み替え（PG-7-36）: 誘いを承認すると一覧を静かに取り直すので、偽の API も返事の後は返事済みの一覧を返す（サーバーと同じ）
   function withInvitation(status: 'pending' | 'accepted' | 'declined' = 'pending') {
-    const api = install(1, [invitationNotice(1, 'lab', 'kimura', status, status === 'pending' ? false : true)]);
-    api.on(
-      PATH2.accept(INVITATION_ID.lab),
-      json(200, invitationBody(INVITATION_ID.lab, 'lab', 'kimura', 'self', 'accepted', 4)),
-    );
-    api.on(
-      PATH2.decline(INVITATION_ID.lab),
-      json(200, invitationBody(INVITATION_ID.lab, 'lab', 'kimura', 'self', 'declined', 3)),
-    );
+    let current = status;
+    const notice = () => {
+      const n = invitationNotice(1, 'lab', 'kimura', current, current !== 'pending');
+      return current === 'accepted' ? { ...n, group: { ...n.group!, memberCount: 4 } } : n;
+    };
+    const api = install(1, [notice()]);
+    api.on(PATH2.notifications, () => json(200, noticeList([notice()])));
+    api.on(PATH2.accept(INVITATION_ID.lab), () => {
+      current = 'accepted';
+      return json(200, invitationBody(INVITATION_ID.lab, 'lab', 'kimura', 'self', 'accepted', 4));
+    });
+    api.on(PATH2.decline(INVITATION_ID.lab), () => {
+      current = 'declined';
+      return json(200, invitationBody(INVITATION_ID.lab, 'lab', 'kimura', 'self', 'declined', 3));
+    });
     return api;
   }
 
@@ -490,6 +410,8 @@ describe('誘いへの返事（PG-4-22・PG-4-23）', () => {
     await settle();
     expect(api.callsOf(PATH2.accept(INVITATION_ID.lab))).toHaveLength(1);
     expect(api.callsOf(PATH2.decline(INVITATION_ID.lab))).toHaveLength(0);
+    // 承認の後の一覧の静かな取り直し（PG-7-36）は返事済みの一覧を返す（サーバーと同じ）
+    api.on(PATH2.notifications, json(200, noticeList([invitationNotice(1, 'lab', 'kimura', 'accepted', true)])));
     await act(async () => {
       later.resolve(json(200, invitationBody(INVITATION_ID.lab, 'lab', 'kimura', 'self', 'accepted', 4)));
     });
@@ -500,10 +422,14 @@ describe('誘いへの返事（PG-4-22・PG-4-23）', () => {
 describe('承認の後の図とグループの詳細（PG-4-24）', () => {
   it('PG-4: 図の中心が自分の時に承認 → 今の中心の network を読み込み中の表示なしで取り直し、その応答で自分が新しいグループと線で結ばれる。続けて「◯◯を見る」で GET /peer-groups/<id> が1回呼ばれ、メンバー（自分を含む）が出る（PG-4-24）', async () => {
     const api = install(1, [invitationNotice(1, 'created', 'suzuki', 'pending', false, INVITATION_ID.lab)]);
-    api.on(
-      PATH2.accept(INVITATION_ID.lab),
-      json(200, invitationBody(INVITATION_ID.lab, 'created', 'suzuki', 'self', 'accepted', 2)),
-    );
+    api.on(PATH2.accept(INVITATION_ID.lab), () => {
+      // 承認の後の一覧の静かな取り直し（Sprint 3 の PG-7-36）は返事済みの一覧を返す（サーバーと同じ）
+      api.on(
+        PATH2.notifications,
+        json(200, noticeList([invitationNotice(1, 'created', 'suzuki', 'accepted', true, INVITATION_ID.lab)])),
+      );
+      return json(200, invitationBody(INVITATION_ID.lab, 'created', 'suzuki', 'self', 'accepted', 2));
+    });
     const detailAfter = groupDetail('created', ['suzuki', 'self'], { isMember: true, similarity: 0.2 });
     api.on(PATH2.group(GROUP_ID.created), json(200, detailAfter));
     await openMain();

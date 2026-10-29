@@ -340,7 +340,8 @@ describe('仲間を誘う（PG-4-20・PG-4-21）', () => {
       );
     });
     await within(inviteDetails()!).findByText(`${NAME.sato}さんを誘いました。返事を待っています。`);
-    expect(text(await findInviteRow(NAME.sato))).toContain('誘いました');
+    // Sprint 3 の読み替え（PG-4-21 → FB2-2-20）: 誘った後の行は「返事待ち」
+    expect(text(await findInviteRow(NAME.sato))).toContain('返事待ち');
     // 誘っても人数は変わらない（詳細を取り直さない）
     expect(text(detailPane())).toContain('メンバー（2人）');
     expect(api.callsOf(PATH2.group(GROUP_ID.bousai))).toHaveLength(1);

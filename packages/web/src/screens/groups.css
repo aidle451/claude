@@ -450,11 +450,6 @@
   margin-top: var(--space-2);
 }
 
-.notice__actions [aria-disabled='true'] {
-  color: var(--color-text-sub);
-  cursor: progress;
-}
-
 .notice__status {
   margin: var(--space-2) var(--space-0) var(--space-0);
   color: var(--color-text-sub);

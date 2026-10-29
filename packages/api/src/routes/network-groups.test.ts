@@ -80,9 +80,20 @@ function cmp(x: string, y: string): number {
 }
 
 describe('名前の変更（PG-1-02）', () => {
-  it('PG-1: G、A でログイン → A 中心 depth=3 の最上位はちょうど6項目、各ノードはちょうど5項目（旧名の項目が無い）。A の interfaces が t1, t2, t3、E が空配列（PG-1-02）', async () => {
+  it('PG-1: G、A でログイン → A 中心 depth=3 の最上位はちょうど8項目（Sprint 3 で読み替え）、各ノードはちょうど5項目（旧名の項目が無い）。A の interfaces が t1, t2, t3、E が空配列（PG-1-02）', async () => {
     const n = await network('A', 3);
-    expect(Object.keys(n).sort()).toEqual(['center', 'depth', 'edges', 'groups', 'memberships', 'nodes']);
+    expect(Object.keys(n).sort()).toEqual(
+      [
+        'center',
+        'depth',
+        'edges',
+        'groupConnections',
+        'groupGroupConnections',
+        'groups',
+        'memberships',
+        'nodes',
+      ].sort(),
+    );
     for (const node of n.nodes) {
       expect(Object.keys(node).sort()).toEqual(['degree', 'hop', 'id', 'interfaces', 'name']);
       expect(node).not.toHaveProperty(LEGACY.field);
@@ -102,22 +113,30 @@ describe('G+ の groups と memberships（PG-6-01・PG-6-02・PG-6-05）', () =>
     await insertGraphGPlus(testDb.pool, g);
   });
 
-  it('PG-6: A 中心 depth=3 → groups はちょうど P・Q（R を含まない）、各要素はちょうど4項目。P の memberCount 2、Q は 3（範囲外の F も数える）、interfaces は種別 → name の順（PG-6-01）', async () => {
+  it('PG-6: A 中心 depth=3 → groups はちょうど P・Q（R を含まない）、各要素はちょうど5項目（Sprint 3 で degree を足して読み替え。G+ では 0）。P の memberCount 2、Q は 3（範囲外の F も数える）、interfaces は種別 → name の順（PG-6-01）', async () => {
     const n = await network('A', 3);
     expect(n.groups.map((x) => x.name)).toEqual(['P', 'Q']);
-    for (const grp of n.groups) expect(Object.keys(grp).sort()).toEqual(['id', 'interfaces', 'memberCount', 'name']);
+    for (const grp of n.groups)
+      expect(Object.keys(grp).sort()).toEqual(['degree', 'id', 'interfaces', 'memberCount', 'name']);
     const P = n.groups[0]!;
     const Q = n.groups[1]!;
     expect(P).toEqual({
       id: GP_IDS.P,
       name: 'P',
       memberCount: 2,
+      degree: 0,
       interfaces: [
         { category: 'thought', name: 't1' },
         { category: 'skill', name: 't3' },
       ],
     });
-    expect(Q).toEqual({ id: GP_IDS.Q, name: 'Q', memberCount: 3, interfaces: [{ category: 'activity', name: 't4' }] });
+    expect(Q).toEqual({
+      id: GP_IDS.Q,
+      name: 'Q',
+      memberCount: 3,
+      degree: 0,
+      interfaces: [{ category: 'activity', name: 't4' }],
+    });
   });
 
   it('PG-6: A 中心 depth=3 → memberships はちょうど P-A・P-B・Q-D・Q-E の4本（Q-F を含まない）、各要素はちょうど group・peer・strength。strength は P-A 2/3、P-B 1/3、Q-D 0、Q-E 0（誤差 1e-9）（PG-6-01）', async () => {
@@ -214,20 +233,28 @@ describe('形と並び（PG-6-04。network.md §10.2・§10.4）', () => {
     expect(lineKeys(n)).toEqual(['Q-E', 'Q-D', 'P-B', 'P-A']);
   });
 
-  it('PG-6: 同じ name の2グループ（DB に直接入れる。id の大きい方を先に入れる）は id の文字列順（PG-6-04）', async () => {
+  // Sprint 3 で読み替え（sprint-3.md「Sprint 0〜2 の受入条件の読み替え」）: 同じ name は名前の一意のインデックスで
+  // 入れられないため（23505 になることは FB2-1-05 で確かめる）、name が違う2グループは name の順に置き換える。
+  // name の順・id の順・入れた順がそれぞれ違うようにし、どれで並べているかを見分ける
+  it('PG-6: name が違う2グループ（DB に直接入れる。id の小さい方を先に入れ、name の順は id の順と逆）は name の順（PG-6-04。Sprint 3 で置き換え）', async () => {
     const big = 'bbbbbbbb-0000-4000-8000-0000000000bb';
     const small = 'aaaaaaaa-0000-4000-8000-0000000000aa';
-    for (const id of [big, small]) {
+    const groups = [
+      { id: small, name: '名前の順で後の会' },
+      { id: big, name: '名前の順で先の会' },
+    ];
+    expect(cmp(groups[1]!.name, groups[0]!.name)).toBe(-1);
+    for (const grp of groups) {
       await insertGroup(testDb.pool, {
-        id,
-        name: '同名',
+        id: grp.id,
+        name: grp.name,
         createdBy: g.id.A,
         members: [g.id.A],
         interfaceIds: [g.iface.t1],
       });
     }
     const n = await network('A', 1);
-    expect(n.groups.map((x) => x.id)).toEqual([small, big]);
+    expect(n.groups.map((x) => x.id)).toEqual([big, small]);
   });
 
   it('PG-6: 1つのグループに id の順と name の順が逆の2人（C と A。C の id < A の id、name は A < C）→ memberships はその2人の id の順（PG-6-04）', async () => {

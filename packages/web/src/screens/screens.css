@@ -615,8 +615,14 @@ p.value-unset {
   }
 
   /* 選んでいない時も1行分の高さを残し、キャンバスの大きさが変わって図が作り直されるのを防ぐ */
+  /* PC は1行に固定する（折り返すとキャンバスの高さが変わり、図が作り直されて拡大・位置が戻るため。graph.md §8.6）。
+     入り切らない時は「…」で切り、全文は title と読み上げで伝える */
   .graph-selection {
     min-height: calc(var(--font-size-md) * var(--line-height-body));
+    height: calc(var(--font-size-md) * var(--line-height-body));
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .graph-legend {

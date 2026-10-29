@@ -323,6 +323,18 @@ summary:focus-visible {
   background: var(--color-surface-muted);
 }
 
+/* 送信中（aria-disabled。disabled は使わない）。主ボタンは主色の上で読める補助の文字色（7.3:1）、
+   副ボタンは白の上の補助の文字色（7.6:1）。種類を区別しない規則で色を決めると主色の上で読めなくなる（connections.md §7） */
+.button-main[aria-disabled='true'] {
+  color: var(--color-text-on-primary-sub);
+  cursor: progress;
+}
+
+.button-sub[aria-disabled='true'] {
+  color: var(--color-text-sub);
+  cursor: progress;
+}
+
 .button-sub:disabled {
   color: var(--color-text-sub);
   cursor: not-allowed;

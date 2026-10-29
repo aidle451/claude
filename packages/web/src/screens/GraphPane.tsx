@@ -1,6 +1,7 @@
 // グラフのペイン（graph.md §2・§3）。中心の行・指標のまとめ・キャンバス・選択中の行・凡例・図の人の一覧
 import type { Network } from '@scb/shared';
 import { useRef, useState } from 'react';
+import { focusHint, focusTarget } from '../graph/focus';
 import { StatusView } from '../components/StatusView';
 import {
   type Center,
@@ -21,6 +22,14 @@ import { GraphCanvas, type GraphCanvasControl } from './GraphCanvas';
 import { GRAPH_CENTER_TITLE_ID, DETAIL_TITLE_ID } from './focus-targets';
 import { PeopleList } from './PeopleList';
 
+/**
+ * 脈打ちを取り直しの成功まで待つ印（成立のお知らせの「見る」。graph-style.md §11.3・§11.4）。
+ * hold: 待っている（token はその「見る」ごとの番号）。release: その token の取り直しが成功して図を作り直す。none: 待っていない
+ */
+export type PulseHold = { mode: 'none' | 'hold' | 'release'; token: number };
+
+export const NO_PULSE_HOLD: PulseHold = { mode: 'none', token: 0 };
+
 export type GraphState = {
   centerId: string;
   load: LoadState<Network>;
@@ -31,6 +40,8 @@ export type GraphState = {
    * 今の図をそのまま出し、「読み込み中」も「今の図には入っていません」も出さない
    */
   refreshing: boolean;
+  /** 脈打ちを取り直しの成功まで待っているか（成立のお知らせの「見る」だけ） */
+  pulseHold: PulseHold;
 };
 
 type Props = {
@@ -75,6 +86,37 @@ export function GraphPane({
   // 静かな取り直しの間は、図にいるかを判定しない（読み込み中と同じ扱い。graph.md §2.4）
   const linePhase: GraphPhase = graph.refreshing && load.kind === 'ok' ? 'refreshing' : phase;
   const line = selectionLine(linePhase, nodes, selected, layout, selfId, { groups, showWhere: detailShown });
+  const connectionCount = network ? network.groupConnections.length + network.groupGroupConnections.length : 0;
+
+  // 注目の点（graph-style.md §11.1）。選んだ点が今の図にいればその点、それ以外は図の中心
+  const selectedGroup = selected?.kind === 'group' ? groups.find((g) => g.id === selected.id) : undefined;
+  const selectedInGraph =
+    selected !== null &&
+    (selected.kind === 'group' ? selectedGroup !== undefined : nodes.some((n) => n.id === selected.id));
+  const focusId = focusTarget({
+    selectedId: selected?.id ?? null,
+    selectedInGraph,
+    centerId: network ? network.center : null,
+  });
+
+  // 選択中の行の後ろの説明（graph.md §8.6）。静かな取り直しの間は、前に出ていた説明をそのまま残す
+  const [keptHint, setKeptHint] = useState('');
+  const freshHint = graph.refreshing
+    ? null
+    : network === null
+      ? ''
+      : focusHint({
+          focusKind: selected ? selected.kind : 'peer',
+          focusName: selected ? selected.name : center.name,
+          isSelf: selected ? selected.id === selfId : center.id === selfId,
+          selected: selected !== null,
+          selectedInGraph,
+          groupDegree: selectedGroup?.degree ?? null,
+        });
+  // 前の描画の値を覚えておく（取り直しの間に使う）。描画の中で直すのは React の「前の描画の値を持つ」決まった形
+  if (freshHint !== null && freshHint !== keptHint) setKeptHint(freshHint);
+  const hint = freshHint ?? keptHint;
+  const fullLine = `${line}${line !== '' && hint !== '' ? '。' : ''}${hint}`;
 
   return (
     <section className="graph-pane" aria-labelledby={GRAPH_CENTER_TITLE_ID}>
@@ -130,6 +172,8 @@ export function GraphPane({
           network={network}
           selfId={selfId}
           selectedId={selected?.id ?? null}
+          focusId={focusId}
+          pulseHold={graph.pulseHold}
           label={canvasLabel(center, selfId, groups.length)}
           onSelect={onSelect}
           controlRef={canvasControl}
@@ -156,8 +200,15 @@ export function GraphPane({
         </div>
       </div>
 
-      <p className="graph-selection">
+      {/* PC は1行に固定し、入り切らない時は「…」で切るので、全文を title に入れる（graph.md §8.6） */}
+      <p className="graph-selection" title={layout === 'pc' && (line !== '' || hint !== '') ? fullLine : undefined}>
         {line !== '' && <span>{line}</span>}
+        {hint !== '' && (
+          <span className="graph-selection__hint">
+            {line !== '' ? '。' : ''}
+            {hint}
+          </span>
+        )}
         {line !== '' && layout === 'mobile' && (
           <>
             {' '}
@@ -169,7 +220,7 @@ export function GraphPane({
       </p>
 
       <ul className="graph-legend" aria-label="図の見方">
-        {legendItems(phase, nodes, center.id, selfId, groups.length).map((item) => (
+        {legendItems(phase, nodes, center.id, selfId, groups.length, connectionCount).map((item) => (
           <li key={item.key} className={`graph-legend__item graph-legend__item--${item.key}`}>
             {item.text}
           </li>
@@ -183,6 +234,7 @@ export function GraphPane({
         center={center}
         selfId={selfId}
         selectedId={selected?.id ?? null}
+        hasConnections={connectionCount > 0}
         open={peopleOpen}
         onToggle={setPeopleOpen}
         onSelect={onSelect}

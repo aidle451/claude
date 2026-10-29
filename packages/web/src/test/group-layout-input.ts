@@ -31,16 +31,19 @@ export function personsByCounts(scale: GraphScale, counts: readonly number[]): L
   }));
 }
 
-/** グループ n 個（メンバー 3人ずつ。1次・2次・3次から1人ずつ、決まった選び方）。名前の長さはまちまち */
+/**
+ * グループ n 個（メンバー 3人ずつ。1次・2次・3次から1人ずつ、決まった選び方）。名前の長さはまちまち。
+ * Sprint 3 で四角の大きさが多さ（degree）になったので、groups の項目を { id, name, degree }（どれも 0）に読み替えた
+ */
 export function largeGroups(n: number): {
-  groups: { id: string; name: string; memberCount: number }[];
+  groups: { id: string; name: string; degree: number }[];
   lines: { group: string; peer: string }[];
 } {
-  const groups: { id: string; name: string; memberCount: number }[] = [];
+  const groups: { id: string; name: string; degree: number }[] = [];
   const lines: { group: string; peer: string }[] = [];
   for (let k = 0; k < n; k += 1) {
     const id = `g-${String(k).padStart(2, '0')}`;
-    groups.push({ id, name: `${'まちの会'.repeat(1 + (k % 3))}${k}`, memberCount: 3 });
+    groups.push({ id, name: `${'まちの会'.repeat(1 + (k % 3))}${k}`, degree: 0 });
     for (const peer of [
       `p1-${String(k % 10).padStart(2, '0')}`,
       `p2-${String((k * 3) % 25).padStart(2, '0')}`,

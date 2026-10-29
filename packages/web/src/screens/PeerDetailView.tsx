@@ -1,7 +1,22 @@
 // ピアの詳細（detail-pane.md §2〜§4）。「あなたにとって」この人はどういう人かを、ログイン中の自分を基準に出す
 import type { PeerDetail, PeerSummary } from '@scb/shared';
 import { InterfaceGroups, KindBadge } from '../components/InterfaceGroups';
-import { hopLabel, isUnset, networkButtonLabel, similarityPercent } from '../detail/labels';
+import { DEGREE_NOTE, degreeLabel, hopLabel, isUnset, networkButtonLabel, similarityPercent } from '../detail/labels';
+import type { ApiGuard } from './api-guard';
+import { PeerConnectSection } from './connect/PeerConnectSection';
+
+/** 「つながる」の欄が使う口（MainScreen が渡す。connections.md §2） */
+export type PeerConnectProps = {
+  guard: ApiGuard;
+  /** 応答から詳細を作り直す（GET し直さない） */
+  patch: (fn: (peer: PeerDetail) => PeerDetail) => void;
+  /** 詳細の静かな取り直し（成功は新しい詳細、失敗は null。detail-pane.md §9.3） */
+  refresh: () => Promise<PeerDetail | null>;
+  /** つながりができた（図の静かな取り直し） */
+  onConnected: () => void;
+  /** 件数を取り直す（GET /me） */
+  refreshCount: () => void;
+};
 
 /** 自分かどうか（「これはあなたです。」・読み上げ文で同じ判定を使う。detail-pane.md §2.1） */
 export function isSelfPeer(peer: PeerDetail, selfId: string): boolean {
@@ -24,9 +39,21 @@ type Props = {
   /** 共通の知人を押した（押したボタンが消えるので、呼び出し側がフォーカスを見出しへ移す） */
   onSelectPeer: (id: string, name: string) => void;
   onViewNetwork: (id: string, name: string) => void;
+  /** 入っているピアグループ・「「◯◯」を見る」を押した（グループを選んだのと同じ動き） */
+  onSelectGroup: (id: string, name: string) => void;
+  connect: PeerConnectProps;
 };
 
-export function PeerDetailView({ peer, selfId, centerId, inGraph, onSelectPeer, onViewNetwork }: Props) {
+export function PeerDetailView({
+  peer,
+  selfId,
+  centerId,
+  inGraph,
+  onSelectPeer,
+  onViewNetwork,
+  onSelectGroup,
+  connect,
+}: Props) {
   const isSelf = isSelfPeer(peer, selfId);
   const buttonLabel = networkButtonLabel(peer.id, centerId, selfId);
   return (
@@ -42,6 +69,10 @@ export function PeerDetailView({ peer, selfId, centerId, inGraph, onSelectPeer, 
         )}
       </h3>
       {inGraph === false && <p className="detail__note">（今の図には入っていません）</p>}
+      {/* 「つながる」の欄は名前のすぐ下（届いた申請がすぐ目に入るように。detail-pane.md §9.1）。自分には出さない */}
+      {!isSelf && (
+        <PeerConnectSection {...connect} selfId={selfId} peer={peer} onOpenGroup={(g) => onSelectGroup(g.id, g.name)} />
+      )}
       {buttonLabel !== null && (
         <div className="detail__actions">
           <button type="button" className="button-main" onClick={() => onViewNetwork(peer.id, peer.name)}>
@@ -59,8 +90,10 @@ export function PeerDetailView({ peer, selfId, centerId, inGraph, onSelectPeer, 
           <Item label="サブネット" value={peer.subnet} />
           <Item label="地域" value={peer.area} />
           <div className="profile__item">
-            <dt>つながり</dt>
-            <dd>直接 {peer.degree}人</dd>
+            <dt>つながりの多さ</dt>
+            <dd>
+              {degreeLabel(peer.degree)} <span className="profile__note">{DEGREE_NOTE}</span>
+            </dd>
           </div>
           <Item label="自己紹介" value={peer.bio} multiline />
         </dl>
@@ -72,7 +105,40 @@ export function PeerDetailView({ peer, selfId, centerId, inGraph, onSelectPeer, 
         <p className="section-hint">つながるもとになる、思い・技術・活動です</p>
         <InterfaceGroups interfaces={peer.interfaces} />
       </section>
+
+      <PeerGroups groups={peer.groups} onSelect={onSelectGroup} />
     </div>
+  );
+}
+
+/** 入っているピアグループ（detail-pane.md §9.2。FB2-5-20）。押すとそのグループを選んだのと同じ動き */
+function PeerGroups({
+  groups,
+  onSelect,
+}: {
+  groups: PeerDetail['groups'];
+  onSelect: (id: string, name: string) => void;
+}) {
+  return (
+    <section className="detail__section" aria-labelledby="peer-groups-title">
+      <h4 id="peer-groups-title" className="detail__heading">
+        {groups.length === 0 ? '入っているピアグループ' : `入っているピアグループ（${groups.length}個）`}
+      </h4>
+      {groups.length === 0 ? (
+        <p className="value-unset">どのピアグループにも入っていません</p>
+      ) : (
+        <ul className="chip-list member-list">
+          {groups.map((g) => (
+            <li key={g.id}>
+              <button type="button" className="person-chip" data-kind="group" onClick={() => onSelect(g.id, g.name)}>
+                <span className="shape-icon shape-icon--group" aria-hidden="true" />
+                {g.name}（{g.memberCount}人）
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -86,11 +86,12 @@ describe('peer_groups・peer_group_interfaces・peer_group_members の制約（P
     await expect(insertGroupRow(MISSING_ID)).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION });
   });
 
-  it('PG-2: 同じ名前のグループは2つ作れる（名前の一意性を持たない。ADR 0009）（PG-2-08・PG-2-09）', async () => {
+  // Sprint 3 で置き換え（FB2-1-05）: 名前は一意。詳しくは schema-sprint3.test.ts
+  it('PG-2: 同じ名前のグループの2行目は 23505（Sprint 3 の FB2-1 で置き換え）（PG-2-08・PG-2-09）', async () => {
     const a = await insertMemberPeer('テスト 一郎');
     await insertGroupRow(a, '同じ名前');
-    await expect(insertGroupRow(a, '同じ名前')).resolves.toBeDefined();
-    expect(await count('peer_groups')).toBe(2);
+    await expect(insertGroupRow(a, '同じ名前')).rejects.toMatchObject({ code: UNIQUE_VIOLATION });
+    expect(await count('peer_groups')).toBe(1);
   });
 
   it('PG-2: peer_group_interfaces の (group_id, interface_id) は主キー（同じ組を2回で 23505）、外部キーは両方とも存在が要る（PG-2-08）', async () => {
@@ -230,9 +231,9 @@ describe('notifications の制約（PG-3-08）', () => {
     );
   }
 
-  it('PG-3: kind は group_created・group_invitation なら保存でき、それ以外（connection_request）は 23514（PG-3-08）', async () => {
+  it('PG-3: kind は group_created・group_invitation なら保存でき、定義の無い値（group_left）は 23514（Sprint 3 で connection_request が種類に入ったため例を読み替え）（PG-3-08）', async () => {
     const { a, b, gid, inv } = await setup();
-    await expect(insertNotice(b, 'connection_request', gid, a, null)).rejects.toMatchObject({
+    await expect(insertNotice(b, 'group_left', gid, a, null)).rejects.toMatchObject({
       code: CHECK_VIOLATION,
     });
     await expect(insertNotice(b, 'group_created', gid, a, null)).resolves.toBeDefined();
@@ -253,7 +254,7 @@ describe('notifications の制約（PG-3-08）', () => {
     await expect(insertNotice(c, 'group_created', gid, a, null)).resolves.toBeDefined();
   });
 
-  it('PG-3: 同じ invitation_id を2行入れると 23505（1つの誘いのお知らせは1件）（PG-3-08）', async () => {
+  it('PG-3: 同じ invitation_id・同じ kind を2行入れると 23505（Sprint 3 の読み替え: 種類が違えば並べられる。T3-1-03）（PG-3-08）', async () => {
     const { a, b, gid, inv } = await setup();
     await insertNotice(b, 'group_invitation', gid, a, inv);
     await expect(insertNotice(b, 'group_invitation', gid, a, inv)).rejects.toMatchObject({ code: UNIQUE_VIOLATION });

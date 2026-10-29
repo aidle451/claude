@@ -16,6 +16,13 @@
  *       作成の入力欄のトークンを追加（「Sprint 2 で追加」と書いた行。docs/design/ui/README.md「Sprint 2 で決めたこと」）
  *       Sprint 2 サイクル2 デザインレビューの修正で、スマホの詳細のペインと開いた「仲間を誘う」の最小の高さを追加
  *       （--detail-min-height-mobile・--invite-open-min-height。README「Sprint 2 サイクル2 で決めたこと」S2C2-3・S2C2-4）
+ *       Sprint 3 サイクル1 デザインで、接続の線の色（--color-graph-connection）を追加。申請・お知らせ・賛否の画面は
+ *       今あるトークンだけで作る（docs/design/ui/connections.md §7、notifications.md §8.7）
+ *       Sprint 3 サイクル1 デザインの修正（ユーザー決定 2026-10-28）で、ピアグループの四角の大きさを多さで描くための
+ *       --graph-group-min・--graph-group-max・--graph-group-degree-cap を追加（graph-style.md §10.1.1）。
+ *       同日のユーザー要望で、注目の線（--color-graph-highlight・--color-graph-dim・--graph-highlight-*）を追加（§11）
+ *       Sprint 3 サイクル1 デザインレビューの修正で、--graph-group-min を 36px → 30px、--graph-group-max を 64px → 48px に
+ *       変更（置き場所の計算の結果。graph-style.md §10.1.1。四角の大きさを多さで描く決定はそのまま）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -165,6 +172,9 @@
   --color-graph-group-border: #4b5563; /* ピアグループの点の枠。白に対して 7.6:1、塗りに対して 6.9:1 */
   --color-graph-membership: #4b5563;   /* 所属の線（ピアグループとメンバー）。白に対して 7.6:1。つながりの線（--color-edge）とは
                                           色ではなく点線で見分ける（凡例にも文字で書く） */
+  /* Sprint 3 で追加: 接続の線（ピアとピアグループ・ピアグループどうし。graph-style.md §10）。照合テストの対象（var() を使わない） */
+  --color-graph-connection: #4b5563;   /* 接続の線（実線）。白に対して 7.6:1。つながりの線（--color-edge 4.8:1）より濃い。
+                                          見分けは端の形（四角に着く）と凡例の文字が担う。所属の線と同じ値だが役割が違うので名前を分ける */
 
   /* ===== 余白（4px 刻み） ===== */
   --space-0: 0;
@@ -299,6 +309,22 @@
   --graph-membership-gap: 4px;      /* 所属の線の点線の隙間 */
   --graph-group-grid: 8px;          /* ピアグループの置き場所を探す格子の間隔（グラフの座標。§4.6） */
   --graph-group-clearance: 4px;     /* ピアグループの点・名前と、人の円・名前・ほかのグループとの間に最低限あける間 */
+  /* Sprint 3 で追加（ユーザー決定 2026-10-28）: ピアグループの四角の大きさ＝多さ（接続の数）。円とは別の写し方
+     （graph-style.md §10.1.1）。一辺 = (min + (max − min) × √(min(多さ, cap) ÷ cap)) × 円の縮尺。
+     縮尺 0.5 で 多さ 0 → 15、1 → 19.5、2 → 21.4、3 → 22.8、4 以上 → 24。照合テストの対象。
+     サイクル1 デザインレビューの修正で 36／64 から 30／48 に（置き場所の計算: PC 1024×768 の段1 の数と、
+     デモの後のスマホで選んだ名前がキャンバスに収まること。docs/sprints/reports/sprint-3-C1-layout-check.md） */
+  --graph-group-min: 30px;          /* 多さ 0 の四角の一辺（縮尺 1）。縮尺 0.5 で 15（円の最小 12・Sprint 2 の1人のグループ 13.7 より大きい） */
+  --graph-group-max: 48px;          /* 四角の一辺の最大（縮尺 1）。縮尺 0.5 で 24（円の多さ 6 前後と同じくらい。中心の円より小さい） */
+  --graph-group-degree-cap: 4;      /* この多さ以上は四角が最大（単位なし。円の --graph-degree-cap 12 とは別） */
+  /* Sprint 3 で追加（ユーザー要望 2026-10-28）: 注目の線（中心か選んだ点につながる線。graph-style.md §11）。照合テストの対象 */
+  --color-graph-highlight: #1f2937;   /* 注目の線。白に対して 14.7:1（--color-graph-selected-outer と同じ値だが役割が別） */
+  --color-graph-dim: #949494;         /* 控えめの線。白に対して 3.0:1（図形の 3:1 を守る最も薄い灰）。透明度は使わない */
+  --graph-highlight-extra: 2px;       /* 注目の線に足す太さ（縮尺をかけない） */
+  --graph-highlight-pulse: 5px;       /* 脈打つ山で足す太さ */
+  --graph-highlight-pulse-ms: 1500;   /* 脈打つ1回の長さ（ミリ秒。単位なし）。1秒あたり 0.67回で、1秒に3回を下回る */
+  --graph-highlight-pulse-count: 3;   /* 脈打つ回数。回数 × 長さを 5000 未満にする（自動で動くのを5秒より前に止める）。
+                                         動きを減らす設定では脈打たない（アプリが matchMedia で読む） */
 
   /* ===== 重なり順 ===== */
   --z-header: 100;

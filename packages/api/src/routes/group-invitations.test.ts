@@ -65,7 +65,7 @@ async function cookieOf(who: GName): Promise<string> {
   return cookies[who];
 }
 
-async function createGroup(who: GName, name = 'N1'): Promise<string> {
+async function createGroupForInvites(who: GName, name = 'N1'): Promise<string> {
   const res = await call(app(), '/api/v1/peer-groups', {
     method: 'POST',
     cookie: await cookieOf(who),
@@ -150,7 +150,7 @@ async function isMember(groupId: string, who: GName): Promise<boolean> {
 
 describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4-06）', () => {
   it('PG-4: A が N1 に B を誘う → 201、ちょうど7項目（group {N1, name, memberCount: 1}・from A・to B・status pending・respondedAt null）（PG-4-01）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const res = await invite('A', n1, g.id.B);
     expect(res.status).toBe(201);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
@@ -166,7 +166,7 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
   });
 
   it('PG-4: B のお知らせに group_invitation が1件（actor A・group N1・invitation {id, pending}・read false）。作成のお知らせと合わせて2件で誘いが先、unreadCount 2。DB のお知らせの行の group_id・actor が誘いの group_id・from と同じ（PG-4-01）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const list = await notices('B');
     expect(list.notifications).toHaveLength(2);
@@ -176,6 +176,11 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
     expect(n.group).toEqual({ id: n1, name: 'N1', memberCount: 1 });
     expect(n.invitation).toEqual({ id: inv.id, status: 'pending' });
     expect(Object.keys(n.invitation!).sort()).toEqual(['id', 'status']);
+    // Sprint 3 の読み替え: 誘いのお知らせは8項目（actionRequired。返事待ちなので true）
+    expect(Object.keys(n).sort()).toEqual(
+      ['actionRequired', 'actor', 'createdAt', 'group', 'id', 'invitation', 'kind', 'read'].sort(),
+    );
+    expect((n as unknown as { actionRequired: boolean }).actionRequired).toBe(true);
     expect(n.read).toBe(false);
     expect(list.unreadCount).toBe(2);
     const row = await testDb.pool.query<{ ok: boolean }>(
@@ -187,7 +192,7 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
   });
 
   it('PG-4: B が承認（本文なし）→ 200、status accepted・respondedAt あり・group.memberCount 2。詳細は memberCount 2・members [A, B]、B から見て isMember true。誘いのお知らせは既読で accepted、作成のお知らせは未読のまま（unreadCount 1）（PG-4-02）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const res = await respond('B', inv.id, 'accept');
     expect(res.status).toBe(200);
@@ -210,10 +215,14 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
     expect(invNotice.invitation).toEqual({ id: inv.id, status: 'accepted' });
     expect(list.notifications.find((n) => n.kind === 'group_created')!.read).toBe(false);
     expect(list.unreadCount).toBe(1);
+    // Sprint 3 の読み替え: 誘った A の一覧に結果のお知らせが1件増える（FB2-3）
+    const listA = await notices('A');
+    expect(listA.notifications.map((n) => n.kind)).toEqual(['group_invitation_accepted']);
+    expect(listA.unreadCount).toBe(1);
   });
 
   it('PG-4: C が辞退 → 200、status declined・respondedAt あり・memberCount 1 のまま、members に C が無く、誘いのお知らせが既読。その後 A が C をもう一度誘える（201、前と違う id）（PG-4-03）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'C');
     const res = await respond('C', inv.id, 'decline');
     expect(res.status).toBe(200);
@@ -234,7 +243,7 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
   });
 
   it('PG-4: B（作った人ではないメンバー）が C を誘う → 201、from が B。C のお知らせの actor が B（PG-4-06）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
     const byB = await inviteOk('B', n1, 'C');
@@ -247,7 +256,7 @@ describe('誘う → お知らせ → 承認・辞退（PG-4-01〜PG-4-03・PG-4
 
 describe('誘いの拒否と確かめる順序（PG-4-04・PG-4-05）', () => {
   async function withMemberB() {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
     return n1;
@@ -280,14 +289,14 @@ describe('誘いの拒否と確かめる順序（PG-4-04・PG-4-05）', () => {
   });
 
   it('PG-4: 相手の id を大文字で送っても誘え、応答の to.id は小文字（PG-4-04）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const res = await invite('A', n1, g.id.C.toUpperCase());
     expect(res.status).toBe(201);
     expect(((await res.json()) as Invitation).to.id).toBe(g.id.C);
   });
 
   it('PG-4: 確かめる順序 — (1) メンバーでない C が G に無いピア → 403 (2) メンバーでない C が自分 C → 403 (3) G に無いグループで peerId が abc → 400 (4) グループの id が abc → 400 (5) peerId が無い → 400 (6) Cookie なしでグループの id が abc → 401（PG-4-05）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     await expectError(await invite('C', n1, MISSING_ID), 403, 'FORBIDDEN');
     await expectError(await invite('C', n1, g.id.C), 403, 'FORBIDDEN');
     await expectError(await invite('A', MISSING_ID, 'abc'), 400, 'VALIDATION_ERROR');
@@ -306,7 +315,7 @@ describe('誘いの拒否と確かめる順序（PG-4-04・PG-4-05）', () => {
   });
 
   it('PG-4: (7) 本文が壊れた JSON・Content-Type が text/plain・Content-Type なし → 400 で誘いの行が増えない、未知のプロパティは無視して 201（PG-4-05）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const cookie = await cookieOf('A');
     const path = `/api/v1/peer-groups/${n1}/invitations`;
     await expectError(
@@ -343,7 +352,7 @@ describe('誘いの拒否と確かめる順序（PG-4-04・PG-4-05）', () => {
 
 describe('返事の拒否（PG-4-07）', () => {
   it('PG-4: (1) 誘った A が accept → 403 (2) 関係のない C が decline → 403。どちらも状態が変わらない（PG-4-07）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const before = await stateSnapshot();
     await expectError(await respond('A', inv.id, 'accept'), 403, 'FORBIDDEN');
@@ -352,7 +361,7 @@ describe('返事の拒否（PG-4-07）', () => {
   });
 
   it('PG-4: (3) 承認済みに B がもう一度 accept・decline → どちらも 409 INVITATION_NOT_PENDING (5) 承認済みの B 宛に C が accept → 403（存在 → 権限 → 状態の順）。状態が変わらない（PG-4-07）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
     const before = await stateSnapshot();
@@ -363,7 +372,7 @@ describe('返事の拒否（PG-4-07）', () => {
   });
 
   it('PG-4: (4) 辞退済みの誘いに accept → 409 INVITATION_NOT_PENDING、メンバーにならない（PG-4-07）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'D');
     expect((await respond('D', inv.id, 'decline')).status).toBe(200);
     const before = await stateSnapshot();
@@ -373,7 +382,7 @@ describe('返事の拒否（PG-4-07）', () => {
   });
 
   it('PG-4: (6) 存在しない uuid → 404 INVITATION_NOT_FOUND (7) id が abc → 400 (8) Cookie なし → 401（accept・decline とも）（PG-4-07）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const before = await stateSnapshot();
     for (const action of ['accept', 'decline'] as const) {
@@ -389,7 +398,7 @@ describe('返事の拒否（PG-4-07）', () => {
   });
 
   it('PG-4: 誘いの id を大文字にしても accept できる（PG-4-07）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const res = await respond('B', inv.id.toUpperCase(), 'accept');
     expect(res.status).toBe(200);
@@ -405,7 +414,7 @@ describe('同時の操作（PG-4-08。Promise.all で送り、10回くり返す�
 
   /** A が作り B が加わったグループ（A・B がメンバー）を作る */
   async function groupWithAB(round: number): Promise<string> {
-    const gid = await createGroup('A', `同時${round}`);
+    const gid = await createGroupForInvites('A', `同時${round}`);
     const inv = await inviteOk('A', gid, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
     return gid;
@@ -430,7 +439,7 @@ describe('同時の操作（PG-4-08。Promise.all で送り、10回くり返す�
   it('PG-4: (2) D が同じ誘いに accept と decline を同時に送る → 1つが 200、もう1つが 409 INVITATION_NOT_PENDING。メンバーと誘いの状態が成功した方と合う（PG-4-08）', async () => {
     collectLogs();
     for (let r = 0; r < ROUNDS; r += 1) {
-      const gid = await createGroup('A', `同時${r}`);
+      const gid = await createGroupForInvites('A', `同時${r}`);
       const inv = await inviteOk('A', gid, 'D');
       const [acc, dec] = await Promise.all([respond('D', inv.id, 'accept'), respond('D', inv.id, 'decline')]);
       expect([acc.status, dec.status].sort(), `回 ${r}`).toEqual([200, 409]);
@@ -511,7 +520,7 @@ describe('グループの行のロック（PG-4-08。data-model §2.10。別の�
 
   it('PG-4: グループの行がロックされている間に「既にメンバー」になった人への誘いは、ロックが外れた後に確かめられて 409 ALREADY_GROUP_MEMBER（201 にならない。誘いもお知らせも増えない）（PG-4-08 (3) の決定的な確かめ）', async () => {
     collectLogs();
-    const gid = await createGroup('A');
+    const gid = await createGroupForInvites('A');
     await cookieOf('B');
     const inv = await inviteOk('A', gid, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
@@ -534,7 +543,7 @@ describe('グループの行のロック（PG-4-08。data-model §2.10。別の�
 
   it('PG-4: グループの行がロックされている間に別の人の返事待ちの誘いができた → ロックが外れた後の誘いは 409 INVITATION_ALREADY_PENDING（500 にならない。返事待ちは1件のまま）（PG-4-08 (1) の決定的な確かめ）', async () => {
     collectLogs();
-    const gid = await createGroup('A');
+    const gid = await createGroupForInvites('A');
     await cookieOf('B');
     const inv = await inviteOk('A', gid, 'B');
     expect((await respond('B', inv.id, 'accept')).status).toBe(200);
@@ -565,7 +574,7 @@ describe('グループの行のロック（PG-4-08。data-model §2.10。別の�
   for (const action of ['accept', 'decline'] as const) {
     it(`PG-4: ${action} はグループの行のロックを先に取る。ロックされている間は応答が返らず、誘いの行もまだロックしていない（ロックの順はグループ → 誘い）。ロックが外れると 200（PG-4-08）`, async () => {
       collectLogs();
-      const gid = await createGroup('A');
+      const gid = await createGroupForInvites('A');
       const inv = await inviteOk('A', gid, 'D');
       await cookieOf('D');
       const lock = await holdGroupLock(gid);
@@ -605,7 +614,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
   const BIG = `{"pad":"${'x'.repeat(64 * 1024)}"}`;
 
   it('PG-4: 誘いの本文ちょうど 1024 バイト → 201、1025 → 413 REQUEST_REJECTED、Cookie なしで 1025 → 413（401 ではない）（PG-4-09）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const path = `/api/v1/peer-groups/${n1}/invitations`;
     const cookie = await cookieOf('A');
     const ok = await call(app(), path, {
@@ -635,7 +644,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
   });
 
   it('PG-4: DB 接続エラーの状態・正しい Cookie で誘いの本文 1025 バイト → 413（503 ではない）（PG-4-09）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const cookie = await cookieOf('A');
     const guarded = guardedDb(testDb.pool, 0);
     const res = await call(makeApp({ db: guarded.db }), `/api/v1/peer-groups/${n1}/invitations`, {
@@ -650,7 +659,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
   });
 
   it('PG-4: 返事待ちの誘いに 64KB の本文を付けて accept → 200（本文を読まない。413 にならない）（PG-4-09）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const res = await respond('B', inv.id, 'accept', BIG);
     expect(res.status).toBe(200);
@@ -658,7 +667,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
   });
 
   it('PG-4: 返事待ちの誘いに 64KB の本文を付けて decline → 200、承認済みの誘いに 64KB の本文で decline → 409 INVITATION_NOT_PENDING（413 にならない）（PG-4-09）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const i1 = await inviteOk('A', n1, 'C');
     expect((await respond('C', i1.id, 'decline', BIG)).status).toBe(200);
     const i2 = await inviteOk('A', n1, 'B');
@@ -667,7 +676,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
   });
 
   it('PG-4: 壊れた JSON・text/plain の本文を付けても accept は 200（本文を解釈しない）（PG-4-09）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const res = await call(app(), `/api/v1/group-invitations/${inv.id}/accept`, {
       method: 'POST',
@@ -681,7 +690,7 @@ describe('誘いの本文の上限と、承認・辞退が本文を読まない�
 
 describe('誘い・承認・辞退の 503（PG-4-11）', () => {
   it('PG-4: 正しい Cookie で DB 接続エラーの状態 → 誘い・accept・decline はどれも 503 DB_UNAVAILABLE で、状態が変わらない（PG-4-11）', async () => {
-    const n1 = await createGroup('A');
+    const n1 = await createGroupForInvites('A');
     const inv = await inviteOk('A', n1, 'B');
     const cookieA = await cookieOf('A');
     const cookieB = await cookieOf('B');

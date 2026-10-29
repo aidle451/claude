@@ -20,9 +20,23 @@ export function neighborsOf(x: SQL): SQL {
   return sql`(SELECT c.peer_b FROM connections c WHERE c.peer_a = ${x} UNION ALL SELECT c.peer_a FROM connections c WHERE c.peer_b = ${x})`;
 }
 
-/** ピア id の直接のつながりの数（degree。全体での数。network.md §3） */
+/**
+ * ピア id の多さ（degree。全体での数。network.md §3）: ピアどうしのつながりの数と、ピアグループとの接続の数の合計（Sprint 3。ADR 0010）。
+ * ピアグループのメンバーであることは数えない
+ */
 export function degreeOf(id: SQL): SQL {
-  return sql`((SELECT count(*) FROM connections c WHERE c.peer_a = ${id}) + (SELECT count(*) FROM connections c WHERE c.peer_b = ${id}))::int`;
+  return sql`((SELECT count(*) FROM connections c WHERE c.peer_a = ${id}) + (SELECT count(*) FROM connections c WHERE c.peer_b = ${id})
+    + (SELECT count(*) FROM peer_group_connections pgc WHERE pgc.peer_id = ${id}))::int`;
+}
+
+/**
+ * ピアグループ id の多さ（network.md §3 の末尾）: ピアとの接続の数と、ほかのピアグループとの接続の数の合計（全体での数）。
+ * メンバーの人数は数えない
+ */
+export function groupDegreeOf(id: SQL): SQL {
+  return sql`((SELECT count(*) FROM peer_group_connections pgc WHERE pgc.group_id = ${id})
+    + (SELECT count(*) FROM group_group_connections ggc WHERE ggc.group_a = ${id})
+    + (SELECT count(*) FROM group_group_connections ggc WHERE ggc.group_b = ${id}))::int`;
 }
 
 /**
@@ -53,7 +67,7 @@ export function isoUtc(column: SQL): SQL {
 }
 
 /** ピアの要約を作る時に使う peers の別名。問い合わせに書いた固定の別名だけを型で受ける（入力由来の値を渡せないように） */
-export type PeerAlias = 'pf' | 'pt' | 'c' | 'a';
+export type PeerAlias = 'pf' | 'pt' | 'c' | 'a' | 'p' | 'rb';
 
 /**
  * ピアの要約（openapi の PeerSummary: id・name・affiliation・subnet）の JSON を作る列。

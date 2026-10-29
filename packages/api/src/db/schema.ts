@@ -1,6 +1,6 @@
 // DB スキーマ（物理モデル）。正本は docs/design/data-model.md §2 で、食い違ったらそちらに合わせる
 // 列挙値は PostgreSQL の enum 型ではなく text + CHECK にする（値追加のマイグレーションを軽くするため）
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { check, index, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export const INTERFACE_CATEGORIES = ['thought', 'skill', 'activity'] as const;
@@ -13,9 +13,59 @@ export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 export const INVITATION_STATUSES = ['pending', 'accepted', 'declined'] as const;
 export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
 
-/** お知らせの種類（Sprint 3 で申請の種類を足す。data-model §2.11） */
-export const NOTIFICATION_KINDS = ['group_created', 'group_invitation'] as const;
+/** お知らせの種類（data-model §2.11 の11種。Sprint 3 で9種を足した） */
+export const NOTIFICATION_KINDS = [
+  'group_created',
+  'group_invitation',
+  'group_invitation_accepted',
+  'group_invitation_declined',
+  'connection_request',
+  'connection_request_accepted',
+  'connection_request_declined',
+  'group_request_proposed',
+  'group_request_received',
+  'group_request_accepted',
+  'group_request_declined',
+] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/** 種類ごとに値を持つ参照の列（data-model §2.11 の表。CHECK の式はここから組み立て、表と食い違わないようにする） */
+export const INVITATION_NOTIFICATION_KINDS = [
+  'group_invitation',
+  'group_invitation_accepted',
+  'group_invitation_declined',
+] as const;
+export const GROUP_NOTIFICATION_KINDS = ['group_created', ...INVITATION_NOTIFICATION_KINDS] as const;
+export const CONNECTION_REQUEST_NOTIFICATION_KINDS = [
+  'connection_request',
+  'connection_request_accepted',
+  'connection_request_declined',
+] as const;
+export const GROUP_REQUEST_NOTIFICATION_KINDS = [
+  'group_request_proposed',
+  'group_request_received',
+  'group_request_accepted',
+  'group_request_declined',
+] as const;
+
+/** 接続の申請の段階（＝賛否の側）と賛否の値（data-model §2.14・§2.15） */
+export const GROUP_REQUEST_STAGES = ['from', 'to'] as const;
+export type GroupRequestStage = (typeof GROUP_REQUEST_STAGES)[number];
+export const VOTE_VALUES = ['approve', 'reject'] as const;
+export type VoteValue = (typeof VOTE_VALUES)[number];
+
+/** 値の一覧を CHECK の IN の中身（'a', 'b'）にする。渡すのはこのファイルの定数だけ（入力由来の値は渡さない） */
+function inList(values: readonly string[]): SQL {
+  return sql.raw(values.map((v) => `'${v}'`).join(', '));
+}
+
+/**
+ * ピアグループの名前の比べ方（data-model §2.7。NFKC → 続いた半角空白を1つに → 小文字）。
+ * 一意のインデックスと作成の前の確かめ（409）で同じ式を使い、比べ方を1か所にそろえる
+ */
+export function groupNameKey(name: SQL): SQL {
+  return sql`lower(regexp_replace(normalize(${name}, NFKC), ' {2,}', ' ', 'g'))`;
+}
 
 export const peers = pgTable(
   'peers',
@@ -132,6 +182,8 @@ export const peerGroups = pgTable(
   (t) => [
     check('peer_groups_name_not_empty', sql`${t.name} <> ''`),
     check('peer_groups_purpose_not_empty', sql`${t.purpose} <> ''`),
+    // 同じ名前（比べ方は groupNameKey）のグループは作れない（Sprint 3。FB2-1、data-model §2.7）
+    uniqueIndex('peer_groups_name_key_uq').on(groupNameKey(sql`${t.name}`)),
   ],
 );
 
@@ -197,7 +249,8 @@ export const groupInvitations = pgTable(
   ],
 );
 
-// お知らせ。group_invitation の行の group_id・actor_peer_id は誘いの group_id・from_peer_id と同じ（アプリが守る）
+// お知らせ（data-model §2.11）。種類ごとに値を持つ参照の列が決まっている（下の CHECK）。
+// group_invitation* の行の group_id・actor_peer_id は誘いの行と同じ値（アプリが守る）
 export const notifications = pgTable(
   'notifications',
   {
@@ -206,28 +259,157 @@ export const notifications = pgTable(
       .notNull()
       .references(() => peers.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: NOTIFICATION_KINDS }).notNull(),
-    groupId: uuid('group_id')
-      .notNull()
-      .references(() => peerGroups.id, { onDelete: 'cascade' }),
+    // Sprint 3 で NULL 可に（ピアどうしの申請・接続の申請のお知らせはグループを持たない）
+    groupId: uuid('group_id').references(() => peerGroups.id, { onDelete: 'cascade' }),
     actorPeerId: uuid('actor_peer_id')
       .notNull()
       .references(() => peers.id, { onDelete: 'cascade' }),
     invitationId: uuid('invitation_id').references(() => groupInvitations.id, { onDelete: 'cascade' }),
+    connectionRequestId: uuid('connection_request_id').references(() => connectionRequests.id, {
+      onDelete: 'cascade',
+    }),
+    groupRequestId: uuid('group_request_id').references(() => groupConnectionRequests.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp('read_at', { withTimezone: true }),
   },
   (t) => [
-    check('notifications_kind_check', sql`${t.kind} IN ('group_created', 'group_invitation')`),
-    check('notifications_invitation_check', sql`(${t.kind} = 'group_invitation') = (${t.invitationId} IS NOT NULL)`),
+    check('notifications_kind_check', sql`${t.kind} IN (${inList(NOTIFICATION_KINDS)})`),
+    check(
+      'notifications_invitation_check',
+      sql`(${t.kind} IN (${inList(INVITATION_NOTIFICATION_KINDS)})) = (${t.invitationId} IS NOT NULL)`,
+    ),
+    check(
+      'notifications_group_check',
+      sql`(${t.kind} IN (${inList(GROUP_NOTIFICATION_KINDS)})) = (${t.groupId} IS NOT NULL)`,
+    ),
+    check(
+      'notifications_connection_request_check',
+      sql`(${t.kind} IN (${inList(CONNECTION_REQUEST_NOTIFICATION_KINDS)})) = (${t.connectionRequestId} IS NOT NULL)`,
+    ),
+    check(
+      'notifications_group_request_check',
+      sql`(${t.kind} IN (${inList(GROUP_REQUEST_NOTIFICATION_KINDS)})) = (${t.groupRequestId} IS NOT NULL)`,
+    ),
     // 1人に同じグループの作成のお知らせは1件
     uniqueIndex('notifications_group_created_uq')
       .on(t.recipientPeerId, t.groupId)
       .where(sql`${t.kind} = 'group_created'`),
-    // 1つの誘いのお知らせは1件（NULL は重複とみなさない）
-    unique('notifications_invitation_uq').on(t.invitationId),
+    // 1つの誘い・申請に、受け取った人への1件と結果の1件（NULL は重複とみなさない）
+    unique('notifications_invitation_uq').on(t.invitationId, t.kind),
+    unique('notifications_connection_request_uq').on(t.connectionRequestId, t.kind),
+    // 1つの接続の申請について、1人に同じ種類は1件（両方のグループのメンバーには両側の種類が届きうる）
+    unique('notifications_group_request_uq').on(t.groupRequestId, t.recipientPeerId, t.kind),
     index('notifications_recipient_created_idx').on(t.recipientPeerId, t.createdAt),
     index('notifications_recipient_unread_idx')
       .on(t.recipientPeerId)
       .where(sql`${t.readAt} IS NULL`),
+  ],
+);
+
+// ---- Sprint 3: ピアグループの接続・接続の申請・賛否（ADR 0010、data-model §2.12〜§2.15）----
+
+// ピアとピアグループの接続（無向。どちらから申請したかは持たない）。メンバーであることとは別
+export const peerGroupConnections = pgTable(
+  'peer_group_connections',
+  {
+    peerId: uuid('peer_id')
+      .notNull()
+      .references(() => peers.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => peerGroups.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.peerId, t.groupId] }), index('peer_group_connections_group_id_idx').on(t.groupId)],
+);
+
+// ピアグループどうしの接続（無向。常に group_a < group_b で保存する）
+export const groupGroupConnections = pgTable(
+  'group_group_connections',
+  {
+    groupA: uuid('group_a')
+      .notNull()
+      .references(() => peerGroups.id, { onDelete: 'cascade' }),
+    groupB: uuid('group_b')
+      .notNull()
+      .references(() => peerGroups.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupA, t.groupB] }),
+    check('group_group_connections_order_check', sql`${t.groupA} < ${t.groupB}`),
+    index('group_group_connections_group_b_idx').on(t.groupB),
+  ],
+);
+
+// ピアグループが関わる接続の申請。両端はピアかグループのちょうど一方ずつで、少なくとも一方はグループ
+export const groupConnectionRequests = pgTable(
+  'group_connection_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fromPeerId: uuid('from_peer_id').references(() => peers.id, { onDelete: 'cascade' }),
+    fromGroupId: uuid('from_group_id').references(() => peerGroups.id, { onDelete: 'cascade' }),
+    toPeerId: uuid('to_peer_id').references(() => peers.id, { onDelete: 'cascade' }),
+    toGroupId: uuid('to_group_id').references(() => peerGroups.id, { onDelete: 'cascade' }),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => peers.id, { onDelete: 'cascade' }),
+    message: text('message').notNull().default(''),
+    status: text('status', { enum: REQUEST_STATUSES }).notNull().default('pending'),
+    stage: text('stage', { enum: GROUP_REQUEST_STAGES }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp('responded_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('group_connection_requests_from_end_check', sql`num_nonnulls(${t.fromPeerId}, ${t.fromGroupId}) = 1`),
+    check('group_connection_requests_to_end_check', sql`num_nonnulls(${t.toPeerId}, ${t.toGroupId}) = 1`),
+    // ピアどうしは connection_requests で扱う
+    check('group_connection_requests_has_group_check', sql`${t.fromGroupId} IS NOT NULL OR ${t.toGroupId} IS NOT NULL`),
+    check('group_connection_requests_not_self', sql`${t.fromGroupId} IS DISTINCT FROM ${t.toGroupId}`),
+    check(
+      'group_connection_requests_requested_by_check',
+      sql`${t.fromPeerId} IS NULL OR ${t.requestedBy} = ${t.fromPeerId}`,
+    ),
+    check('group_connection_requests_status_check', sql`${t.status} IN (${inList(REQUEST_STATUSES)})`),
+    check('group_connection_requests_stage_check', sql`${t.stage} IN (${inList(GROUP_REQUEST_STAGES)})`),
+    // 段階 from は申請する側がグループの時だけ
+    check('group_connection_requests_stage_from_check', sql`${t.stage} = 'to' OR ${t.fromGroupId} IS NOT NULL`),
+    check('group_connection_requests_responded_at_check', sql`(${t.status} = 'pending') = (${t.respondedAt} IS NULL)`),
+    // 成立は相手側の段階でしか起きない
+    check('group_connection_requests_accepted_check', sql`${t.status} <> 'accepted' OR ${t.stage} = 'to'`),
+    // 同じ2者の間の返事待ちは向きを問わず1件（ピアとピアグループの uuid は重ならないとみなす。data-model §2.14）
+    uniqueIndex('group_connection_requests_pending_uq')
+      .on(
+        sql`LEAST(COALESCE(${t.fromPeerId}, ${t.fromGroupId}), COALESCE(${t.toPeerId}, ${t.toGroupId}))`,
+        sql`GREATEST(COALESCE(${t.fromPeerId}, ${t.fromGroupId}), COALESCE(${t.toPeerId}, ${t.toGroupId}))`,
+      )
+      .where(sql`${t.status} = 'pending'`),
+    index('group_connection_requests_from_group_idx')
+      .on(t.fromGroupId)
+      .where(sql`${t.status} = 'pending'`),
+    index('group_connection_requests_to_group_idx')
+      .on(t.toGroupId)
+      .where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+// 接続の申請への賛否。1人が同じ側で賛否をするのは1回（変えられない）。両方のグループに入っている人は側ごとに1行
+export const groupConnectionVotes = pgTable(
+  'group_connection_votes',
+  {
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => groupConnectionRequests.id, { onDelete: 'cascade' }),
+    side: text('side', { enum: GROUP_REQUEST_STAGES }).notNull(),
+    peerId: uuid('peer_id')
+      .notNull()
+      .references(() => peers.id, { onDelete: 'cascade' }),
+    vote: text('vote', { enum: VOTE_VALUES }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.requestId, t.side, t.peerId] }),
+    check('group_connection_votes_side_check', sql`${t.side} IN (${inList(GROUP_REQUEST_STAGES)})`),
+    check('group_connection_votes_vote_check', sql`${t.vote} IN (${inList(VOTE_VALUES)})`),
   ],
 );

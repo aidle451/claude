@@ -80,7 +80,19 @@ describe('GET /api/v1/peers/{id}/network（中心が自分）', () => {
     const { res, body } = await getNetwork(`/api/v1/peers/${g.id.A}/network?depth=3`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
-    expect(Object.keys(body).sort()).toEqual(['center', 'depth', 'edges', 'groups', 'memberships', 'nodes']);
+    // Sprint 3 の読み替え: 最上位は8項目（groupConnections・groupGroupConnections。G では空配列）
+    expect(Object.keys(body).sort()).toEqual(
+      [
+        'center',
+        'depth',
+        'edges',
+        'groupConnections',
+        'groupGroupConnections',
+        'groups',
+        'memberships',
+        'nodes',
+      ].sort(),
+    );
     expect(body.groups).toEqual([]);
     expect(body.memberships).toEqual([]);
     expect(body.center).toBe(g.id.A);

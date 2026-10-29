@@ -145,11 +145,15 @@ describe('StrictMode で主な流れを通しても、要求は重ならない�
       expect(api.callsOf(PATH.me).length, 'ログインの後に GET /me を呼んだ').toBe(meAtLogin);
       expect(api.callsOf(PATH.peers).length, 'ログインの後に GET /peers を呼んだ').toBe(peersAtLogin);
 
-      // お知らせを開く（一覧は描いた時の読み込み、既読は利用者の操作に続く要求として1回）
+      // お知らせを開く（一覧は描いた時の読み込み。Sprint 3 の読み替え（FB2-6-20）: 一覧を出しただけでは既読にしない。
+      // 未読の項目を開くと、利用者の操作に続く要求として1回）
       await openNotices();
       await waitFor(() => expect(noticeItems()).toHaveLength(2));
       await settle(100);
       expectMountCount(api, PATH2.notifications, 0, strict, 'お知らせの GET /notifications');
+      expect(api.callsOf(PATH2.read), '一覧を出しただけで POST /notifications/read を呼んだ').toHaveLength(0);
+      fireEvent.click(noticeItems()[1]!.querySelector('button.notice__toggle')!);
+      await settle(100);
       expect(api.callsOf(PATH2.read), 'POST /notifications/read の回数').toHaveLength(1);
       expect(api.callsOf(PATH2.read)[0]!.body).toEqual({ ids: [NOTICES.notifications[1]!.id] });
       await waitFor(() => expect(badgeText()).toBe('1'));

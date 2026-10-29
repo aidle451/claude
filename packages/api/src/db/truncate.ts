@@ -20,6 +20,11 @@ export const BUSINESS_TABLES = [
   'peer_group_members',
   'group_invitations',
   'notifications',
+  // Sprint 3（ADR 0010、data-model §2.12〜§2.15）
+  'peer_group_connections',
+  'group_group_connections',
+  'group_connection_requests',
+  'group_connection_votes',
 ] as const;
 
 export async function truncateBusinessTables(db: Executor): Promise<void> {

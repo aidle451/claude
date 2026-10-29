@@ -1,6 +1,6 @@
 // 仲間を誘う（peer-group.md §4）。メンバーだけに出す <details>。
 // 誘える人 = GET /peers の全員からメンバーを除いた人。絞り込み・件数・サブネットごとの見出しはログイン画面と同じ部品を使う
-import type { GroupInvitation, PeerGroupDetail, PeerSummary } from '@scb/shared';
+import { ERROR_CODE, type GroupInvitation, type PeerGroupDetail, type PeerSummary } from '@scb/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { focusCentered } from './focus-targets';
 import { ApiClientError } from '../api/client';
@@ -16,13 +16,18 @@ export function invitablePeers(all: readonly PeerSummary[], members: readonly { 
   return all.filter((p) => !memberIds.has(p.id));
 }
 
+/** 返事待ちの接続の申請があって誘えない時の補足（peer-group.md §7.3。PG-7-35 (1)） */
+const PENDING_WITH_GROUP_HINT =
+  'この人とこのピアグループの間の接続の申請が終わる（成立・不成立・取り消し）と、誘えます。';
+
 /** 断られた理由が文言で分かる応答（補足を付けない。§4.3） */
 function isRefusal(err: unknown): boolean {
   return err instanceof ApiClientError && (err.status === 409 || err.status === 403 || err.status === 404);
 }
 
 export type InviteProps = {
-  group: Pick<PeerGroupDetail, 'id' | 'members'>;
+  /** pendingInvitations は返事待ちの誘い（Sprint 3。無ければ空とみなす） */
+  group: Pick<PeerGroupDetail, 'id' | 'members'> & Partial<Pick<PeerGroupDetail, 'pendingInvitations'>>;
   /** 最初から開いておくか（作った直後。開いた状態で <summary> にフォーカスを移す。§4.5） */
   initialOpen: boolean;
   /** 誘う相手の候補（GET /peers）。まだ読んでいなければ null */
@@ -30,11 +35,13 @@ export type InviteProps = {
   /** 一覧がまだ無い・失敗した時に読み込む */
   onLoadPeers: () => void;
   onInvite: (groupId: string, peerId: string) => Promise<GroupInvitation>;
+  /** 誘えた（201）。返事待ちの誘いの一覧に応答から足す（peer-group.md §7.2） */
+  onInvited?: (invitation: GroupInvitation) => void;
 };
 
 type Feedback = { kind: 'done'; text: string } | { kind: 'error'; message: string; hint: string | null } | null;
 
-export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }: InviteProps) {
+export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite, onInvited }: InviteProps) {
   const [open, setOpen] = useState(initialOpen);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -56,6 +63,14 @@ export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }
   const all = useMemo(() => (peers?.kind === 'ok' ? peers.data : []), [peers]);
   const candidates = useMemo(() => invitablePeers(all, group.members), [all, group.members]);
   const { filter, setFilter, matched, announcedCount } = usePeerFilter(candidates);
+  // 返事待ちの人（詳細の pendingInvitations の相手と、この表示で誘えた人・先に誘われていた人）。行は選べない（§7.3）
+  const pendingIds = useMemo(() => {
+    const ids = new Set((group.pendingInvitations ?? []).map((p) => p.to.id));
+    for (const id of doneIds) ids.add(id);
+    return ids;
+  }, [group.pendingInvitations, doneIds]);
+  // 全員がメンバーの時だけ入力欄を出さない。読み込み中・エラーの時も出す（作った直後の Tab の行き先。§7.4）
+  const showFilter = !(peers?.kind === 'ok' && candidates.length === 0);
 
   function toggle(next: boolean) {
     setOpen(next);
@@ -69,20 +84,29 @@ export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }
   }
 
   async function invite(peer: PeerSummary) {
-    if (sendingRef.current || doneIds.has(peer.id)) return;
+    if (sendingRef.current || pendingIds.has(peer.id)) return;
     sendingRef.current = true;
     setBusyId(peer.id);
     setFeedback(null);
     try {
-      await onInvite(group.id, peer.id);
+      const invitation = await onInvite(group.id, peer.id);
       setDoneIds((s) => new Set(s).add(peer.id));
+      onInvited?.(invitation);
       setFeedback({ kind: 'done', text: `${peer.name}さんを誘いました。返事を待っています。` });
     } catch (err) {
       const message = statusFromError(err).message;
+      const code = err instanceof ApiClientError ? err.code : '';
+      // ほかのメンバーが先に誘っていた。その行を「返事待ち」にする（詳細は取り直さない。§7.3）
+      if (code === ERROR_CODE.INVITATION_ALREADY_PENDING) setDoneIds((s) => new Set(s).add(peer.id));
       setFeedback({
         kind: 'error',
         message,
-        hint: isRefusal(err) ? null : 'しばらくしてから、もう一度その人を押してください',
+        hint:
+          code === ERROR_CODE.PENDING_REQUEST_WITH_GROUP
+            ? PENDING_WITH_GROUP_HINT
+            : isRefusal(err)
+              ? null
+              : 'しばらくしてから、もう一度その人を押してください',
       });
     } finally {
       sendingRef.current = false;
@@ -97,6 +121,17 @@ export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }
       </summary>
       <div className="invite__body">
         <p className="invite__lead">誘われた人のお知らせに届き、その人が「参加する」を押すとメンバーになります。</p>
+        {showFilter && (
+          <PeerFilterField
+            inputId="invite-filter"
+            value={filter}
+            onChange={setFilter}
+            total={candidates.length}
+            announcedCount={announcedCount}
+            countPrefix="誘える人 "
+            showCount={peers?.kind === 'ok'}
+          />
+        )}
         <StatusView
           state={peers?.kind === 'error' ? peers.state : peers?.kind === 'loading' ? 'checking' : 'idle'}
           message={peers?.kind === 'error' ? peers.message : '誘える人を読み込み中…'}
@@ -109,16 +144,6 @@ export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }
         )}
         {peers?.kind === 'ok' && candidates.length === 0 && (
           <p className="login-empty">誘える人がいません（全員がメンバーです）</p>
-        )}
-        {peers?.kind === 'ok' && candidates.length > 0 && (
-          <PeerFilterField
-            inputId="invite-filter"
-            value={filter}
-            onChange={setFilter}
-            total={candidates.length}
-            announcedCount={announcedCount}
-            countPrefix="誘える人 "
-          />
         )}
         {/* 結果とエラーの読み上げ領域は常に置き、次に誘う操作を始めた時に両方を消す（§4.3） */}
         <p className="invite__result" role="status">
@@ -139,12 +164,13 @@ export function InvitePanel({ group, initialOpen, peers, onLoadPeers, onInvite }
           <PeerOptionGroups
             peers={matched}
             view={(p) => {
-              const done = doneIds.has(p.id);
+              // 返事待ちの人は「返事待ち」で選べない（誘った直後も同じ見た目。§7.3）
+              const pending = pendingIds.has(p.id);
               return {
-                busy: busyId !== null || done,
+                busy: busyId !== null || pending,
                 sub: p.affiliation,
-                action: busyId === p.id ? '誘っています…' : done ? '誘いました' : '誘う',
-                actionDone: done,
+                action: busyId === p.id ? '誘っています…' : pending ? '返事待ち' : '誘う',
+                actionDone: pending,
               };
             }}
             onSelect={(p) => void invite(p)}

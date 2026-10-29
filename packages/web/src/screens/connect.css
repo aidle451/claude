@@ -1,0 +1,315 @@
+/* Sprint 3: つながる（申請・取り消し・承認・賛否）とお知らせの折りたたみ・新着の案内（connections.md §7、notifications.md §8.7、
+   detail-pane.md §9、peer-group.md §7）。値は tokens.css の変数だけを使う */
+
+/* ===== 「つながる」の欄 ===== */
+.connect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) var(--space-0);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.connect .detail__heading {
+  margin: var(--space-0);
+}
+
+.connect__state {
+  margin: var(--space-0);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+/* 申請中・届いている箱 */
+.connect__box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+.connect__box[data-state='incoming'] {
+  border-left-color: var(--color-unread-accent);
+}
+
+.connect__time {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* メッセージの引用（改行を保ち、長い語は折り返す） */
+.connect__message {
+  margin: var(--space-0);
+  padding-left: var(--space-3);
+  border-left: var(--border-width) solid var(--color-border-strong);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-body);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.connect__message-label {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.connect__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.connect__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.connect__alert:not(:empty),
+.request-card__alert:not(:empty) {
+  padding: var(--space-3);
+  border-left: var(--status-accent-width) solid var(--color-error-border);
+  border-radius: var(--radius-md);
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
+.connect__alert > p,
+.request-card__alert > p {
+  margin: var(--space-0);
+}
+
+.connect__alert-message,
+.request-card__alert-message {
+  font-weight: var(--font-weight-bold);
+}
+
+.connect__alert-hint,
+.request-card__alert-hint {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+/* 成功の結果の文。先頭のチェックの印は文字に入れず CSS で描く（文字の比べ方に混ざらない） */
+.connect__result,
+.request-card__result {
+  margin: var(--space-0);
+  color: var(--color-success-fg);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.connect__result:not(:empty)::before,
+.request-card__result:not(:empty)::before {
+  /* CSS の content も読み上げの文に入るので、読み上げに混ざらないよう代わりの文を空にする。
+     上の行は代わりの文の書き方を知らない古いブラウザ向け（知らない宣言は捨てられ上の行が効く） */
+  content: '✓ ';
+  content: '✓ ' / '';
+}
+
+.connect__result:empty,
+.request-card__result:empty,
+.connect__alert:empty,
+.request-card__alert:empty,
+.request-list__note:empty {
+  display: none;
+}
+
+/* ピアグループとして申請する: ラジオはラベル全体を押せる */
+.group-as__choices {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  border: none;
+}
+
+.group-as__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  overflow-wrap: anywhere;
+}
+
+.group-as__message {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+}
+
+/* ===== 賛否の行 ===== */
+.votes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.votes__line,
+.votes__stage {
+  margin: var(--space-0);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-sub);
+  overflow-wrap: anywhere;
+}
+
+.votes__line:nth-child(-n + 2) {
+  color: var(--color-text);
+  font-weight: var(--font-weight-bold);
+}
+
+.notice__reply-note {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* ===== 「接続の申請」の一覧 ===== */
+.request-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.request-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.request-card__title {
+  margin: var(--space-0);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.request-card__by {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.request-list__note {
+  margin: var(--space-2) var(--space-0);
+  color: var(--color-text-sub);
+}
+
+/* ===== 返事待ちの誘い ===== */
+.pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.pending-list__sub {
+  display: block;
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* ===== プロフィールの「つながりの多さ」の補足 ===== */
+.profile__note {
+  display: block;
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+/* ===== お知らせの折りたたみ（notifications.md §8.2・§8.7） ===== */
+.notice__toggle {
+  display: block;
+  width: 100%;
+  min-height: var(--tap-min);
+  margin: var(--space-0);
+  padding: var(--space-0);
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notice__toggle:hover {
+  background: var(--color-surface-muted);
+}
+
+.notice[data-unread='true'] .notice__toggle:hover {
+  background: var(--color-unread-bg);
+  text-decoration: underline;
+}
+
+.notice__toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.notice__toggle .notice__text {
+  display: block;
+}
+
+.notice__chevron {
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.notice__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.notice__body[hidden] {
+  display: none;
+}
+
+.notice__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.notice__views .notice__open {
+  margin-top: var(--space-0);
+}
+
+/* 新しいお知らせの案内（§8.5） */
+.notice-view__fresh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-0);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.notice-view__fresh {
+  margin: var(--space-0);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+/* PC は欄のボタンを内容の幅で横に並べ、狭ければ折り返す（connections.md §7） */
+@media (min-width: 1024px) {
+  .connect__buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .connect > .button-main,
+  .connect > .button-sub {
+    align-self: flex-start;
+  }
+}

@@ -230,3 +230,55 @@ describe('ピアグループの数え方は数によらず「個」（graph.md �
     });
   }
 });
+
+// ---- Sprint 3: 凡例の大きさの文言と接続の線（graph.md §8.1。PG-7-34）----
+// legendItems の6つ目の引数に「図の接続の線の数」（groupConnections と groupGroupConnections の合計）を足す（Sprint 3 サイクル1 テスト設計で仮に決めた）
+describe('凡例 legendItems の Sprint 3 の項目（graph.md §8.1。PG-7-34）', () => {
+  const legend = legendItems as unknown as (
+    phase: string,
+    nodes: { id: string }[],
+    centerId: string,
+    selfId: string,
+    groupCount?: number,
+    connectionCount?: number,
+  ) => { key: string; text: string }[];
+
+  it('PG-7: 大きさの項目は「円・四角の大きさ: つながりの多さ」（読み替え: 「円の大きさ: 直接のつながりの多さ」から）（PG-7-34）', () => {
+    for (const phase of ['loading', 'ok', 'error'] as const) {
+      expect(legend(phase, [{ id: SELF.id }], SELF.id, SELF.id).find(({ key }) => key === 'size')?.text).toBe(
+        '円・四角の大きさ: つながりの多さ',
+      );
+    }
+  });
+
+  it('PG-7: 接続の線が1本以上ある時だけ、最後に「四角への実線: 接続」（key group-connection）がある（PG-7-34）', () => {
+    const items = legend('ok', [{ id: SELF.id }], SELF.id, SELF.id, 2, 1);
+    expect(items.at(-1)).toEqual({ key: 'group-connection', text: '四角への実線: 接続' });
+    expect(items.map(({ key }) => key)).toEqual([
+      'ring',
+      'size',
+      'group',
+      'group-note',
+      'edge',
+      'self',
+      'membership',
+      'group-connection',
+    ]);
+    const other = legend('ok', [{ id: SATO.id }, { id: SELF.id }], SATO.id, SELF.id, 1, 2);
+    expect(other.map(({ key }) => key).at(-1)).toBe('group-connection');
+  });
+
+  it('PG-7: 接続の線が0本・読み込み中・エラーの時は「四角への実線: 接続」が無い（PG-7-34）', () => {
+    expect(legend('ok', [{ id: SELF.id }], SELF.id, SELF.id, 2, 0).some(({ key }) => key === 'group-connection')).toBe(
+      false,
+    );
+    expect(legend('ok', [{ id: SELF.id }], SELF.id, SELF.id, 2).some(({ key }) => key === 'group-connection')).toBe(
+      false,
+    );
+    for (const phase of ['loading', 'error'] as const) {
+      expect(
+        legend(phase, [{ id: SELF.id }], SELF.id, SELF.id, 2, 3).some(({ key }) => key === 'group-connection'),
+      ).toBe(false);
+    }
+  });
+});

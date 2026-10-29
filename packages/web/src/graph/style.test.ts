@@ -10,6 +10,7 @@ import { ringGuideElements } from './layout';
 import { graphScale } from './scale';
 import { buildGraphStyle } from './style';
 import { GRAPH_TOKENS } from './tokens';
+import { SEED_LIKE_CENTER, seedLikeNetwork } from '../test/seed-like-network';
 
 type Rule = { selector: string; style: Record<string, unknown> };
 
@@ -160,24 +161,13 @@ describe('buildGraphStyle', () => {
   });
 });
 
-/** hop ごとに n 人の network（シードの 山田 太郎 中心と同じ人数: 1次7・2次21・3次19） */
-function seedLikeNetwork() {
-  const counts = [1, 7, 21, 19];
-  const nodes = counts.flatMap((n, hop) =>
-    Array.from({ length: n }, (_, i) => ({
-      id: `p${hop}-${String(i).padStart(2, '0')}`,
-      name: `人${hop}-${i}`,
-      hop,
-      degree: (i % 10) + 1,
-    })),
-  );
-  return { center: 'p0-00', nodes, edges: [] } as unknown as Parameters<typeof toGraphElements>[0];
-}
+/** シードの 山田 太郎 中心と同じ人数（1次7・2次21・3次19）。多さは 1〜10 でばらす（円の大きさが違っても重なり順は y で決まる） */
+const seedLikeVaried = () => seedLikeNetwork((_hop, i) => (i % 10) + 1);
 
 describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () => {
   it('T1-5: シードと同じ人数を 870×458 の縮尺で入れると、どの2人でも y が小さい方の z-index が大きい（y の四捨五入が同じなら同じ）（T1-5-08 (4)）', () => {
     const scale = graphScale(870, 458);
-    const el = toGraphElements(seedLikeNetwork(), 'p0-00', scale);
+    const el = toGraphElements(seedLikeVaried(), SEED_LIKE_CENTER, scale);
     // 描画なしの Cytoscape.js は作る時に既定の null レイアウトで全員を (0, 0) に置き、
     // 渡した position を参照のまま書き換える。y は作る前に控えておく
     const ys = new Map(el.nodes.map((n) => [n.data.id, Math.round(n.position.y)]));
@@ -212,7 +202,7 @@ describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () 
 
   it('T1-5: 選択中（is-selected）の人は、どの人よりも z-index が大きい（T1-5-08 (4)）', () => {
     const scale = graphScale(870, 458);
-    const el = toGraphElements(seedLikeNetwork(), 'p0-00', scale);
+    const el = toGraphElements(seedLikeVaried(), SEED_LIKE_CENTER, scale);
     // いちばん下（y が最大）の人を選ぶ。Cytoscape.js が作る時に position を (0, 0) に書き換えるので、作る前に決める
     const bottom = [...el.nodes].sort((a, b) => b.position.y - a.position.y)[0]!;
     expect(bottom.position.y).toBeGreaterThan(0);

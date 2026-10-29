@@ -37,3 +37,14 @@ export function errorChain(err: unknown, options: ErrorChainOptions = {}): objec
   }
   return chain;
 }
+
+/**
+ * 一意の制約 constraint の違反（SQLSTATE 23505）か。ロックをすり抜けた同時の書き込みの最後の守りを 409 に変える時に使う。
+ * 制約の名前で見分け、別の制約の違反を取り違えて 409 にしない
+ */
+export function isUniqueViolation(err: unknown, constraint: string): boolean {
+  return errorChain(err).some((e) => {
+    const found = e as { code?: unknown; constraint?: unknown };
+    return found.code === '23505' && found.constraint === constraint;
+  });
+}

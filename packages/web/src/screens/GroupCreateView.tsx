@@ -1,6 +1,6 @@
 // ピアグループを作る（peer-group.md §2）。名前・目的・インターフェース（GET /interfaces の一覧から選ぶ）を入れて POST /peer-groups。
 // 入力の下書きはアプリの状態（MainScreen）に置き、ほかの表示に替えても残す（§2.9）
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CreatePeerGroupRequest, InterfaceItem } from '@scb/shared';
 import { StatusView } from '../components/StatusView';
 import { INTERFACE_CATEGORIES } from '../detail/labels';
@@ -82,10 +82,22 @@ export function GroupCreateView({
   const picked = new Set(draft.interfaceIds);
   const full = draft.interfaceIds.length >= INTERFACES_MAX;
   const interfaceError = errors.interfaces !== null && errors.interfacesAt === state ? errors.interfaces : null;
+  // 名前の重複（409。peer-group.md §7.5）。ふつうは名前の欄のエラーに出し、送信のエラー表示（role="alert"）は空にする
+  const nameTakenField = submitError?.nameTaken === 'field' ? submitError : null;
+  const alertError = nameTakenField === null ? submitError : null;
+  const nameMessage = errors.name ?? (nameTakenField ? `${nameTakenField.message}。${nameTakenField.hint}` : null);
+  const nameInvalid = errors.name !== null || submitError?.nameTaken !== undefined;
+
+  // 名前の重複が届いたら、直す所（名前の欄）へフォーカスを移す（§7.5）
+  useEffect(() => {
+    if (nameTakenField !== null) formRef.current?.querySelector<HTMLElement>('#group-name')?.focus();
+  }, [nameTakenField]);
 
   /** 下書きを変える。出ているエラーだけを確かめ直し、直っていれば消す（新しいエラーは出さない。§2.4） */
   function change(next: GroupDraft) {
     onDraftChange(next);
+    // 名前の重複のエラーは、名前を書き換えたら消す（§7.5）
+    if (submitError?.nameTaken !== undefined && next.name !== draft.name) onDismissSubmitError();
     setErrors((e) => {
       if (e.name === null && e.purpose === null && e.interfaces === null) return e;
       const check = validateGroupForm(next, state).errors;
@@ -155,14 +167,14 @@ export function GroupCreateView({
       }}
     >
       <p className="form-lead">
-        目的や志でつながる仲間の集まりを作ります。作ったあなたが最初のメンバーになり、ほかのピアを誘えます。作ると、ほかの全員のお知らせに届きます。
+        目的や志でつながる仲間の集まりを作ります。作ったあなたが最初のメンバーになり、ほかのピアを誘えます。作ると、ほかの全員のお知らせに届きます。同じ名前のピアグループは作れません。
       </p>
       <div className="form-alert" role="alert">
-        {submitError && (
+        {alertError && (
           <>
-            <p className="form-alert__message">{submitError.message}</p>
-            <p className="form-alert__hint">{submitError.hint}</p>
-            {submitError.unknownResult && (
+            <p className="form-alert__message">{alertError.message}</p>
+            <p className="form-alert__hint">{alertError.hint}</p>
+            {alertError.unknownResult && (
               <>
                 <button
                   type="button"
@@ -177,7 +189,7 @@ export function GroupCreateView({
                 </button>
                 {/* 常に置き、中身だけ入れ替える（入れ替えが読み上げられるように） */}
                 <p className="form-check-result" role="status">
-                  {createdCheckText(createdCheck, submitError.sentName)}
+                  {createdCheckText(createdCheck, alertError.sentName, alertError.nameTaken !== undefined)}
                 </p>
               </>
             )}
@@ -195,12 +207,12 @@ export function GroupCreateView({
           type="text"
           autoComplete="off"
           aria-describedby="group-name-count group-name-error"
-          aria-invalid={errors.name !== null ? 'true' : undefined}
+          aria-invalid={nameInvalid ? 'true' : undefined}
           value={draft.name}
           onChange={(e) => change({ ...draft, name: e.target.value })}
         />
         <CharCount id="group-name-count" count={nameCount} max={NAME_MAX} />
-        <FieldError id="group-name-error" message={errors.name} />
+        <FieldError id="group-name-error" message={nameMessage} />
       </div>
 
       <div className="form-field">

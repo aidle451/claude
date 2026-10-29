@@ -51,7 +51,7 @@ describe('resolveTestDatabaseUrl', () => {
 });
 
 describe('createTestDb().reset', () => {
-  // Sprint 2 で10テーブルになった（data-model §0。2つは interfaces・peer_interfaces に改名。ADR 0008・0009）
+  // Sprint 2 で10テーブル、Sprint 3 で14テーブルになった（data-model §0。ADR 0008・0009・0010）
   const BUSINESS_TABLES = [
     'peers',
     'interfaces',
@@ -63,6 +63,10 @@ describe('createTestDb().reset', () => {
     'peer_group_members',
     'group_invitations',
     'notifications',
+    'peer_group_connections',
+    'group_group_connections',
+    'group_connection_requests',
+    'group_connection_votes',
   ] as const;
   let testDb: Awaited<ReturnType<typeof createTestDb>>;
 
@@ -80,11 +84,11 @@ describe('createTestDb().reset', () => {
     return res.rows[0].n;
   }
 
-  it('S0-3: reset は業務10テーブル（Sprint 2 で5から10）をすべて0件にし、drizzle.__drizzle_migrations の件数は変えない（S0-3-11）', async () => {
+  it('S0-3: reset は業務14テーブル（Sprint 3 で10から14）をすべて0件にし、drizzle.__drizzle_migrations の件数は変えない（S0-3-11）', async () => {
     const { pool } = testDb;
     await testDb.reset();
 
-    // 業務10テーブルすべてにデータを入れる
+    // 業務14テーブルすべてにデータを入れる
     const a = await pool.query<{ id: string }>(
       "INSERT INTO peers (name, subnet) VALUES ('テスト 一郎', 'IT') RETURNING id",
     );
@@ -119,6 +123,22 @@ describe('createTestDb().reset', () => {
       "INSERT INTO notifications (recipient_peer_id, kind, group_id, actor_peer_id, invitation_id) VALUES ($1, 'group_invitation', $2, $3, $4)",
       [hi, gid, lo, inv.rows[0].id],
     );
+    // Sprint 3 の4テーブル（data-model §2.12〜§2.15）
+    const grp2 = await pool.query<{ id: string }>(
+      "INSERT INTO peer_groups (name, purpose, created_by) VALUES ('テストの会2', '目的', $1) RETURNING id",
+      [lo],
+    );
+    const [ga, gb] = [gid, grp2.rows[0].id].sort();
+    await pool.query('INSERT INTO peer_group_connections (peer_id, group_id) VALUES ($1, $2)', [hi, gid]);
+    await pool.query('INSERT INTO group_group_connections (group_a, group_b) VALUES ($1, $2)', [ga, gb]);
+    const gr = await pool.query<{ id: string }>(
+      "INSERT INTO group_connection_requests (from_group_id, to_peer_id, requested_by, stage) VALUES ($1, $2, $3, 'from') RETURNING id",
+      [grp2.rows[0].id, hi, lo],
+    );
+    await pool.query(
+      "INSERT INTO group_connection_votes (request_id, side, peer_id, vote) VALUES ($1, 'from', $2, 'approve')",
+      [gr.rows[0].id, lo],
+    );
     for (const table of BUSINESS_TABLES) {
       expect(await count(table), `${table} にデータが入っていない`).toBeGreaterThan(0);
     }
@@ -152,8 +172,8 @@ describe('createTestDb().reset の DELETE（data-model §3.2）', () => {
     await testDb?.pool.end();
   });
 
-  it('S0-3: 消す順の一覧は、シードの TRUNCATE の対象（BUSINESS_TABLES）と同じ10テーブルで重複が無い（表を足すスプリントでの書き漏れを防ぐ）（S0-3-11）', () => {
-    expect(RESET_DELETE_ORDER).toHaveLength(10);
+  it('S0-3: 消す順の一覧は、シードの TRUNCATE の対象（BUSINESS_TABLES）と同じ14テーブルで重複が無い（表を足すスプリントでの書き漏れを防ぐ）（S0-3-11）', () => {
+    expect(RESET_DELETE_ORDER).toHaveLength(14);
     expect(new Set(RESET_DELETE_ORDER).size).toBe(RESET_DELETE_ORDER.length);
     expect([...RESET_DELETE_ORDER].sort()).toEqual([...SEED_TRUNCATE_TABLES].sort());
   });
@@ -161,6 +181,10 @@ describe('createTestDb().reset の DELETE（data-model §3.2）', () => {
   it('S0-3: 消す順は data-model §3 のとおり（参照する側から順）（S0-3-11）', () => {
     expect([...RESET_DELETE_ORDER]).toEqual([
       'notifications',
+      'group_connection_votes',
+      'group_connection_requests',
+      'group_group_connections',
+      'peer_group_connections',
       'group_invitations',
       'peer_group_members',
       'peer_group_interfaces',
@@ -171,6 +195,14 @@ describe('createTestDb().reset の DELETE（data-model §3.2）', () => {
       'interfaces',
       'peers',
     ]);
+  });
+
+  it('S0-3: 消す順の一覧の14テーブルがすべて public スキーマにある（reset はまだ無い表を飛ばすため、ここで表がそろっていることを確かめる。Sprint 3）（S0-3-11）', async () => {
+    const res = await testDb.pool.query<{ name: string }>(
+      "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+    );
+    const present = new Set(res.rows.map((r) => r.name));
+    expect(RESET_DELETE_ORDER.filter((t) => !present.has(t))).toEqual([]);
   });
 
   it('S0-3: スキーマのすべての外部キーについて、参照する側の表が参照される側の表より先に消える（CASCADE に頼らない。表を足した時の順の誤りを見つける）（S0-3-11）', async () => {

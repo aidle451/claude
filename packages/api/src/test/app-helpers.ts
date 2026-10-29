@@ -183,6 +183,16 @@ export const MSG = {
   ALREADY_GROUP_MEMBER: 'この人はすでにメンバーです',
   INVITATION_ALREADY_PENDING: 'この人はすでに誘われていて、返事を待っています',
   INVITATION_NOT_PENDING: 'この誘いにはすでに返事をしています',
+  // Sprint 3（openapi 0.4.0 の ErrorCode の説明のとおり）
+  REQUEST_NOT_FOUND: '指定された申請が見つかりません',
+  PEER_GROUP_NAME_TAKEN: '同じ名前のピアグループがあります',
+  REQUEST_SELF: '自分自身とはつながれません',
+  CONNECT_OWN_GROUP: 'メンバーとそのピアグループはつながれません',
+  ALREADY_CONNECTED: 'すでにつながっています',
+  REQUEST_ALREADY_PENDING: 'この相手との申請が返事を待っています',
+  REQUEST_NOT_PENDING: 'この申請はすでに終わっています',
+  ALREADY_VOTED: 'この申請にはすでに賛成または反対をしています',
+  PENDING_REQUEST_WITH_GROUP: 'このピアグループとの間に返事待ちの接続の申請があるため、メンバーに加われません',
 } as const;
 
 export async function expectError(res: Response, status: number, code: keyof typeof MSG) {

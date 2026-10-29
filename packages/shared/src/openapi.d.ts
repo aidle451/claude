@@ -88,7 +88,9 @@ export interface paths {
         /**
          * ログイン中のピア
          * @description ログイン中のピアと、自分宛の未処理の申請（status が pending）の件数、自分宛の未読のお知らせの件数を返す。
-         *     申請の件数の表示は Sprint 3 で行う。お知らせの件数の表示（Sprint 2）は `unreadNotificationCount` を使う。
+         *     画面の🔔の件数は `unreadNotificationCount` を使う。届いた申請（ピアから・グループあて）も「お知らせ」に載り、返事をするまで未読として数えられる（ADR 0010。Sprint 3 計画の範囲の線引き1）。
+         *     `pendingInboxCount`（ピアどうしの申請だけの件数）は残すが、画面の表示には使わない。
+         *     画面は未読の件数を一定の間隔でこのパスから取り直す（間隔と止める条件は UI 仕様。ADR 0009「Sprint 3 設計 追記」）。
          */
         get: operations["getMe"];
         put?: never;
@@ -108,8 +110,9 @@ export interface paths {
         };
         /**
          * ピアの詳細
-         * @description ピアのプロフィール・インターフェース・直接のつながり数と、自分（ログイン中のピア）との関係（何次か・似ている度・共通の知人）を返す。
+         * @description ピアのプロフィール・インターフェース・多さ（degree）・入っているピアグループと、自分（ログイン中のピア）との関係（何次か・似ている度・共通の知人・返事待ちの申請）を返す。
          *     `relationToMe` は常にログイン中のピアとの比較で、グラフの中心が誰であっても変わらない（`docs/design/network.md` §5）。
+         *     自分とつながっているか（直接のつながり）は `relationToMe.hop` が 1 かどうかで分かる。`relationToMe.pendingRequest` は自分とこのピアの間の返事待ちのピアどうしの申請（向きを問わず最大1件）。
          */
         get: operations["getPeer"];
         put?: never;
@@ -130,9 +133,11 @@ export interface paths {
         /**
          * ピアを中心にしたつながりのグラフ
          * @description `id` のピアを中心に、中心からの最短ホップ数が `depth` 以下のピアと、それらのピアどうしのつながりを返す。
-         *     あわせて、範囲内のピアが1人以上メンバーになっているピアグループ（`groups`）と、そのグループと範囲内のメンバーを結ぶ線（`memberships`）を返す。
-         *     ホップ数はピアどうしのつながりだけで数え、ピアグループは数えない（ピアグループを経由して近くなることはない）。
-         *     `nodes[].hop` は中心からのホップ数で、自分からではない。`edges[].strength`・`memberships[].strength` は線の両端の似ている度で、自分とは関係しない。
+         *     あわせて、範囲内のピアが1人以上メンバーになっている、または範囲内のピアと接続しているピアグループ（`groups`）と、
+         *     そのグループと範囲内のメンバーを結ぶ線（`memberships`）、ピアとピアグループの接続の線（`groupConnections`）、ピアグループどうしの接続の線（`groupGroupConnections`）を返す。
+         *     ホップ数はピアどうしのつながりだけで数え、ピアグループは数えない（ピアグループを経由して近くなることはなく、ピアグループとの接続でも近くならない）。
+         *     多さ（`nodes[].degree`）はピアどうしのつながりの数と、そのピアとピアグループの接続の数の合計（ADR 0010）。メンバーであることは数えない。
+         *     `nodes[].hop` は中心からのホップ数で、自分からではない。`edges[].strength`・`memberships[].strength`・`groupConnections[].strength`・`groupGroupConnections[].strength` は線の両端の似ている度で、自分とは関係しない。
          *     自分がグラフに含まれるかどうか・どれが自分かは、画面が `GET /me` の id と比べて判断する。
          *     範囲・並び順・計算の定義は `docs/design/network.md`（ピアグループは §10）。
          */
@@ -188,9 +193,14 @@ export interface paths {
          *     - `interfaceIds`: `GET /interfaces` の id を 1〜10 個。同じ id を2回以上含めない。存在しない id を含む場合も 400 `VALIDATION_ERROR`（インターフェースは既存のものから選ぶ。新しく作れない。ADR 0009 のユーザー決定）
          *     - 文字数は Unicode のコードポイントの数で数える（1コードポイントの絵文字は1文字。結合文字・書式文字も1文字として数えるため、ゼロ幅接合子でつないだ絵文字は複数の文字になる）
          *     - 上のプロパティ以外は無視する
-         *     - 同じ名前のピアグループは作れる（名前の重複を断らない。ADR 0009）
          *     - 本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）
-         *     同じ要求を送り直すと、同じ内容のグループがもう1つできる（送り直しを見分ける仕組みは持たない。画面の通信が打ち切られた後に api 側で作成が終わっていた場合も同じ。ADR 0009「サイクル2 追記」）。
+         *     名前の重複（ADR 0009「Sprint 2 機能レビュー会 追記」(1)・「Sprint 3 設計 追記」）:
+         *     - 同じ名前のピアグループが既にあれば 409 `PEER_GROUP_NAME_TAKEN`（作った人を問わない）。確かめるのは入力の検証（400）の後
+         *     - 「同じ名前」の比べ方: 前後の空白を除いた名前どうしを、次の3つをそろえてから比べる。(a) Unicode の互換の正規化（NFKC。全角の英数字・記号と半角、全角空白と半角空白、半角カナと全角カナを同じとみなす）(b) 英字の大文字と小文字を同じとみなす (c) 続いた空白（2文字以上）を1文字とみなす。
+         *       例: 「防災テックの会」と「防災テックの会 」、「ＡＢＣの会」と「abcの会」、「まち の会」と「まち　の会」と「まち  の会」はそれぞれ同じ名前。「防災テックの会」と「防災テック会」は別の名前
+         *     - 保存する名前は今までどおり前後の空白を除いた入力のまま（そろえた形では保存しない）
+         *     - ほぼ同時に同じ名前の作成が2つ届いた場合も、片方は 201、もう片方は 409 `PEER_GROUP_NAME_TAKEN`（500 にしない）
+         *     - 同じ要求を送り直した場合（画面の通信が打ち切られた後に api 側で作成が終わっていた場合を含む）も、2回目は 409 `PEER_GROUP_NAME_TAKEN` になり、2つ目はできない。送り直しを見分ける仕組み（要求の識別子）は持たない。409 だけでは「自分の1回目が作れていた」のか「ほかの人が同じ名前で作っていた」のかは分からない
          *     本文の大きさの上限は 4096 バイト。超えたら 413 `REQUEST_REJECTED`（ちょうど 4096 バイトは受け付ける）。
          */
         post: operations["createPeerGroup"];
@@ -209,8 +219,11 @@ export interface paths {
         };
         /**
          * ピアグループの詳細
-         * @description 名前・目的・インターフェース・作った人・メンバー一覧と人数、自分との関係（メンバーかどうか・似ている度）を返す。
-         *     ログインしていれば、メンバーでなくても見られる。
+         * @description 名前・目的・インターフェース・作った人・メンバー一覧と人数、返事待ちの誘い、このグループが関わる返事待ちの接続の申請、
+         *     自分との関係（メンバーかどうか・似ている度・自分とこのグループが接続しているか）を返す。
+         *     ログインしていれば、メンバーでなくても見られる。ただし `pendingInvitations` は自分がメンバーの時だけ中身を返し、メンバーでなければ空配列（FB2-2。誘う操作はメンバーだけが行うため）。
+         *     `connectionRequests` は誰が見ても同じ申請を返す（賛否の数は公開。`votes.myVote`・`votes.canVote` だけが見る人によって変わる）。
+         *     段階 `from`（相手にまだ届いていない）の申請も含む。相手がその申請を詳細で先に見ることはありうるが、賛否はできない（`canVote` false）。画面は同じ2者への申請の操作を出さずに済む（ADR 0010）。
          */
         get: operations["getPeerGroup"];
         put?: never;
@@ -234,7 +247,10 @@ export interface paths {
          * ピアをピアグループに誘う
          * @description 自分がメンバーのピアグループに、ほかのピアを誘う。誘われたピアのお知らせに「誘い」が届く（同じトランザクション）。
          *     誘えるのはそのグループのメンバー全員（作った人に限らない）。誘われたピアは本人の承認だけでメンバーになる（ADR 0009）。
-         *     確かめる順序: 入力の検証（400）→ グループの存在（404 `PEER_GROUP_NOT_FOUND`）→ 自分がメンバーか（403 `FORBIDDEN`）→ 相手の存在（404 `PEER_NOT_FOUND`）→ 相手が自分（409 `INVITE_SELF`）→ 相手が既にメンバー（409 `ALREADY_GROUP_MEMBER`）→ このグループからこの相手への返事待ちの誘いがある（誘った人を問わない。409 `INVITATION_ALREADY_PENDING`）。
+         *     確かめる順序: 入力の検証（400）→ グループの存在（404 `PEER_GROUP_NOT_FOUND`）→ 自分がメンバーか（403 `FORBIDDEN`）→ 相手の存在（404 `PEER_NOT_FOUND`）→ 相手が自分（409 `INVITE_SELF`）→ 相手が既にメンバー（409 `ALREADY_GROUP_MEMBER`）→ このグループからこの相手への返事待ちの誘いがある（誘った人を問わない。409 `INVITATION_ALREADY_PENDING`）
+         *     → 相手とこのグループの間に返事待ちの接続の申請がある（相手が申請する側のピアでも相手のピアでもよい。段階は問わない。409 `PENDING_REQUEST_WITH_GROUP`。Sprint 3。ADR 0010）。
+         *     最後の 409 は、メンバーが自分あての（または自分が出した）申請に賛否をして「メンバーかつ接続」になることを防ぐため。申請が取り消された・終わった後は誘える。
+         *     相手とこのグループが既に接続している（申請が成立した後）は断らない（誘ってメンバーになると、接続とメンバーの両方になる。`docs/design/network.md` §11.2）。
          *     辞退された誘いの後は、同じ相手をもう一度誘える。
          *     ほぼ同時に同じ相手への誘いが2つ届いた場合も、片方は 201、もう片方は 409 `INVITATION_ALREADY_PENDING`（500 にしない）。
          *     相手宛の返事待ちの誘いの承認とほぼ同時に誘った場合は、承認より前に確かめたなら 409 `INVITATION_ALREADY_PENDING`、後なら 409 `ALREADY_GROUP_MEMBER` になる（メンバーに返事待ちの誘いを残さない。ADR 0009）。
@@ -259,10 +275,18 @@ export interface paths {
         put?: never;
         /**
          * 誘いを承認してメンバーになる
-         * @description 自分宛の返事待ちの誘いを承認する。同じ1つのトランザクションで、誘いを `accepted` にし、自分をグループのメンバーに加え、この誘いのお知らせを既読にする。
-         *     本文は受け取らない（送られても読まない）。
-         *     確かめる順序: 入力の検証（400）→ 誘いの存在（404 `INVITATION_NOT_FOUND`）→ 自分宛か（403 `FORBIDDEN`。誘った人も承認できない）→ 返事待ちか（409 `INVITATION_NOT_PENDING`）。
+         * @description 自分宛の返事待ちの誘いを承認する。同じ1つのトランザクションで、誘いを `accepted` にし、自分をグループのメンバーに加え、この誘いのお知らせを既読にし、
+         *     誘った本人へお知らせ `group_invitation_accepted`（きっかけの人は自分）を1件作る（FB2-3。ADR 0009「Sprint 3 設計 追記」）。
+         *     あわせて、このグループが関わる返事待ちの接続の申請のうち、今の段階の側がこのグループのものについて、自分へ申請のお知らせを1件ずつ作る（PG-7。ADR 0010 ユーザー決定 4）:
+         *     段階 `from` でこのグループが申請する側 → `group_request_proposed`、段階 `to` でこのグループが相手側 → `group_request_received`（どちらもきっかけの人は申請した人、`actionRequired` は true）。
+         *     このグループが相手側でまだ段階 `from` の申請（相手に届いた時に送る）、このグループが申請する側で段階 `to` の申請には作らない。途中で失敗したら何も残さない。
+         *     本文は受け取らない（送られても読まない）。応答の形は Sprint 2 と同じ。
+         *     確かめる順序: 入力の検証（400）→ 誘いの存在（404 `INVITATION_NOT_FOUND`）→ 自分宛か（403 `FORBIDDEN`。誘った人も承認できない）→ 返事待ちか（409 `INVITATION_NOT_PENDING`）
+         *     → 自分とこのグループの間に返事待ちの接続の申請がある（自分が申請する側のピアでも相手のピアでもよい。段階は問わない。409 `PENDING_REQUEST_WITH_GROUP`。Sprint 3。ADR 0010）。
+         *     最後の 409 の時は何も変えない（誘いは返事待ちのまま、誘いのお知らせも未読のまま）。自分の申請を取り消すか、申請が終わった（成立・不成立・取り消し）後にもう一度承認できる。辞退はこの確かめをしない。
          *     承認と辞退がほぼ同時に届いた場合も、片方だけが成功し、もう片方は 409 `INVITATION_NOT_PENDING`。
+         *     承認と、自分とこのグループの間の接続の申請の操作（作る・賛否・取り消し）がほぼ同時の場合は、どちらもこのグループの行を取ってから確かめるので順に処理される（ADR 0010「ロック」）。
+         *     例: 承認と申請を作る操作が同時なら、承認が先なら申請は 409 `CONNECT_OWN_GROUP`、申請が先なら承認は 409 `PENDING_REQUEST_WITH_GROUP` になり、両方は成功しない。
          */
         post: operations["acceptGroupInvitation"];
         delete?: never;
@@ -282,8 +306,9 @@ export interface paths {
         put?: never;
         /**
          * 誘いを辞退する
-         * @description 自分宛の返事待ちの誘いを辞退する。同じ1つのトランザクションで、誘いを `declined` にし、この誘いのお知らせを既読にする。メンバーは変わらない。
-         *     本文は受け取らない（送られても読まない）。確かめる順序とエラーは承認と同じ。
+         * @description 自分宛の返事待ちの誘いを辞退する。同じ1つのトランザクションで、誘いを `declined` にし、この誘いのお知らせを既読にし、
+         *     誘った本人へお知らせ `group_invitation_declined`（きっかけの人は自分）を1件作る（FB2-3）。メンバーは変わらない。
+         *     本文は受け取らない（送られても読まない）。確かめる順序とエラーは承認と同じ（ただし 409 `PENDING_REQUEST_WITH_GROUP` の確かめはしない。辞退はメンバーにならないため）。
          */
         post: operations["declineGroupInvitation"];
         delete?: never;
@@ -303,8 +328,9 @@ export interface paths {
          * 自分宛のお知らせの一覧
          * @description 自分宛のお知らせすべてと、未読の件数を返す。件数の上限・ページングなし（想定は数百件まで。見直しの目安は ADR 0009）。
          *     並び順は `createdAt` の新しい順（降順）、同じなら `id` の文字列の昇順。
-         *     お知らせの種類（Sprint 2）: `group_created`（新しいピアグループができた。接続の募集）、`group_invitation`（ピアグループに誘われた）。
-         *     `group.memberCount` は読んだ時点の人数（お知らせができた時点ではない）。`invitation.status` も読んだ時点の状態。
+         *     お知らせの種類と形は `Notification` の説明（種類ごとに項目が違う）。受け取る人ごとに1行（ADR 0009・ADR 0010）。
+         *     `group.memberCount`・`invitation.status`・`request.status`・`groupRequest` の中身は、読んだ時点の値（お知らせができた時点ではない）。
+         *     `actionRequired` も読んだ時点で決まる（返事をした・申請が終わった後は false）。`actionRequired` が true のお知らせは必ず未読（`read` が false）。
          */
         get: operations["listNotifications"];
         put?: never;
@@ -327,7 +353,10 @@ export interface paths {
         /**
          * お知らせを既読にする
          * @description `ids` で指定した自分宛のお知らせを既読にし、既読にした後の未読の件数を返す。
+         *     画面は利用者が押した（開いた）お知らせ1件の id を送る（1件ずつ既読にする。FB2-6。複数の id を送ってもよい）。
          *     既に既読のもの、存在しない id、他のピア宛のお知らせの id は無視する（エラーにしない。他人のお知らせの状態は変えない）。何度呼んでも同じ結果。
+         *     返事が要るお知らせ（読んだ時点で `actionRequired` が true のもの。返事待ちの誘い・申請、自分の賛否を待っている接続の申請）も無視する（既読にしない。ADR 0010）。
+         *     これらは、返事（承認・辞退・賛成・反対）をした時、または申請が終わった（成立・不成立・取り消し）時に、その操作と同じトランザクションで既読になる。
          *     既読を未読に戻す操作は無い。
          *     `ids` は 1〜100 個の uuid（大文字・小文字は問わない）。同じ id を2回以上含めてもよい（1回と同じ）。それ以外は 400 `VALIDATION_ERROR`。`ids` 以外のプロパティは無視する。
          *     101件以上をまとめて既読にする場合は、100件ずつ分けて呼ぶ（それぞれの応答の `unreadCount` は、その時点の未読の件数）。
@@ -335,6 +364,231 @@ export interface paths {
          *     本文の大きさの上限は 8192 バイト（ちょうど 8192 バイトは受け付ける）。
          */
         post: operations["markNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ほかのピアへつながりを申請する
+         * @description 自分（ログイン中のピア）から `toPeerId` のピアへ、メッセージ付き（任意）でつながりを申請する（S3-1。ADR 0010）。
+         *     確かめる順序: 入力の検証（400）→ 相手の存在（404 `PEER_NOT_FOUND`）→ 相手が自分（409 `REQUEST_SELF`）→ 既につながっている（409 `ALREADY_CONNECTED`）
+         *     → 自分から相手への返事待ちの申請がある（409 `REQUEST_ALREADY_PENDING`）→ 相手から自分への返事待ちの申請がある（相互の申請。下の自動成立）→ 申請を作る。
+         *     - 申請を作った時は、同じ1つのトランザクションで、相手へお知らせ `connection_request`（きっかけの人は自分）を1件作る。201 の `status` は `pending`
+         *     - 相互の申請の自動成立: 相手から自分への返事待ちの申請がある時は、新しい申請を作らずに待つのではなく、同じ1つのトランザクションで、相手の申請と新しい申請の両方を `accepted`（`respondedAt` は同じ時刻）にし、つながりを作り、
+         *       相手の申請のお知らせ（自分宛の `connection_request`）を既読にし、相手へお知らせ `connection_request_accepted`（相手の申請を指す。きっかけの人は自分）を1件作る。201 の本文は新しい申請で、`status` は `accepted`
+         *     - 断られた（`declined`）・取り消された（`cancelled`）申請の後は、同じ相手にもう一度申請できる
+         *     - 2人の間の返事待ちの申請は、向きを問わず最大1件。ほぼ同時に同じ2人の間の申請が届いても、2人の申請を順に処理する（ADR 0010「ロック」）ため、
+         *       同じ向きの2つなら片方が 201・もう片方が 409 `REQUEST_ALREADY_PENDING`、逆向きの2つなら後に処理された方が自動成立になる。どの場合も 500 にしない
+         *     - ほぼ同時の承認と申請（承認が先に確定すれば 409 `ALREADY_CONNECTED`）も同じく順に処理する
+         *     - 画面の通信が打ち切られた後に api 側で申請が作られていた場合、送り直すと 409 `REQUEST_ALREADY_PENDING`（申請は1件のまま）。送り直しを見分ける仕組みは持たない。画面は 409 の後にピアの詳細を取り直し、`relationToMe.pendingRequest` で申請中かを確かめる（ADR 0010）
+         *     入力の決まり（`CreateConnectionRequestRequest` の説明も参照）: `toPeerId` は uuid の形。`message` は省略でき（空文字と同じ）、前後の空白を除いて 0〜200 文字。使える文字は `POST /peer-groups` の `purpose` と同じ（改行 `\n` だけは含んでよい）。上のプロパティ以外は無視する。
+         *     本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（それ以外・UTF-8 として正しくない並びを含む本文は 400。全パス共通の決まり）。
+         *     本文の大きさの上限は 4096 バイト（ちょうど 4096 バイトは受け付ける）。上限を超えた本文は、ログインしていなくても DB が止まっていても 413。
+         */
+        post: operations["createConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-requests/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 届いた申請を承認する
+         * @description 自分宛の返事待ちのピアどうしの申請を承認する（S3-2）。同じ1つのトランザクションで、申請を `accepted` にし、つながりを作り（2人の id を並べ替えて1行）、
+         *     この申請のお知らせ（自分宛の `connection_request`）を既読にし、申請した人へお知らせ `connection_request_accepted`（きっかけの人は自分）を1件作る。途中で失敗したら何も残さない。
+         *     本文は受け取らない（送られても読まない）。
+         *     確かめる順序: 入力の検証（400）→ 申請の存在（404 `REQUEST_NOT_FOUND`）→ 自分宛か（403 `FORBIDDEN`。申請した人も承認できない）→ 返事待ちか（409 `REQUEST_NOT_PENDING`）。
+         *     承認・辞退・取り消しがほぼ同時に届いた場合も、片方だけが成功し、ほかは 409 `REQUEST_NOT_PENDING`。
+         */
+        post: operations["acceptConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 届いた申請を辞退する
+         * @description 自分宛の返事待ちのピアどうしの申請を辞退する（S3-2）。同じ1つのトランザクションで、申請を `declined` にし、この申請のお知らせを既読にし、
+         *     申請した人へお知らせ `connection_request_declined`（きっかけの人は自分）を1件作る（ADR 0010。辞退を知らせることはユーザー決定 2026-10-28）。つながりは作らない。
+         *     本文は受け取らない（送られても読まない）。確かめる順序とエラーは承認と同じ。辞退の後、申請した人はもう一度申請できる。
+         */
+        post: operations["declineConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 送った申請を取り消す
+         * @description 自分が送った返事待ちのピアどうしの申請を取り消す（S3-3）。同じ1つのトランザクションで、申請を `cancelled` にし、相手宛のこの申請のお知らせを既読にする（返事が要らなくなるため）。
+         *     取り消しのお知らせは作らない。取り消した後は、同じ相手にもう一度申請できる。
+         *     本文は受け取らない（送られても読まない）。
+         *     確かめる順序: 入力の検証（400）→ 申請の存在（404 `REQUEST_NOT_FOUND`）→ 自分が送った申請か（403 `FORBIDDEN`。受け取った人も取り消せない）→ 返事待ちか（409 `REQUEST_NOT_PENDING`）。
+         */
+        post: operations["cancelConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/group-connection-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ピアグループが関わる接続を申請する
+         * @description ピアとピアグループ、ピアグループどうしの接続を申請する（PG-7。ADR 0010）。申請する側と相手は次のどれか。
+         *     - 自分（ピア）→ ピアグループ: `fromGroupId` を省き、`toGroupId` を指定する
+         *     - 自分がメンバーのピアグループ → ピア: `fromGroupId` と `toPeerId` を指定する（自分がグループを代表して申請する）
+         *     - 自分がメンバーのピアグループ → ピアグループ: `fromGroupId` と `toGroupId` を指定する
+         *     - `toPeerId` と `toGroupId` は、ちょうど一方を指定する。`fromGroupId` を省いて `toPeerId` を指定する（ピアどうし）は 400（ピアどうしは `POST /connection-requests`）
+         *     賛否の進み方（過半数 = 賛成した人数 × 2 > その時点のメンバーの人数。ちょうど半数は不成立。ADR 0009・ADR 0010）:
+         *     - 申請する側がピアグループの時は、まず申請する側のグループで賛否を集める（`stage` が `from`）。申請した人の賛成を、申請と同時に1人と数える（Sprint 3 計画の範囲の線引き3）。
+         *       申請する側で賛成が過半数になった時点で相手に届く（`stage` が `to`）。反対が過半数になったら不成立（`declined`）で、相手には届かない
+         *     - 申請する側がピアの時は、申請した時点で相手に届く（`stage` が `to`）
+         *     - 相手側がピアグループの時は、相手側のメンバー1人1人が賛成か反対をする（`/approve`・`/reject`）。賛成が過半数で成立（`accepted`。接続ができる）、反対が過半数で不成立（`declined`）
+         *     - 相手側がピアの時は、そのピア1人が賛成（承認）か反対（辞退）をする（1人の側の過半数は1人）
+         *     - どちらにも達しない申請は返事待ちのまま残る（期限なし）。申請した人（`requestedBy`）は取り消せる（`/cancel`）
+         *     - 判定は賛成・反対が1人増えた時だけ行い、その時点の側のメンバーの人数で数える。一度決まったら（成立・不成立）戻らない
+         *     お知らせ（同じトランザクションで作る。受け取る人ごとに1行）:
+         *     - 申請する側がグループの時: 申請した人以外の申請する側のメンバーへ `group_request_proposed`（きっかけの人は申請した人）。申請する側が1人のグループなら、申請した人の賛成だけで過半数になり、すぐ相手に届く
+         *     - 相手に届いた時: 相手側のメンバー全員（相手がピアならそのピア）へ `group_request_received`（きっかけの人は申請した人）
+         *     - 申請の後にグループに加わった人へは、加わった時に送る（`POST /group-invitations/{id}/accept`）
+         *     確かめる順序: 入力の検証（400）→ 申請する側のグループの存在（404 `PEER_GROUP_NOT_FOUND`）→ 自分が申請する側のグループのメンバーか（403 `FORBIDDEN`）
+         *     → 相手の存在（404 `PEER_NOT_FOUND`・`PEER_GROUP_NOT_FOUND`）→ 申請する側と相手が同じグループ（409 `REQUEST_SELF`）
+         *     → 申請する側のピアが相手のグループのメンバー、または相手のピアが申請する側のグループのメンバー（409 `CONNECT_OWN_GROUP`）→ 既に接続している（409 `ALREADY_CONNECTED`）
+         *     → 同じ2者の間に返事待ちの申請がある（向きを問わない。409 `REQUEST_ALREADY_PENDING`）→ 申請を作る。
+         *     - 2つのピアグループに両方入っている人がいても、グループどうしは申請できる（その人は両方の側で別々に賛否をする）
+         *     - グループが関わる申請には相互の申請の自動成立は無い（逆向きの返事待ちがあれば 409 `REQUEST_ALREADY_PENDING`。両側の過半数を飛ばさないため）
+         *     - 申請の端のピアに、相手（または申請する側）のグループからの返事待ちの誘いがあっても申請できる。その間はその誘いを承認できない（409 `PENDING_REQUEST_WITH_GROUP`。`POST /group-invitations/{id}/accept`）。返事待ちの間に端のピアがそのグループのメンバーになることは無い
+         *     - ほぼ同時の操作は、両端（ピア・ピアグループ）を順に処理する（ADR 0010「ロック」）。同じ2者の間の申請が同時に2つ届いても、片方が 201、もう片方が 409（500 にしない）
+         *     入力の決まり: `fromGroupId`・`toPeerId`・`toGroupId` は uuid の形（大文字・小文字は問わない）。`message` は `POST /connection-requests` と同じ（省略可、0〜200 文字）。上のプロパティ以外は無視する。
+         *     本文は `Content-Type` のメディアタイプが `application/json` の UTF-8 の JSON に限る（全パス共通の決まり）。
+         *     本文の大きさの上限は 4096 バイト（ちょうど 4096 バイトは受け付ける）。上限を超えた本文は、ログインしていなくても DB が止まっていても 413。
+         */
+        post: operations["createGroupConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/group-connection-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 接続の申請に賛成する（相手がピアなら承認する）
+         * @description 今の段階（`stage`）の側のメンバーとして、返事待ちの接続の申請に賛成する。段階が `from` なら申請する側のグループのメンバー、`to` なら相手側のグループのメンバー（相手がピアならそのピア）が賛成できる。
+         *     同じ1つのトランザクションで、賛成を記録し、自分宛のこの申請の返事が要るお知らせを既読にし、過半数を判定する（判定の時点のその側のメンバーの人数で数える）。
+         *     - 段階 `from` で過半数になった: 段階を `to` にし、相手側へ `group_request_received` を作り、申請する側のメンバーのこの申請の `group_request_proposed` をすべて既読にする（もう賛否が要らないため）
+         *     - 段階 `to` で過半数になった: 申請を `accepted` にし、接続を作り、両側のメンバー全員（ピアの端はそのピア）のうち自分以外へ `group_request_accepted`（きっかけの人は自分）を作り、この申請の返事が要るお知らせをすべて既読にする
+         *     - 過半数にならない: 賛成を記録するだけ
+         *     メンバーが途中で増えても、増えた時には判定し直さない。申請の後に加わったメンバーも、加わった後は賛否ができる（加わった時にこの申請のお知らせが届く。`POST /group-invitations/{id}/accept`。グループの詳細の `connectionRequests` からも賛否できる）。
+         *     本文は受け取らない（送られても読まない）。
+         *     確かめる順序: 入力の検証（400）→ 申請の存在（404 `REQUEST_NOT_FOUND`）→ 自分が今の段階の側のメンバーか（403 `FORBIDDEN`。終わった申請は終わった時の段階で見る）→ 返事待ちか（409 `REQUEST_NOT_PENDING`）→ 自分がこの側で既に賛否をしたか（409 `ALREADY_VOTED`）。
+         *     賛否は一度したら変えられない（ADR 0010）。ほぼ同時の賛否・取り消しは順に処理し、判定が2回走ったり、接続が2つできたりしない（決まった後に処理された方は 409 `REQUEST_NOT_PENDING`）。
+         */
+        post: operations["approveGroupConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/group-connection-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 接続の申請に反対する（相手がピアなら辞退する）
+         * @description 今の段階の側のメンバーとして、返事待ちの接続の申請に反対する。賛成（`/approve`）と同じ確かめ・トランザクション・ロックで、反対を記録し、自分宛のこの申請の返事が要るお知らせを既読にし、判定する。
+         *     - 反対が過半数になった（どちらの段階でも）: 申請を `declined` にし、申請する側のメンバー全員（ピアならそのピア）と、段階が `to` なら相手側のメンバー全員（ピアならそのピア）のうち、自分以外へ `group_request_declined`（きっかけの人は自分）を作り、この申請の返事が要るお知らせをすべて既読にする
+         *     - 過半数にならない: 反対を記録するだけ（ちょうど半数の反対は不成立にしない）
+         *     確かめる順序とエラーは `/approve` と同じ。
+         */
+        post: operations["rejectGroupConnectionRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/group-connection-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 接続の申請を取り消す
+         * @description 返事待ちの接続の申請を、申請した人（`requestedBy`）が取り消す。取り消せるのは申請した人だけで、申請する側がピアならそのピア、ピアグループならグループを代表して申請を作ったメンバー（ADR 0010。ユーザー決定 2026-10-28）。
+         *     同じグループのほかのメンバーは取り消せない（申請する側の段階 `from` の間は、まだ賛否をしていなければ反対はできる）。申請した人がグループを抜ける操作は今は無い（脱退は Sprint 3 の範囲外）。
+         *     段階（`from`・`to`）を問わず取り消せる。同じ1つのトランザクションで、申請を `cancelled` にし、この申請の返事が要るお知らせ（`group_request_proposed`・`group_request_received`）をすべて既読にする。
+         *     記録した賛否は残す（申請の記録として。数え直しには使わない）。取り消しのお知らせは作らない。取り消した後は、同じ2者の間でもう一度申請できる。
+         *     本文は受け取らない（送られても読まない）。
+         *     確かめる順序: 入力の検証（400）→ 申請の存在（404 `REQUEST_NOT_FOUND`）→ 自分が申請した人か（403 `FORBIDDEN`。申請する側のほかのメンバーも、相手側も取り消せない。相手側は反対で断る）→ 返事待ちか（409 `REQUEST_NOT_PENDING`）。
+         */
+        post: operations["cancelGroupConnectionRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -378,6 +632,15 @@ export interface components {
          *     - `ALREADY_GROUP_MEMBER`（409）: この人はすでにメンバーです
          *     - `INVITATION_ALREADY_PENDING`（409）: この人はすでに誘われていて、返事を待っています
          *     - `INVITATION_NOT_PENDING`（409）: この誘いにはすでに返事をしています
+         *     - `REQUEST_NOT_FOUND`（404）: 指定された申請が見つかりません
+         *     - `PEER_GROUP_NAME_TAKEN`（409）: 同じ名前のピアグループがあります
+         *     - `REQUEST_SELF`（409）: 自分自身とはつながれません
+         *     - `CONNECT_OWN_GROUP`（409）: メンバーとそのピアグループはつながれません
+         *     - `ALREADY_CONNECTED`（409）: すでにつながっています
+         *     - `REQUEST_ALREADY_PENDING`（409）: この相手との申請が返事を待っています
+         *     - `REQUEST_NOT_PENDING`（409）: この申請はすでに終わっています
+         *     - `ALREADY_VOTED`（409）: この申請にはすでに賛成または反対をしています
+         *     - `PENDING_REQUEST_WITH_GROUP`（409）: このピアグループとの間に返事待ちの接続の申請があるため、メンバーに加われません
          *     - `REQUEST_REJECTED`（上記以外の 4xx。status は例外の値を保つ。例: 本文が上限を超えた 413）: リクエストを受け付けられません
          *     - `INTERNAL_ERROR`（500）: サーバーでエラーが発生しました
          *     - `DB_UNAVAILABLE`（503）: データベースに接続できません
@@ -385,7 +648,7 @@ export interface components {
          * @example PEER_NOT_FOUND
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "PEER_NOT_FOUND" | "PEER_GROUP_NOT_FOUND" | "INVITATION_NOT_FOUND" | "INVITE_SELF" | "ALREADY_GROUP_MEMBER" | "INVITATION_ALREADY_PENDING" | "INVITATION_NOT_PENDING" | "REQUEST_REJECTED" | "INTERNAL_ERROR" | "DB_UNAVAILABLE";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "PEER_NOT_FOUND" | "PEER_GROUP_NOT_FOUND" | "INVITATION_NOT_FOUND" | "INVITE_SELF" | "ALREADY_GROUP_MEMBER" | "INVITATION_ALREADY_PENDING" | "INVITATION_NOT_PENDING" | "REQUEST_NOT_FOUND" | "PEER_GROUP_NAME_TAKEN" | "REQUEST_SELF" | "CONNECT_OWN_GROUP" | "ALREADY_CONNECTED" | "REQUEST_ALREADY_PENDING" | "REQUEST_NOT_PENDING" | "ALREADY_VOTED" | "PENDING_REQUEST_WITH_GROUP" | "REQUEST_REJECTED" | "INTERNAL_ERROR" | "DB_UNAVAILABLE";
         /**
          * @description エラー応答の共通形式。message は利用者にそのまま表示できる日本語。
          * @example {
@@ -400,7 +663,7 @@ export interface components {
         };
         /**
          * Format: uuid
-         * @description 応答で返す id の形（小文字・ハイフン付きの uuid）。ピア・ピアグループ・誘い・お知らせ・インターフェースの id に共通
+         * @description 応答で返す id の形（小文字・ハイフン付きの uuid）。ピア・ピアグループ・誘い・お知らせ・インターフェース・申請の id に共通
          * @example 5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11
          */
         Uuid: string;
@@ -536,14 +799,14 @@ export interface components {
          *         "subnet": "熊本ヴォルターズ"
          *       },
          *       "pendingInboxCount": 3,
-         *       "unreadNotificationCount": 1
+         *       "unreadNotificationCount": 4
          *     }
          */
         Me: {
             peer: components["schemas"]["PeerSummary"];
-            /** @description 自分宛で status が pending の申請の件数 */
+            /** @description 自分宛で status が pending のピアどうしの申請の件数（ピアグループが関わる申請は数えない）。画面の表示には使わない（🔔は `unreadNotificationCount`。ADR 0010） */
             pendingInboxCount: number;
-            /** @description 自分宛の未読のお知らせの件数（`GET /notifications` の `unreadCount` と同じ値） */
+            /** @description 自分宛の未読のお知らせの件数（`GET /notifications` の `unreadCount` と同じ値）。返事が要るお知らせ（届いた申請・誘い・賛否を待つ接続の申請）は返事をするまで未読なので、ここに含まれる */
             unreadNotificationCount: number;
         };
         /**
@@ -557,7 +820,7 @@ export interface components {
          */
         Hop: number;
         /**
-         * @description ログイン中のピア（自分）との関係。定義は `docs/design/network.md` §2〜§4
+         * @description ログイン中のピア（自分）との関係。定義は `docs/design/network.md` §2〜§4。`hop` が 1 なら自分とつながっている
          * @example {
          *       "hop": 2,
          *       "similarity": 0.5,
@@ -568,7 +831,8 @@ export interface components {
          *           "affiliation": "地域の IT 企業",
          *           "subnet": "IT"
          *         }
-         *       ]
+         *       ],
+         *       "pendingRequest": null
          *     }
          */
         RelationToMe: {
@@ -580,6 +844,35 @@ export interface components {
              *     このピアが自分なら空配列
              */
             mutualConnections: components["schemas"]["PeerSummary"][];
+            /**
+             * @description 自分とこのピアの間の返事待ちのピアどうしの申請（向きを問わず最大1件）。無ければ null。このピアが自分なら null。
+             *     画面はこれで「申請する」「申請中（取り消せる）」「申請が届いている（承認・辞退できる）」を出し分ける
+             */
+            pendingRequest: components["schemas"]["PendingRequestToMe"] | null;
+        };
+        /**
+         * @description 自分とあるピアの間の返事待ちのピアどうしの申請
+         * @example {
+         *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+         *       "direction": "incoming",
+         *       "message": "子ども食堂の取り組みについてお話を聞かせてください。",
+         *       "createdAt": "2026-10-28T09:00:00.000Z"
+         *     }
+         */
+        PendingRequestToMe: {
+            id: components["schemas"]["Uuid"];
+            /**
+             * @description outgoing=自分が送った（取り消せる）、incoming=自分に届いた（承認・辞退できる）
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            /** @description 申請のメッセージ（無ければ空文字） */
+            message: string;
+            /**
+             * Format: date-time
+             * @description 申請した日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
         };
         /**
          * @description ピアの詳細
@@ -597,6 +890,7 @@ export interface components {
          *         }
          *       ],
          *       "degree": 2,
+         *       "groups": [],
          *       "relationToMe": {
          *         "hop": 2,
          *         "similarity": 0.5,
@@ -607,7 +901,8 @@ export interface components {
          *             "affiliation": "地域の IT 企業",
          *             "subnet": "IT"
          *           }
-         *         ]
+         *         ],
+         *         "pendingRequest": null
          *       }
          *     }
          */
@@ -624,8 +919,13 @@ export interface components {
             /** @description サブネット名 */
             subnet: string;
             interfaces: components["schemas"]["InterfaceList"];
-            /** @description 直接のつながり数（全体での数。ピアグループのメンバーであることは数えない） */
+            /** @description 多さ。直接のつながり（ピアどうし）の数と、このピアとピアグループの接続の数の合計（全体での数。ピアグループのメンバーであることは数えない。ADR 0010・`docs/design/network.md` §3） */
             degree: number;
+            /**
+             * @description このピアがメンバーになっているピアグループ（FB2-5）。接続しているだけのグループは含めない。
+             *     並び順は name の文字コード順、同じなら id の文字列順。どのグループにも入っていなければ空配列。`memberCount` は読んだ時点の人数
+             */
+            groups: components["schemas"]["PeerGroupSummary"][];
             relationToMe: components["schemas"]["RelationToMe"];
         };
         /**
@@ -649,7 +949,7 @@ export interface components {
             name: string;
             /** @description 中心からの最短ホップ数（自分からではない。ピアどうしのつながりだけで数える）。中心は 0 */
             hop: components["schemas"]["Hop"];
-            /** @description 直接のつながり数（表示範囲内ではなく全体での数。ピアグループのメンバーであることは数えない） */
+            /** @description 多さ。直接のつながり（ピアどうし）の数と、このピアとピアグループの接続の数の合計（表示範囲内ではなく全体での数。ピアグループのメンバーであることは数えない。`PeerDetail.degree` と同じ値） */
             degree: number;
             interfaces: components["schemas"]["InterfaceList"];
         };
@@ -673,6 +973,7 @@ export interface components {
          *       "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
          *       "name": "防災テックの会",
          *       "memberCount": 3,
+         *       "degree": 0,
          *       "interfaces": [
          *         {
          *           "category": "skill",
@@ -687,6 +988,8 @@ export interface components {
             name: string;
             /** @description メンバーの人数（表示範囲内ではなく全体での数） */
             memberCount: number;
+            /** @description ピアグループの多さ。このグループとピアの接続の数と、このグループとほかのピアグループの接続の数の合計（全体での数。メンバーの人数は数えない。ADR 0010）。図の四角の大きさはこの値で描く（ADR 0010 末尾のユーザー決定。写し方は UI 仕様） */
+            degree: number;
             interfaces: components["schemas"]["InterfaceList"];
         };
         /**
@@ -704,9 +1007,39 @@ export interface components {
             strength: components["schemas"]["Similarity"];
         };
         /**
+         * @description ピアとピアグループの接続の線（申請と過半数の賛成でできたもの。PG-7）。所属（`memberships`）とは別。ホップ数には数えず、多さ（両端の degree）には数える
+         * @example {
+         *       "group": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *       "peer": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *       "strength": 0.6666666666666666
+         *     }
+         */
+        NetworkGroupConnection: {
+            group: components["schemas"]["Uuid"];
+            peer: components["schemas"]["PeerId"];
+            /** @description ピアグループのインターフェースと、このピアのインターフェースの似ている度（自分とは関係しない） */
+            strength: components["schemas"]["Similarity"];
+        };
+        /**
+         * @description ピアグループどうしの接続の線（PG-7）。無向で、`source` は2つの id のうち文字列として小さい方。ホップ数には数えず、多さ（両端のグループの degree）には数える
+         * @example {
+         *       "source": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *       "target": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+         *       "strength": 0.5
+         *     }
+         */
+        NetworkGroupGroupConnection: {
+            source: components["schemas"]["Uuid"];
+            target: components["schemas"]["Uuid"];
+            /** @description 2つのピアグループのインターフェースの似ている度（自分とは関係しない） */
+            strength: components["schemas"]["Similarity"];
+        };
+        /**
          * @description 中心ピアのつながりのグラフ。nodes は中心からの最短ホップ数が depth 以下のピア（中心を含む）、
-         *     edges は nodes のピアどうしのつながりすべて。groups は nodes のピアが1人以上メンバーになっているピアグループすべて、
-         *     memberships は groups のグループと nodes のピアの所属すべて（範囲外のメンバーへの線は含めない）。並び順は `docs/design/network.md` §6・§10
+         *     edges は nodes のピアどうしのつながりすべて。groups は nodes のピアが1人以上メンバーになっている、または nodes のピアと接続しているピアグループすべて、
+         *     memberships は groups のグループと nodes のピアの所属すべて（範囲外のメンバーへの線は含めない）、
+         *     groupConnections は nodes のピアとピアグループの接続すべて、groupGroupConnections は両端がともに groups にあるピアグループどうしの接続すべて
+         *     （ピアグループどうしの接続をたどって groups を増やすことはしない）。並び順は `docs/design/network.md` §6・§10・§11
          * @example {
          *       "center": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
          *       "depth": 1,
@@ -734,7 +1067,9 @@ export interface components {
          *         }
          *       ],
          *       "groups": [],
-         *       "memberships": []
+         *       "memberships": [],
+         *       "groupConnections": [],
+         *       "groupGroupConnections": []
          *     }
          */
         Network: {
@@ -748,6 +1083,10 @@ export interface components {
             groups: components["schemas"]["NetworkGroup"][];
             /** @description 該当が無ければ空配列 */
             memberships: components["schemas"]["NetworkMembership"][];
+            /** @description 該当が無ければ空配列 */
+            groupConnections: components["schemas"]["NetworkGroupConnection"][];
+            /** @description 該当が無ければ空配列 */
+            groupGroupConnections: components["schemas"]["NetworkGroupGroupConnection"][];
         };
         /**
          * @description お知らせ・誘いなどで使うピアグループの要約
@@ -768,14 +1107,17 @@ export interface components {
          * @description ログイン中のピア（自分）とピアグループの関係
          * @example {
          *       "isMember": false,
-         *       "similarity": 0.25
+         *       "similarity": 0.25,
+         *       "connected": false
          *     }
          */
         PeerGroupRelationToMe: {
-            /** @description 自分がメンバーか（メンバーならほかのピアを誘える） */
+            /** @description 自分がメンバーか（メンバーならほかのピアを誘え、このグループとして接続を申請できる） */
             isMember: boolean;
             /** @description 自分のインターフェースとピアグループのインターフェースの似ている度 */
             similarity: components["schemas"]["Similarity"];
+            /** @description 自分（ピア）とこのピアグループが接続しているか（PG-7。メンバーであることとは別。メンバーはこのグループと接続を申請できないので普通は false だが、接続した後に誘われてメンバーになった場合は true のまま） */
+            connected: boolean;
         };
         /**
          * @description ピアグループの詳細
@@ -805,9 +1147,29 @@ export interface components {
          *           "subnet": "熊本ヴォルターズ"
          *         }
          *       ],
+         *       "pendingInvitations": [
+         *         {
+         *           "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
+         *           "from": {
+         *             "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *             "name": "山田 太郎",
+         *             "affiliation": "まちづくり NPO",
+         *             "subnet": "熊本ヴォルターズ"
+         *           },
+         *           "to": {
+         *             "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *             "name": "佐藤 花子",
+         *             "affiliation": "市民活動センター",
+         *             "subnet": "パブリック"
+         *           },
+         *           "createdAt": "2026-10-26T09:31:00.000Z"
+         *         }
+         *       ],
+         *       "connectionRequests": [],
          *       "relationToMe": {
          *         "isMember": true,
-         *         "similarity": 0.3333333333333333
+         *         "similarity": 0.3333333333333333,
+         *         "connected": false
          *       }
          *     }
          */
@@ -828,6 +1190,17 @@ export interface components {
             memberCount: number;
             /** @description メンバー。並び順は加わった日時の古い順（作った人が先頭）、同じなら name の文字コード順、さらに同じなら id の文字列順 */
             members: components["schemas"]["PeerSummary"][];
+            /**
+             * @description このグループの返事待ちの誘い（FB2-2）。自分がメンバーの時だけ中身があり、メンバーでなければ空配列。
+             *     並び順は誘った日時の古い順、同じなら id の文字列順。承認・辞退された誘いは含めない
+             */
+            pendingInvitations: components["schemas"]["PendingInvitation"][];
+            /**
+             * @description このグループが申請する側または相手になっている、返事待ち（`status` が `pending`）の接続の申請（PG-7）。誰が見ても同じ申請を返す。
+             *     並び順は申請した日時の新しい順、同じなら id の文字列順。`votes` は自分から見た形。
+             *     取り消せるのは `requestedBy` が自分の申請だけ（`/cancel`。ADR 0010）
+             */
+            connectionRequests: components["schemas"]["GroupConnectionRequest"][];
             relationToMe: components["schemas"]["PeerGroupRelationToMe"];
         };
         /**
@@ -918,37 +1291,72 @@ export interface components {
             status: components["schemas"]["InvitationStatus"];
         };
         /**
-         * @description お知らせの種類。group_created=新しいピアグループができた（接続の募集。作った人を除く全ピアへ）、group_invitation=ピアグループに誘われた（誘われた人へ）。
-         *     Sprint 3 で申請の種類を足す予定（画面は知らない種類が来ても壊れないようにする）
+         * @description お知らせの種類（受け取る人・きっかけの人 `actor`）。
+         *     - group_created: 新しいピアグループができた（接続の募集）。作った人を除く全ピアへ。actor=作った人
+         *     - group_invitation: ピアグループに誘われた。誘われた人へ。actor=誘った人。誘いが返事待ちの間は返事が要る
+         *     - group_invitation_accepted / group_invitation_declined: 自分の誘いが承認・辞退された。誘った本人へ。actor=誘われた人（FB2-3）
+         *     - connection_request: ピアからつながりの申請が届いた。申請された人へ。actor=申請した人。申請が返事待ちの間は返事が要る
+         *     - connection_request_accepted / connection_request_declined: 自分の申請が承認・辞退された（相互の申請の自動成立も accepted）。申請した人へ。actor=承認・辞退した人
+         *     - group_request_proposed: 自分のグループが申請する側の接続の申請で、賛否を求められた。申請した人以外の申請する側のメンバーへ（申請の後、`stage` が from の間に加わった人へは加わった時に）。actor=申請した人。申請する側の賛否を集めている間（`stage` が from）で自分がまだ賛否をしていなければ返事が要る
+         *     - group_request_received: 自分（または自分のグループ）あてに接続の申請が届いた。相手側のメンバー全員（相手がピアならそのピア）へ（届いた後、`stage` が to の間に相手側のグループに加わった人へは加わった時に）。actor=申請した人。返事待ちで自分がまだ賛否をしていなければ返事が要る
+         *     - group_request_accepted / group_request_declined: 接続の申請が成立・不成立になった。両側の関係者（下の ADR 0010「お知らせ」）のうち決めた人以外へ。actor=最後に賛成・反対して決めた人
+         *     画面は知らない種類が来ても壊れないようにする（この後のスプリントで種類を足しうる）
          * @example group_created
          * @enum {string}
          */
-        NotificationKind: "group_created" | "group_invitation";
+        NotificationKind: "group_created" | "group_invitation" | "group_invitation_accepted" | "group_invitation_declined" | "connection_request" | "connection_request_accepted" | "connection_request_declined" | "group_request_proposed" | "group_request_received" | "group_request_accepted" | "group_request_declined";
         /**
-         * @description お知らせ。`actor` は group_created なら作った人、group_invitation なら誘った人。
-         *     `invitation` は group_invitation の時だけ値があり、group_created では null
+         * @description お知らせ。種類（`kind`）ごとに形が違う（下の4つの形のどれか）。どの形も `id`・`kind`・`createdAt`・`read`・`actionRequired`・`actor` を持つ。
+         *     - `GroupCreatedNotification`: group_created。`group` を持つ
+         *     - `GroupInvitationNotification`: group_invitation・group_invitation_accepted・group_invitation_declined。`group`・`invitation` を持つ
+         *     - `ConnectionRequestNotification`: connection_request・connection_request_accepted・connection_request_declined。`request` を持つ
+         *     - `GroupConnectionRequestNotification`: group_request_proposed・group_request_received・group_request_accepted・group_request_declined。`groupRequest` を持つ
+         *     `actionRequired` は読んだ時点で、受け取った人の返事（承認・辞退・賛成・反対）が要るか。true の間は `POST /notifications/read` でも既読にならない
          * @example {
          *       "id": "6c8e0a2b-4d6f-4b8a-9c1e-5f7a9b1d3e42",
          *       "kind": "group_created",
          *       "createdAt": "2026-10-26T09:30:00.000Z",
          *       "read": false,
-         *       "group": {
-         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
-         *         "name": "防災テックの会",
-         *         "memberCount": 1
-         *       },
+         *       "actionRequired": false,
          *       "actor": {
          *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
          *         "name": "山田 太郎",
          *         "affiliation": "まちづくり NPO",
          *         "subnet": "熊本ヴォルターズ"
          *       },
-         *       "invitation": null
+         *       "group": {
+         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *         "name": "防災テックの会",
+         *         "memberCount": 1
+         *       }
          *     }
          */
-        Notification: {
+        Notification: components["schemas"]["GroupCreatedNotification"] | components["schemas"]["GroupInvitationNotification"] | components["schemas"]["ConnectionRequestNotification"] | components["schemas"]["GroupConnectionRequestNotification"];
+        /**
+         * @description 新しいピアグループのお知らせ。`actionRequired` は常に false
+         * @example {
+         *       "id": "6c8e0a2b-4d6f-4b8a-9c1e-5f7a9b1d3e42",
+         *       "kind": "group_created",
+         *       "createdAt": "2026-10-26T09:30:00.000Z",
+         *       "read": true,
+         *       "actionRequired": false,
+         *       "actor": {
+         *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *         "name": "山田 太郎",
+         *         "affiliation": "まちづくり NPO",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "group": {
+         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *         "name": "防災テックの会",
+         *         "memberCount": 1
+         *       }
+         *     }
+         */
+        GroupCreatedNotification: {
             id: components["schemas"]["Uuid"];
-            kind: components["schemas"]["NotificationKind"];
+            /** @enum {string} */
+            kind: "group_created";
             /**
              * Format: date-time
              * @description お知らせができた日時（ISO 8601 の UTC。形は `PeerGroupDetail.createdAt` と同じ）
@@ -956,9 +1364,432 @@ export interface components {
             createdAt: string;
             /** @description 既読か */
             read: boolean;
-            group: components["schemas"]["PeerGroupSummary"];
+            /** @description 返事が要るか（この種類では常に false） */
+            actionRequired: boolean;
             actor: components["schemas"]["PeerSummary"];
-            invitation: components["schemas"]["InvitationRef"] | null;
+            group: components["schemas"]["PeerGroupSummary"];
+        };
+        /**
+         * @description 誘いのお知らせ（誘われた・誘いが承認された・辞退された）。`group`・`invitation` はその誘いのグループと誘い。
+         *     `actionRequired` は group_invitation で `invitation.status` が pending の時だけ true
+         * @example {
+         *       "id": "7d9f1b3c-5e6a-4c8e-9a2b-4d6f8a0c2e43",
+         *       "kind": "group_invitation_accepted",
+         *       "createdAt": "2026-10-26T09:40:00.000Z",
+         *       "read": false,
+         *       "actionRequired": false,
+         *       "actor": {
+         *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *         "name": "佐藤 花子",
+         *         "affiliation": "市民活動センター",
+         *         "subnet": "パブリック"
+         *       },
+         *       "group": {
+         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *         "name": "防災テックの会",
+         *         "memberCount": 2
+         *       },
+         *       "invitation": {
+         *         "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
+         *         "status": "accepted"
+         *       }
+         *     }
+         */
+        GroupInvitationNotification: {
+            id: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            kind: "group_invitation" | "group_invitation_accepted" | "group_invitation_declined";
+            /**
+             * Format: date-time
+             * @description お知らせができた日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+            /** @description 既読か */
+            read: boolean;
+            /** @description 返事が要るか */
+            actionRequired: boolean;
+            actor: components["schemas"]["PeerSummary"];
+            group: components["schemas"]["PeerGroupSummary"];
+            invitation: components["schemas"]["InvitationRef"];
+        };
+        /**
+         * @description ピアどうしの申請のお知らせ（届いた・承認された・辞退された）。`request` はその申請。
+         *     `actionRequired` は connection_request で `request.status` が pending の時だけ true
+         * @example {
+         *       "id": "3d5f7b9a-1c2e-4b4d-8f6a-8c0e2a4b6d71",
+         *       "kind": "connection_request",
+         *       "createdAt": "2026-10-28T09:00:00.000Z",
+         *       "read": false,
+         *       "actionRequired": true,
+         *       "actor": {
+         *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *         "name": "山田 太郎",
+         *         "affiliation": "まちづくり NPO",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "request": {
+         *         "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+         *         "status": "pending",
+         *         "message": "子ども食堂の取り組みについてお話を聞かせてください。"
+         *       }
+         *     }
+         */
+        ConnectionRequestNotification: {
+            id: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            kind: "connection_request" | "connection_request_accepted" | "connection_request_declined";
+            /**
+             * Format: date-time
+             * @description お知らせができた日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+            /** @description 既読か */
+            read: boolean;
+            /** @description 返事が要るか */
+            actionRequired: boolean;
+            actor: components["schemas"]["PeerSummary"];
+            request: components["schemas"]["ConnectionRequestRef"];
+        };
+        /**
+         * @description ピアグループが関わる接続の申請のお知らせ（賛否を求められた・届いた・成立した・不成立になった）。`groupRequest` はその申請（読んだ時点の状態・賛否の数。`votes` は受け取った人から見た形）。
+         *     `actionRequired` は group_request_proposed・group_request_received で、受け取った人が今その申請に賛否できる（`groupRequest.votes.canVote` が true で、お知らせの段階と申請の段階が同じ）時だけ true
+         * @example {
+         *       "id": "5f7a9c1e-3b4d-4f6a-8c0e-2a4c6e8a0b72",
+         *       "kind": "group_request_received",
+         *       "createdAt": "2026-10-28T10:00:00.000Z",
+         *       "read": false,
+         *       "actionRequired": true,
+         *       "actor": {
+         *         "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *         "name": "中村 健太",
+         *         "affiliation": "スポーツ振興会",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "groupRequest": {
+         *         "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+         *         "from": {
+         *           "kind": "peer",
+         *           "peer": {
+         *             "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *             "name": "中村 健太",
+         *             "affiliation": "スポーツ振興会",
+         *             "subnet": "熊本ヴォルターズ"
+         *           }
+         *         },
+         *         "to": {
+         *           "kind": "group",
+         *           "group": {
+         *             "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *             "name": "防災テックの会",
+         *             "memberCount": 4
+         *           }
+         *         },
+         *         "requestedBy": {
+         *           "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *           "name": "中村 健太",
+         *           "affiliation": "スポーツ振興会",
+         *           "subnet": "熊本ヴォルターズ"
+         *         },
+         *         "message": "試合の日の防災の備えを一緒に考えたいです。",
+         *         "status": "pending",
+         *         "stage": "to",
+         *         "votes": {
+         *           "side": "to",
+         *           "memberCount": 4,
+         *           "majority": 3,
+         *           "approvals": 0,
+         *           "rejections": 0,
+         *           "myVote": null,
+         *           "canVote": true
+         *         },
+         *         "createdAt": "2026-10-28T10:00:00.000Z",
+         *         "respondedAt": null
+         *       }
+         *     }
+         */
+        GroupConnectionRequestNotification: {
+            id: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            kind: "group_request_proposed" | "group_request_received" | "group_request_accepted" | "group_request_declined";
+            /**
+             * Format: date-time
+             * @description お知らせができた日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+            /** @description 既読か */
+            read: boolean;
+            /** @description 返事が要るか */
+            actionRequired: boolean;
+            actor: components["schemas"]["PeerSummary"];
+            groupRequest: components["schemas"]["GroupConnectionRequest"];
+        };
+        /**
+         * @description ピアグループの詳細に出す返事待ちの誘い（FB2-2）
+         * @example {
+         *       "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
+         *       "from": {
+         *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *         "name": "山田 太郎",
+         *         "affiliation": "まちづくり NPO",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "to": {
+         *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *         "name": "佐藤 花子",
+         *         "affiliation": "市民活動センター",
+         *         "subnet": "パブリック"
+         *       },
+         *       "createdAt": "2026-10-26T09:31:00.000Z"
+         *     }
+         */
+        PendingInvitation: {
+            id: components["schemas"]["Uuid"];
+            /** @description 誘った人 */
+            from: components["schemas"]["PeerSummary"];
+            /** @description 誘われた人（返事待ち） */
+            to: components["schemas"]["PeerSummary"];
+            /**
+             * Format: date-time
+             * @description 誘った日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+        };
+        /**
+         * @description 申請のメッセージ。前後の空白（`String.prototype.trim` と同じ）を除いた後の値で 0〜200 文字（コードポイントの数）。省略・空文字・空白だけは空文字として保存する。
+         *     改行 `\n` だけは含んでよい。それ以外の制御文字（タブ・復帰 `\r`・文字コード0 など）、U+2028・U+2029、対になっていないサロゲートを含むと 400。
+         *     空でない時は、空白・改行・書式文字（Cf）以外の文字を1つ以上含む（見た目が空のメッセージは 400）。決まりは `POST /peer-groups` の `purpose` と同じで、空を許す点だけが違う
+         * @example 子ども食堂の取り組みについてお話を聞かせてください。
+         */
+        RequestMessage: string;
+        /**
+         * @description ピアどうしの申請の要求。上のプロパティ以外は無視する
+         * @example {
+         *       "toPeerId": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *       "message": "子ども食堂の取り組みについてお話を聞かせてください。"
+         *     }
+         */
+        CreateConnectionRequestRequest: {
+            toPeerId: components["schemas"]["PeerIdInput"];
+            message?: components["schemas"]["RequestMessage"];
+        };
+        /**
+         * @description 申請の状態。pending=返事待ち、accepted=成立（つながった）、declined=辞退・不成立、cancelled=取り消し
+         * @example pending
+         * @enum {string}
+         */
+        ConnectionRequestStatus: "pending" | "accepted" | "declined" | "cancelled";
+        /**
+         * @description ピアどうしのつながりの申請
+         * @example {
+         *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+         *       "from": {
+         *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+         *         "name": "山田 太郎",
+         *         "affiliation": "まちづくり NPO",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "to": {
+         *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *         "name": "佐藤 花子",
+         *         "affiliation": "市民活動センター",
+         *         "subnet": "パブリック"
+         *       },
+         *       "message": "",
+         *       "status": "pending",
+         *       "createdAt": "2026-10-28T09:00:00.000Z",
+         *       "respondedAt": null
+         *     }
+         */
+        ConnectionRequest: {
+            id: components["schemas"]["Uuid"];
+            /** @description 申請した人 */
+            from: components["schemas"]["PeerSummary"];
+            /** @description 申請された人 */
+            to: components["schemas"]["PeerSummary"];
+            /** @description メッセージ（無ければ空文字） */
+            message: string;
+            status: components["schemas"]["ConnectionRequestStatus"];
+            /**
+             * Format: date-time
+             * @description 申請した日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+            /** @description 承認・辞退・取り消し・自動成立した日時（形は `PeerGroupDetail.createdAt` と同じ）。返事待ちの間は null */
+            respondedAt: string | null;
+        };
+        /**
+         * @description お知らせから参照するピアどうしの申請の id・読んだ時点の状態・メッセージ
+         * @example {
+         *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+         *       "status": "pending",
+         *       "message": ""
+         *     }
+         */
+        ConnectionRequestRef: {
+            id: components["schemas"]["Uuid"];
+            status: components["schemas"]["ConnectionRequestStatus"];
+            /** @description メッセージ（無ければ空文字） */
+            message: string;
+        };
+        /**
+         * @description ピアグループが関わる接続の申請の要求。`toPeerId` と `toGroupId` はちょうど一方を指定する。`fromGroupId` を省いた時は `toGroupId` が要る（`POST /group-connection-requests` の説明）。上のプロパティ以外は無視する
+         * @example {
+         *       "toGroupId": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *       "message": "試合の日の防災の備えを一緒に考えたいです。"
+         *     }
+         */
+        CreateGroupConnectionRequestRequest: {
+            /** @description 申請する側のピアグループ（自分がメンバー）。省くと自分（ピア）が申請する側 */
+            fromGroupId?: components["schemas"]["UuidInput"];
+            toPeerId?: components["schemas"]["PeerIdInput"];
+            /** @description 相手のピアグループ */
+            toGroupId?: components["schemas"]["UuidInput"];
+            message?: components["schemas"]["RequestMessage"];
+        };
+        /**
+         * @description 接続の端がピア
+         * @example {
+         *       "kind": "peer",
+         *       "peer": {
+         *         "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *         "name": "中村 健太",
+         *         "affiliation": "スポーツ振興会",
+         *         "subnet": "熊本ヴォルターズ"
+         *       }
+         *     }
+         */
+        PeerEnd: {
+            /** @enum {string} */
+            kind: "peer";
+            peer: components["schemas"]["PeerSummary"];
+        };
+        /**
+         * @description 接続の端がピアグループ（`memberCount` は読んだ時点の人数）
+         * @example {
+         *       "kind": "group",
+         *       "group": {
+         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *         "name": "防災テックの会",
+         *         "memberCount": 4
+         *       }
+         *     }
+         */
+        GroupEnd: {
+            /** @enum {string} */
+            kind: "group";
+            group: components["schemas"]["PeerGroupSummary"];
+        };
+        /**
+         * @description 接続の申請の端（申請する側・相手）。`kind` で見分ける
+         * @example {
+         *       "kind": "group",
+         *       "group": {
+         *         "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *         "name": "防災テックの会",
+         *         "memberCount": 4
+         *       }
+         *     }
+         */
+        ConnectionEnd: components["schemas"]["PeerEnd"] | components["schemas"]["GroupEnd"];
+        /**
+         * @description 今の段階（`stage`。終わった申請は終わった時の段階）の側の賛否の数。人数・賛否は読んだ時点の値で、保存しない（都度数える）。
+         *     過半数: 賛成（または反対）の人数 × 2 > `memberCount` で決まる。`majority` はその最小の人数（`memberCount` を2で割って切り捨てた値 + 1）。
+         *     メンバーが増えると `memberCount`・`majority` が増え、必要な人数が増えて見える（一度決まった申請は戻らない。ADR 0009 の例1・例2）
+         * @example {
+         *       "side": "to",
+         *       "memberCount": 4,
+         *       "majority": 3,
+         *       "approvals": 2,
+         *       "rejections": 0,
+         *       "myVote": null,
+         *       "canVote": true
+         *     }
+         */
+        GroupConnectionVotes: {
+            /**
+             * @description どちらの側の賛否か（`stage` と同じ値）
+             * @enum {string}
+             */
+            side: "from" | "to";
+            /** @description その側の人数（グループなら読んだ時点のメンバーの人数、ピアなら1） */
+            memberCount: number;
+            /** @description 決まるのに要る人数（過半数の最小の人数） */
+            majority: number;
+            /** @description その側で賛成した人数 */
+            approvals: number;
+            /** @description その側で反対した人数 */
+            rejections: number;
+            /** @description 自分がこの側でした賛否。していない・この側でない時は null */
+            myVote: ("approve" | "reject") | null;
+            /** @description 自分が今この申請に賛否できるか（申請が返事待ち、自分がこの側のメンバー（ピアならそのピア）、この側でまだ賛否をしていない、のすべて） */
+            canVote: boolean;
+        };
+        /**
+         * @description ピアグループが関わる接続の申請（ピア↔ピアグループ、ピアグループ↔ピアグループ。PG-7）。
+         *     `from`・`to` のどちらか一方以上がピアグループ。`stage` は from=申請する側のグループで賛否を集めている、to=相手側に届いて相手の返事・賛否を待っている
+         * @example {
+         *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+         *       "from": {
+         *         "kind": "peer",
+         *         "peer": {
+         *           "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *           "name": "中村 健太",
+         *           "affiliation": "スポーツ振興会",
+         *           "subnet": "熊本ヴォルターズ"
+         *         }
+         *       },
+         *       "to": {
+         *         "kind": "group",
+         *         "group": {
+         *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *           "name": "防災テックの会",
+         *           "memberCount": 4
+         *         }
+         *       },
+         *       "requestedBy": {
+         *         "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+         *         "name": "中村 健太",
+         *         "affiliation": "スポーツ振興会",
+         *         "subnet": "熊本ヴォルターズ"
+         *       },
+         *       "message": "",
+         *       "status": "pending",
+         *       "stage": "to",
+         *       "votes": {
+         *         "side": "to",
+         *         "memberCount": 4,
+         *         "majority": 3,
+         *         "approvals": 2,
+         *         "rejections": 0,
+         *         "myVote": null,
+         *         "canVote": true
+         *       },
+         *       "createdAt": "2026-10-28T10:00:00.000Z",
+         *       "respondedAt": null
+         *     }
+         */
+        GroupConnectionRequest: {
+            id: components["schemas"]["Uuid"];
+            from: components["schemas"]["ConnectionEnd"];
+            to: components["schemas"]["ConnectionEnd"];
+            /** @description 申請した人（申請する側がピアならそのピア、グループならグループを代表して申請したメンバー） */
+            requestedBy: components["schemas"]["PeerSummary"];
+            /** @description メッセージ（無ければ空文字） */
+            message: string;
+            status: components["schemas"]["ConnectionRequestStatus"];
+            /**
+             * @description 今の段階（終わった申請は終わった時の段階）。申請する側がピアの時は申請した時から to
+             * @enum {string}
+             */
+            stage: "from" | "to";
+            votes: components["schemas"]["GroupConnectionVotes"];
+            /**
+             * Format: date-time
+             * @description 申請した日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+            /** @description 成立・不成立・取り消しの日時（形は `PeerGroupDetail.createdAt` と同じ）。返事待ちの間は null */
+            respondedAt: string | null;
         };
         /**
          * @description 自分宛のお知らせの一覧と未読の件数
@@ -1029,7 +1860,10 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description 権限が無い（メンバーでないのに誘った、自分宛でない誘いに返事をした） */
+        /**
+         * @description 権限が無い（メンバーでないのに誘った、自分宛でない誘い・申請に返事をした、自分が送っていない申請を取り消した、
+         *     メンバーでないグループとして申請した、今の段階の側でないのに賛否をした、申請した人でないのに接続の申請を取り消した）
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1104,6 +1938,36 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description 指定した id の申請が存在しない */
+        RequestNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "REQUEST_NOT_FOUND",
+                 *       "message": "指定された申請が見つかりません"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 申請は返事待ちではない（すでに成立・辞退・不成立・取り消しになっている） */
+        RequestNotPending: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "REQUEST_NOT_PENDING",
+                 *       "message": "この申請はすでに終わっています"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description 本文が上限の大きさを超えた（上限はパスごとに記載） */
         PayloadTooLarge: {
             headers: {
@@ -1154,6 +2018,18 @@ export interface components {
          * @example 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31
          */
         InvitationIdPath: components["schemas"]["UuidInput"];
+        /**
+         * @description ピアどうしの申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+         *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアグループが関わる申請の id を指定した場合も 404）。
+         * @example 1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51
+         */
+        ConnectionRequestIdPath: components["schemas"]["UuidInput"];
+        /**
+         * @description ピアグループが関わる接続の申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+         *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアどうしの申請の id を指定した場合も 404）。
+         * @example 2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61
+         */
+        GroupConnectionRequestIdPath: components["schemas"]["UuidInput"];
     };
     requestBodies: never;
     headers: never;
@@ -1271,7 +2147,7 @@ export interface operations {
                      *         "subnet": "熊本ヴォルターズ"
                      *       },
                      *       "pendingInboxCount": 3,
-                     *       "unreadNotificationCount": 1
+                     *       "unreadNotificationCount": 4
                      *     }
                      */
                     "application/json": components["schemas"]["Me"];
@@ -1327,7 +2203,7 @@ export interface operations {
                      *         "subnet": "熊本ヴォルターズ"
                      *       },
                      *       "pendingInboxCount": 3,
-                     *       "unreadNotificationCount": 1
+                     *       "unreadNotificationCount": 4
                      *     }
                      */
                     "application/json": components["schemas"]["Me"];
@@ -1382,6 +2258,13 @@ export interface operations {
                      *         }
                      *       ],
                      *       "degree": 2,
+                     *       "groups": [
+                     *         {
+                     *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "name": "防災テックの会",
+                     *           "memberCount": 4
+                     *         }
+                     *       ],
                      *       "relationToMe": {
                      *         "hop": 2,
                      *         "similarity": 0.5,
@@ -1392,7 +2275,13 @@ export interface operations {
                      *             "affiliation": "地域の IT 企業",
                      *             "subnet": "IT"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "pendingRequest": {
+                     *           "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *           "direction": "outgoing",
+                     *           "message": "子ども食堂の取り組みについてお話を聞かせてください。",
+                     *           "createdAt": "2026-10-28T09:00:00.000Z"
+                     *         }
                      *       }
                      *     }
                      */
@@ -1489,7 +2378,7 @@ export interface operations {
                      *           "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
                      *           "name": "佐藤 花子",
                      *           "hop": 2,
-                     *           "degree": 2,
+                     *           "degree": 3,
                      *           "interfaces": [
                      *             {
                      *               "category": "thought",
@@ -1523,11 +2412,24 @@ export interface operations {
                      *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
                      *           "name": "防災テックの会",
                      *           "memberCount": 3,
+                     *           "degree": 2,
                      *           "interfaces": [
                      *             {
                      *               "category": "thought",
                      *               "name": "地域を元気にしたい"
                      *             },
+                     *             {
+                     *               "category": "skill",
+                     *               "name": "データ分析"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "id": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+                     *           "name": "まちの実証実験ラボ",
+                     *           "memberCount": 3,
+                     *           "degree": 1,
+                     *           "interfaces": [
                      *             {
                      *               "category": "skill",
                      *               "name": "データ分析"
@@ -1544,6 +2446,20 @@ export interface operations {
                      *         {
                      *           "group": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
                      *           "peer": "a1c3e5f7-2b4d-4a6c-8e0f-1a2b3c4d5e03",
+                     *           "strength": 0.5
+                     *         }
+                     *       ],
+                     *       "groupConnections": [
+                     *         {
+                     *           "group": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "peer": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *           "strength": 0.6666666666666666
+                     *         }
+                     *       ],
+                     *       "groupGroupConnections": [
+                     *         {
+                     *           "source": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "target": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
                      *           "strength": 0.5
                      *         }
                      *       ]
@@ -1666,9 +2582,12 @@ export interface operations {
                      *           "subnet": "熊本ヴォルターズ"
                      *         }
                      *       ],
+                     *       "pendingInvitations": [],
+                     *       "connectionRequests": [],
                      *       "relationToMe": {
                      *         "isMember": true,
-                     *         "similarity": 0.2
+                     *         "similarity": 0.2,
+                     *         "connected": false
                      *       }
                      *     }
                      */
@@ -1677,6 +2596,21 @@ export interface operations {
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthenticated"];
+            /** @description 同じ名前のピアグループがある */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "PEER_GROUP_NAME_TAKEN",
+                     *       "message": "同じ名前のピアグループがあります"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             413: components["responses"]["PayloadTooLarge"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1740,9 +2674,53 @@ export interface operations {
                      *           "subnet": "パブリック"
                      *         }
                      *       ],
+                     *       "pendingInvitations": [],
+                     *       "connectionRequests": [
+                     *         {
+                     *           "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+                     *           "from": {
+                     *             "kind": "peer",
+                     *             "peer": {
+                     *               "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *               "name": "中村 健太",
+                     *               "affiliation": "スポーツ振興会",
+                     *               "subnet": "熊本ヴォルターズ"
+                     *             }
+                     *           },
+                     *           "to": {
+                     *             "kind": "group",
+                     *             "group": {
+                     *               "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *               "name": "防災テックの会",
+                     *               "memberCount": 2
+                     *             }
+                     *           },
+                     *           "requestedBy": {
+                     *             "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *             "name": "中村 健太",
+                     *             "affiliation": "スポーツ振興会",
+                     *             "subnet": "熊本ヴォルターズ"
+                     *           },
+                     *           "message": "試合の日の防災の備えを一緒に考えたいです。",
+                     *           "status": "pending",
+                     *           "stage": "to",
+                     *           "votes": {
+                     *             "side": "to",
+                     *             "memberCount": 2,
+                     *             "majority": 2,
+                     *             "approvals": 1,
+                     *             "rejections": 0,
+                     *             "myVote": null,
+                     *             "canVote": false
+                     *           },
+                     *           "createdAt": "2026-10-28T10:00:00.000Z",
+                     *           "respondedAt": null
+                     *         }
+                     *       ],
                      *       "relationToMe": {
                      *         "isMember": false,
-                     *         "similarity": 0.25
+                     *         "similarity": 0.25,
+                     *         "connected": false
                      *       }
                      *     }
                      */
@@ -1893,7 +2871,15 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["InvitationNotFound"];
-            409: components["responses"]["InvitationNotPending"];
+            /** @description 承認できない状態 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -1974,24 +2960,43 @@ export interface operations {
                      * @example {
                      *       "notifications": [
                      *         {
-                     *           "id": "4a6c8e0b-2d4f-4a6c-8e1b-3d5f7a9c1e41",
-                     *           "kind": "group_invitation",
-                     *           "createdAt": "2026-10-26T09:31:00.000Z",
+                     *           "id": "3d5f7b9a-1c2e-4b4d-8f6a-8c0e2a4b6d71",
+                     *           "kind": "connection_request",
+                     *           "createdAt": "2026-10-28T09:00:00.000Z",
                      *           "read": false,
-                     *           "group": {
-                     *             "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
-                     *             "name": "防災テックの会",
-                     *             "memberCount": 1
-                     *           },
+                     *           "actionRequired": true,
                      *           "actor": {
                      *             "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
                      *             "name": "山田 太郎",
                      *             "affiliation": "まちづくり NPO",
                      *             "subnet": "熊本ヴォルターズ"
                      *           },
+                     *           "request": {
+                     *             "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *             "status": "pending",
+                     *             "message": "子ども食堂の取り組みについてお話を聞かせてください。"
+                     *           }
+                     *         },
+                     *         {
+                     *           "id": "4a6c8e0b-2d4f-4a6c-8e1b-3d5f7a9c1e41",
+                     *           "kind": "group_invitation",
+                     *           "createdAt": "2026-10-26T09:31:00.000Z",
+                     *           "read": true,
+                     *           "actionRequired": false,
+                     *           "actor": {
+                     *             "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *             "name": "山田 太郎",
+                     *             "affiliation": "まちづくり NPO",
+                     *             "subnet": "熊本ヴォルターズ"
+                     *           },
+                     *           "group": {
+                     *             "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *             "name": "防災テックの会",
+                     *             "memberCount": 2
+                     *           },
                      *           "invitation": {
                      *             "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
-                     *             "status": "pending"
+                     *             "status": "accepted"
                      *           }
                      *         },
                      *         {
@@ -1999,18 +3004,18 @@ export interface operations {
                      *           "kind": "group_created",
                      *           "createdAt": "2026-10-26T09:30:00.000Z",
                      *           "read": true,
-                     *           "group": {
-                     *             "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
-                     *             "name": "防災テックの会",
-                     *             "memberCount": 1
-                     *           },
+                     *           "actionRequired": false,
                      *           "actor": {
                      *             "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
                      *             "name": "山田 太郎",
                      *             "affiliation": "まちづくり NPO",
                      *             "subnet": "熊本ヴォルターズ"
                      *           },
-                     *           "invitation": null
+                     *           "group": {
+                     *             "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *             "name": "防災テックの会",
+                     *             "memberCount": 2
+                     *           }
                      *         }
                      *       ],
                      *       "unreadCount": 1
@@ -2060,6 +3065,574 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthenticated"];
             413: components["responses"]["PayloadTooLarge"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "toPeerId": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                 *       "message": "子ども食堂の取り組みについてお話を聞かせてください。"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateConnectionRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description 申請した（相互の申請で自動成立した時は `status` が `accepted`） */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *       "from": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "to": {
+                     *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *         "name": "佐藤 花子",
+                     *         "affiliation": "市民活動センター",
+                     *         "subnet": "パブリック"
+                     *       },
+                     *       "message": "子ども食堂の取り組みについてお話を聞かせてください。",
+                     *       "status": "pending",
+                     *       "createdAt": "2026-10-28T09:00:00.000Z",
+                     *       "respondedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["PeerNotFound"];
+            /** @description 申請できない状態 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            413: components["responses"]["PayloadTooLarge"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    acceptConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアどうしの申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアグループが関わる申請の id を指定した場合も 404）。
+                 * @example 1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51
+                 */
+                id: components["parameters"]["ConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 承認した */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *       "from": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "to": {
+                     *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *         "name": "佐藤 花子",
+                     *         "affiliation": "市民活動センター",
+                     *         "subnet": "パブリック"
+                     *       },
+                     *       "message": "子ども食堂の取り組みについてお話を聞かせてください。",
+                     *       "status": "accepted",
+                     *       "createdAt": "2026-10-28T09:00:00.000Z",
+                     *       "respondedAt": "2026-10-28T09:10:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            409: components["responses"]["RequestNotPending"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    declineConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアどうしの申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアグループが関わる申請の id を指定した場合も 404）。
+                 * @example 1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51
+                 */
+                id: components["parameters"]["ConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 辞退した */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *       "from": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "to": {
+                     *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *         "name": "佐藤 花子",
+                     *         "affiliation": "市民活動センター",
+                     *         "subnet": "パブリック"
+                     *       },
+                     *       "message": "",
+                     *       "status": "declined",
+                     *       "createdAt": "2026-10-28T09:00:00.000Z",
+                     *       "respondedAt": "2026-10-28T09:10:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            409: components["responses"]["RequestNotPending"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアどうしの申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアグループが関わる申請の id を指定した場合も 404）。
+                 * @example 1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51
+                 */
+                id: components["parameters"]["ConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取り消した */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *       "from": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "to": {
+                     *         "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *         "name": "佐藤 花子",
+                     *         "affiliation": "市民活動センター",
+                     *         "subnet": "パブリック"
+                     *       },
+                     *       "message": "",
+                     *       "status": "cancelled",
+                     *       "createdAt": "2026-10-28T09:00:00.000Z",
+                     *       "respondedAt": "2026-10-28T09:05:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            409: components["responses"]["RequestNotPending"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createGroupConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "fromGroupId": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                 *       "toGroupId": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+                 *       "message": "防災の実証実験を一緒に企画しませんか。"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateGroupConnectionRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description 申請した。本文は自分から見た申請（`votes.myVote` は申請する側がグループなら `approve`） */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e62",
+                     *       "from": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "name": "防災テックの会",
+                     *           "memberCount": 4
+                     *         }
+                     *       },
+                     *       "to": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+                     *           "name": "まちの実証実験ラボ",
+                     *           "memberCount": 3
+                     *         }
+                     *       },
+                     *       "requestedBy": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "message": "防災の実証実験を一緒に企画しませんか。",
+                     *       "status": "pending",
+                     *       "stage": "from",
+                     *       "votes": {
+                     *         "side": "from",
+                     *         "memberCount": 4,
+                     *         "majority": 3,
+                     *         "approvals": 1,
+                     *         "rejections": 0,
+                     *         "myVote": "approve",
+                     *         "canVote": false
+                     *       },
+                     *       "createdAt": "2026-10-28T10:00:00.000Z",
+                     *       "respondedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GroupConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description 申請する側のグループ、または相手が存在しない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 申請できない状態 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            413: components["responses"]["PayloadTooLarge"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    approveGroupConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアグループが関わる接続の申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアどうしの申請の id を指定した場合も 404）。
+                 * @example 2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61
+                 */
+                id: components["parameters"]["GroupConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 賛成した。本文は賛成した後の申請（自分から見た形） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+                     *       "from": {
+                     *         "kind": "peer",
+                     *         "peer": {
+                     *           "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *           "name": "中村 健太",
+                     *           "affiliation": "スポーツ振興会",
+                     *           "subnet": "熊本ヴォルターズ"
+                     *         }
+                     *       },
+                     *       "to": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "name": "防災テックの会",
+                     *           "memberCount": 4
+                     *         }
+                     *       },
+                     *       "requestedBy": {
+                     *         "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *         "name": "中村 健太",
+                     *         "affiliation": "スポーツ振興会",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "message": "試合の日の防災の備えを一緒に考えたいです。",
+                     *       "status": "accepted",
+                     *       "stage": "to",
+                     *       "votes": {
+                     *         "side": "to",
+                     *         "memberCount": 4,
+                     *         "majority": 3,
+                     *         "approvals": 3,
+                     *         "rejections": 0,
+                     *         "myVote": "approve",
+                     *         "canVote": false
+                     *       },
+                     *       "createdAt": "2026-10-28T10:00:00.000Z",
+                     *       "respondedAt": "2026-10-28T10:30:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GroupConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            /** @description 賛否できない状態 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    rejectGroupConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアグループが関わる接続の申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアどうしの申請の id を指定した場合も 404）。
+                 * @example 2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61
+                 */
+                id: components["parameters"]["GroupConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 反対した。本文は反対した後の申請（自分から見た形） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+                     *       "from": {
+                     *         "kind": "peer",
+                     *         "peer": {
+                     *           "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *           "name": "中村 健太",
+                     *           "affiliation": "スポーツ振興会",
+                     *           "subnet": "熊本ヴォルターズ"
+                     *         }
+                     *       },
+                     *       "to": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "name": "防災テックの会",
+                     *           "memberCount": 4
+                     *         }
+                     *       },
+                     *       "requestedBy": {
+                     *         "id": "9e0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b04",
+                     *         "name": "中村 健太",
+                     *         "affiliation": "スポーツ振興会",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "message": "",
+                     *       "status": "pending",
+                     *       "stage": "to",
+                     *       "votes": {
+                     *         "side": "to",
+                     *         "memberCount": 4,
+                     *         "majority": 3,
+                     *         "approvals": 1,
+                     *         "rejections": 1,
+                     *         "myVote": "reject",
+                     *         "canVote": false
+                     *       },
+                     *       "createdAt": "2026-10-28T10:00:00.000Z",
+                     *       "respondedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GroupConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            /** @description 賛否できない状態（`/approve` と同じ2種類） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "ALREADY_VOTED",
+                     *       "message": "この申請にはすでに賛成または反対をしています"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelGroupConnectionRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ピアグループが関わる接続の申請の id。uuid の形（大文字・小文字は問わない）でなければ 400 `VALIDATION_ERROR`。
+                 *     形が正しくても該当する申請が無ければ 404 `REQUEST_NOT_FOUND`（ピアどうしの申請の id を指定した場合も 404）。
+                 * @example 2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61
+                 */
+                id: components["parameters"]["GroupConnectionRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取り消した。本文は取り消した後の申請（自分から見た形） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e62",
+                     *       "from": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+                     *           "name": "防災テックの会",
+                     *           "memberCount": 4
+                     *         }
+                     *       },
+                     *       "to": {
+                     *         "kind": "group",
+                     *         "group": {
+                     *           "id": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+                     *           "name": "まちの実証実験ラボ",
+                     *           "memberCount": 3
+                     *         }
+                     *       },
+                     *       "requestedBy": {
+                     *         "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *         "name": "山田 太郎",
+                     *         "affiliation": "まちづくり NPO",
+                     *         "subnet": "熊本ヴォルターズ"
+                     *       },
+                     *       "message": "",
+                     *       "status": "cancelled",
+                     *       "stage": "from",
+                     *       "votes": {
+                     *         "side": "from",
+                     *         "memberCount": 4,
+                     *         "majority": 3,
+                     *         "approvals": 2,
+                     *         "rejections": 2,
+                     *         "myVote": "approve",
+                     *         "canVote": false
+                     *       },
+                     *       "createdAt": "2026-10-28T10:00:00.000Z",
+                     *       "respondedAt": "2026-10-28T11:00:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GroupConnectionRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["RequestNotFound"];
+            409: components["responses"]["RequestNotPending"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

@@ -54,14 +54,14 @@ async function detail(as: GName, target: GName): Promise<PeerDetail> {
 }
 
 describe('GET /api/v1/peers/{id}', () => {
-  it('S1-3: A でログインして D → ちょうど9項目、degree 3、interfaces は t1, t2, t3 の順、relationToMe は hop 2・similarity 1・共通の知人 [B, C]（S1-3-01）', async () => {
+  it('S1-3: A でログインして D → ちょうど10項目（Sprint 3 で groups を足して読み替え）、degree 3、interfaces は t1, t2, t3 の順、relationToMe は hop 2・similarity 1・共通の知人 [B, C]（S1-3-01）', async () => {
     const { a, cookie } = await session('A');
     const res = await call(a, `/api/v1/peers/${g.id.D}`, { cookie });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type') ?? '').toMatch(/^application\/json/);
     const d = (await res.json()) as PeerDetail;
     expect(Object.keys(d).sort()).toEqual(
-      ['affiliation', 'area', 'bio', 'degree', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
+      ['affiliation', 'area', 'bio', 'degree', 'groups', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
     );
     expect(d.id).toBe(g.id.D);
     expect(d.name).toBe('D');
@@ -75,7 +75,8 @@ describe('GET /api/v1/peers/{id}', () => {
       { category: 'thought', name: 't2' },
       { category: 'skill', name: 't3' },
     ]);
-    expect(Object.keys(d.relationToMe).sort()).toEqual(['hop', 'mutualConnections', 'similarity']);
+    // Sprint 3 の読み替え: relationToMe は4項目（pendingRequest。A→D は G の返事待ちなので null でない）
+    expect(Object.keys(d.relationToMe).sort()).toEqual(['hop', 'mutualConnections', 'pendingRequest', 'similarity']);
     expect(d.relationToMe.hop).toBe(2);
     expectClose(d.relationToMe.similarity, G_SIMILARITY.AD);
     // 共通の知人は PeerSummary の4項目で、name の文字コード順
@@ -185,7 +186,7 @@ describe('PG-1 インターフェースの名前（GET /peers/{id}）', () => {
     expect(res.status).toBe(200);
     const d = (await res.json()) as PeerDetail;
     expect(Object.keys(d).sort()).toEqual(
-      ['affiliation', 'area', 'bio', 'degree', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
+      ['affiliation', 'area', 'bio', 'degree', 'groups', 'id', 'interfaces', 'name', 'relationToMe', 'subnet'].sort(),
     );
     expect(d).not.toHaveProperty(LEGACY.field);
     expect(d.interfaces).toEqual([

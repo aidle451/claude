@@ -40,3 +40,14 @@ export function networkButtonLabel(detailId: string, centerId: string, selfId: s
   if (detailId === centerId) return null;
   return detailId === selfId ? '自分のつながりを見る' : 'この人のつながりを見る';
 }
+
+/**
+ * 多さ（degree）の書き方（detail-pane.md §9.4）。Sprint 3 から多さにピアグループとの接続も数えるので「人」を付けない。
+ * 詳細のプロフィールと図の一覧の行で同じ数を出す
+ */
+export function degreeLabel(degree: number): string {
+  return String(degree);
+}
+
+/** 詳細のプロフィールの「つながりの多さ」の補足 */
+export const DEGREE_NOTE = '人とのつながりと、ピアグループとの接続を合わせた数です';

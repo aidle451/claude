@@ -1,5 +1,9 @@
 // 画面のテスト用のデータ（API の応答の形は spec/openapi.yaml。Sprint 2 で 0.3.0 の形に読み替えた:
 // interfaces、Me の unreadNotificationCount、Network の groups・memberships。ピアグループ・お知らせの部品は末尾）
+// Sprint 3 サイクル1 のテスト設計で 0.4.0 の形に読み替えた: PeerDetail の groups・relationToMe.pendingRequest、
+// NetworkGroup の degree、Network の groupConnections・groupGroupConnections、PeerGroupDetail の pendingInvitations・
+// connectionRequests・relationToMe.connected、Notification の actionRequired（group_created は invitation を持たない）。
+// 申請・接続の申請・Sprint 3 のお知らせの部品は末尾の「Sprint 3」の節
 // 値は画面の動きを確かめるための作り物で、API の計算と一致している必要はない
 import { type FakeApi, installFakeApi, json } from './fake-api';
 
@@ -84,6 +88,8 @@ export const NETWORK_SELF = {
   ],
   groups: [] as NetworkGroupFixture[],
   memberships: [] as MembershipFixture[],
+  groupConnections: [] as GroupConnectionFixture[],
+  groupGroupConnections: [] as GroupGroupConnectionFixture[],
 };
 
 /** 佐藤 花子が中心（1次3人・2次2人・3次0人・合計5人。自分は2次で含まれる） */
@@ -108,6 +114,8 @@ export const NETWORK_SATO = {
   ],
   groups: [] as NetworkGroupFixture[],
   memberships: [] as MembershipFixture[],
+  groupConnections: [] as GroupConnectionFixture[],
+  groupGroupConnections: [] as GroupGroupConnectionFixture[],
 };
 
 /** 木村 五郎が中心で、自分が含まれない（1次1人） */
@@ -118,6 +126,8 @@ export const NETWORK_KIMURA = {
   edges: [edge('sato', 'kimura', 0.1)],
   groups: [] as NetworkGroupFixture[],
   memberships: [] as MembershipFixture[],
+  groupConnections: [] as GroupConnectionFixture[],
+  groupGroupConnections: [] as GroupGroupConnectionFixture[],
 };
 
 /** 自分が中心で、つながりが0本（S1-2-27） */
@@ -128,6 +138,8 @@ export const NETWORK_SELF_EMPTY = {
   edges: [],
   groups: [] as NetworkGroupFixture[],
   memberships: [] as MembershipFixture[],
+  groupConnections: [] as GroupConnectionFixture[],
+  groupGroupConnections: [] as GroupGroupConnectionFixture[],
 };
 
 type Detail = {
@@ -139,10 +151,29 @@ type Detail = {
   subnet: string;
   interfaces: { category: string; name: string }[];
   degree: number;
-  relationToMe: { hop: number | null; similarity: number; mutualConnections: ReturnType<typeof summary>[] };
+  groups: { id: string; name: string; memberCount: number }[];
+  relationToMe: {
+    hop: number | null;
+    similarity: number;
+    mutualConnections: ReturnType<typeof summary>[];
+    pendingRequest: PendingRequestFixture | null;
+  };
 };
 
-function detail(who: Who, rel: Detail['relationToMe'], extra: Partial<Detail> = {}): Detail {
+/** PeerDetail.relationToMe.pendingRequest（openapi 0.4.0 PendingRequestToMe） */
+export type PendingRequestFixture = {
+  id: string;
+  direction: 'outgoing' | 'incoming';
+  message: string;
+  createdAt: string;
+};
+
+function detail(
+  who: Who,
+  relIn: Omit<Detail['relationToMe'], 'pendingRequest'> & { pendingRequest?: PendingRequestFixture | null },
+  extra: Partial<Detail> = {},
+): Detail {
+  const rel = { ...relIn, pendingRequest: relIn.pendingRequest ?? null };
   return {
     id: ID[who],
     name: NAME[who],
@@ -156,6 +187,7 @@ function detail(who: Who, rel: Detail['relationToMe'], extra: Partial<Detail> = 
       { category: 'activity', name: '子ども食堂' },
     ],
     degree: 3,
+    groups: [],
     relationToMe: rel,
     ...extra,
   };
@@ -232,9 +264,13 @@ export type NetworkGroupFixture = {
   id: string;
   name: string;
   memberCount: number;
+  /** 多さ（接続の数。Sprint 3。openapi 0.4.0 NetworkGroup.degree） */
+  degree: number;
   interfaces: { category: string; name: string }[];
 };
 export type MembershipFixture = { group: string; peer: string; strength: number };
+export type GroupConnectionFixture = { group: string; peer: string; strength: number };
+export type GroupGroupConnectionFixture = { source: string; target: string; strength: number };
 
 /** GET /interfaces の応答（種別 → name の順。各種別4件・合計12件。10件の上限を確かめられるように11件以上） */
 export const INTERFACE_CATALOG = {
@@ -290,7 +326,17 @@ export type GroupDetailFixture = {
   createdAt: string;
   memberCount: number;
   members: ReturnType<typeof summary>[];
-  relationToMe: { isMember: boolean; similarity: number };
+  pendingInvitations: PendingInvitationFixture[];
+  connectionRequests: GroupRequestFixture[];
+  relationToMe: { isMember: boolean; similarity: number; connected: boolean };
+};
+
+/** PeerGroupDetail.pendingInvitations の要素（openapi 0.4.0 PendingInvitation） */
+export type PendingInvitationFixture = {
+  id: string;
+  from: ReturnType<typeof summary>;
+  to: ReturnType<typeof summary>;
+  createdAt: string;
 };
 
 /** 日本時間の今年（日付の表示「10月26日」が今年の形になるように、例の日時を今年にする） */
@@ -299,9 +345,10 @@ export const THIS_YEAR_JST = new Date(Date.now() + 9 * 3600_000).getUTCFullYear(
 export function groupDetail(
   key: GroupKey,
   members: Who[],
-  rel: { isMember: boolean; similarity: number },
+  relIn: { isMember: boolean; similarity: number; connected?: boolean },
   extra: Partial<GroupDetailFixture> = {},
 ): GroupDetailFixture {
+  const rel = { ...relIn, connected: relIn.connected ?? false };
   return {
     id: GROUP_ID[key],
     name: GROUP_NAME[key],
@@ -315,6 +362,8 @@ export function groupDetail(
     createdAt: `${THIS_YEAR_JST}-10-26T09:30:00.000Z`,
     memberCount: members.length,
     members: members.map((m) => summary(m)),
+    pendingInvitations: [],
+    connectionRequests: [],
     relationToMe: rel,
     ...extra,
   };
@@ -349,8 +398,8 @@ export const GROUP_CREATED = groupDetail(
   },
 );
 
-function networkGroup(d: GroupDetailFixture): NetworkGroupFixture {
-  return { id: d.id, name: d.name, memberCount: d.memberCount, interfaces: d.interfaces };
+export function networkGroup(d: GroupDetailFixture, degree = 0): NetworkGroupFixture {
+  return { id: d.id, name: d.name, memberCount: d.memberCount, degree, interfaces: d.interfaces };
 }
 
 /** 自分が中心で、ピアグループ2個（防災テックの会: 自分・鈴木 一郎、子どもの居場所づくり: 範囲内は佐藤 花子だけ）。groups は name の文字コード順 */
@@ -371,14 +420,21 @@ export const NETWORK_SELF_WITH_CREATED = {
   memberships: [{ group: GROUP_ID.created, peer: ID.self, strength: 0.4 }],
 };
 
+/**
+ * お知らせ（openapi 0.4.0 Notification。種類ごとの形を1つの型にゆるくまとめた）。
+ * group_created は group だけ、誘いの3種は group・invitation、ピアどうしの申請の3種は request、接続の申請の4種は groupRequest を持つ
+ */
 export type NoticeFixture = {
   id: string;
   kind: string;
   createdAt: string;
   read: boolean;
-  group: { id: string; name: string; memberCount: number };
+  actionRequired: boolean;
   actor: ReturnType<typeof summary>;
-  invitation: { id: string; status: 'pending' | 'accepted' | 'declined' } | null;
+  group?: { id: string; name: string; memberCount: number };
+  invitation?: { id: string; status: 'pending' | 'accepted' | 'declined' };
+  request?: { id: string; status: RequestStatus; message: string };
+  groupRequest?: GroupRequestFixture;
 };
 
 /** お知らせの id（n は 0〜9999） */
@@ -404,9 +460,9 @@ export function createdNotice(
     kind: 'group_created',
     createdAt,
     read,
+    actionRequired: false,
     group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount: 3 },
     actor: summary(actor),
-    invitation: null,
   };
 }
 
@@ -425,6 +481,7 @@ export function invitationNotice(
     kind: 'group_invitation',
     createdAt,
     read,
+    actionRequired: status === 'pending',
     group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount: 3 },
     actor: summary(actor),
     invitation: { id: invitationId, status },
@@ -480,4 +537,226 @@ export function installLoggedInWithGroups(): FakeApi {
   api.on(PATH2.group(GROUP_ID.kodomo), json(200, GROUP_KODOMO));
   api.on(PATH2.notifications, json(200, noticeList([])));
   return api;
+}
+
+// ---- Sprint 3: つながりの申請・接続の申請・お知らせ11種（openapi 0.4.0。画面仕様 connections.md・notifications.md §8）----
+
+export type RequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
+
+export const REQUEST_ID = {
+  toSato: 'ffffffff-0000-4000-8000-000000000001',
+  fromSato: 'ffffffff-0000-4000-8000-000000000002',
+  fromKimura: 'ffffffff-0000-4000-8000-000000000003',
+} as const;
+
+export const GROUP_REQUEST_ID = {
+  a: 'ffffffff-1000-4000-8000-000000000001',
+  b: 'ffffffff-1000-4000-8000-000000000002',
+  c: 'ffffffff-1000-4000-8000-000000000003',
+} as const;
+
+/** 申請の日時（今年の 10月28日 9:00 日本時間） */
+export const REQUEST_AT = `${THIS_YEAR_JST}-10-28T00:00:00.000Z`;
+
+/** ピアどうしの申請（openapi ConnectionRequest） */
+export function connectionRequestBody(
+  id: string,
+  from: Who,
+  to: Who,
+  status: RequestStatus,
+  message = '',
+): {
+  id: string;
+  from: ReturnType<typeof summary>;
+  to: ReturnType<typeof summary>;
+  message: string;
+  status: RequestStatus;
+  createdAt: string;
+  respondedAt: string | null;
+} {
+  return {
+    id,
+    from: summary(from),
+    to: summary(to),
+    message,
+    status,
+    createdAt: REQUEST_AT,
+    respondedAt: status === 'pending' ? null : `${THIS_YEAR_JST}-10-28T01:00:00.000Z`,
+  };
+}
+
+/** 接続の端（openapi ConnectionEnd） */
+export type EndFixture =
+  | { kind: 'peer'; peer: ReturnType<typeof summary> }
+  | { kind: 'group'; group: { id: string; name: string; memberCount: number } };
+
+export function peerEnd(who: Who): EndFixture {
+  return { kind: 'peer', peer: summary(who) };
+}
+
+export function groupEnd(key: GroupKey, memberCount: number): EndFixture {
+  return { kind: 'group', group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount } };
+}
+
+export type VotesFixture = {
+  side: 'from' | 'to';
+  memberCount: number;
+  majority: number;
+  approvals: number;
+  rejections: number;
+  myVote: 'approve' | 'reject' | null;
+  canVote: boolean;
+};
+
+/** 接続の申請（openapi GroupConnectionRequest） */
+export type GroupRequestFixture = {
+  id: string;
+  from: EndFixture;
+  to: EndFixture;
+  requestedBy: ReturnType<typeof summary>;
+  message: string;
+  status: RequestStatus;
+  stage: 'from' | 'to';
+  votes: VotesFixture;
+  createdAt: string;
+  respondedAt: string | null;
+};
+
+/** 過半数の最小の人数（openapi GroupConnectionVotes.majority） */
+export function majorityOf(memberCount: number): number {
+  return Math.floor(memberCount / 2) + 1;
+}
+
+export function groupRequest(args: {
+  id?: string;
+  from: EndFixture;
+  to: EndFixture;
+  requestedBy: Who;
+  message?: string;
+  status?: RequestStatus;
+  stage?: 'from' | 'to';
+  votes?: Partial<VotesFixture>;
+  createdAt?: string;
+}): GroupRequestFixture {
+  const stage = args.stage ?? 'to';
+  const status = args.status ?? 'pending';
+  const sideEnd = stage === 'from' ? args.from : args.to;
+  const memberCount = args.votes?.memberCount ?? (sideEnd.kind === 'group' ? sideEnd.group.memberCount : 1);
+  return {
+    id: args.id ?? GROUP_REQUEST_ID.a,
+    from: args.from,
+    to: args.to,
+    requestedBy: summary(args.requestedBy),
+    message: args.message ?? '',
+    status,
+    stage,
+    votes: {
+      side: stage,
+      memberCount,
+      majority: majorityOf(memberCount),
+      approvals: 0,
+      rejections: 0,
+      myVote: null,
+      canVote: false,
+      ...args.votes,
+    },
+    createdAt: args.createdAt ?? REQUEST_AT,
+    respondedAt: status === 'pending' ? null : `${THIS_YEAR_JST}-10-28T02:00:00.000Z`,
+  };
+}
+
+/** ピアどうしの申請のお知らせ（connection_request・_accepted・_declined） */
+export function requestNotice(
+  n: number,
+  kind: 'connection_request' | 'connection_request_accepted' | 'connection_request_declined',
+  actor: Who,
+  request: { id: string; status: RequestStatus; message: string },
+  read: boolean,
+  actionRequired = kind === 'connection_request' && request.status === 'pending',
+): NoticeFixture {
+  return {
+    id: noticeId(n),
+    kind,
+    createdAt: REQUEST_AT,
+    read,
+    actionRequired,
+    actor: summary(actor),
+    request,
+  };
+}
+
+/** 接続の申請のお知らせ（group_request_proposed・_received・_accepted・_declined） */
+export function groupRequestNotice(
+  n: number,
+  kind: 'group_request_proposed' | 'group_request_received' | 'group_request_accepted' | 'group_request_declined',
+  actor: Who,
+  req: GroupRequestFixture,
+  read: boolean,
+  actionRequired = (kind === 'group_request_proposed' || kind === 'group_request_received') && req.votes.canVote,
+): NoticeFixture {
+  return {
+    id: noticeId(n),
+    kind,
+    createdAt: REQUEST_AT,
+    read,
+    actionRequired,
+    actor: summary(actor),
+    groupRequest: req,
+  };
+}
+
+/** 誘いの返事のお知らせ（group_invitation_accepted・_declined。誘った本人へ。actor は誘われた人） */
+export function invitationResultNotice(
+  n: number,
+  kind: 'group_invitation_accepted' | 'group_invitation_declined',
+  key: GroupKey,
+  actor: Who,
+  read: boolean,
+  memberCount = 3,
+): NoticeFixture {
+  return {
+    id: noticeId(n),
+    kind,
+    createdAt: REQUEST_AT,
+    read,
+    actionRequired: false,
+    actor: summary(actor),
+    group: { id: GROUP_ID[key], name: GROUP_NAME[key], memberCount },
+    invitation: { id: INVITATION_ID.bousai, status: kind === 'group_invitation_accepted' ? 'accepted' : 'declined' },
+  };
+}
+
+/** Sprint 3 のパス */
+export const PATH3 = {
+  request: 'POST /api/v1/connection-requests',
+  accept: (id: string) => `POST /api/v1/connection-requests/${id}/accept`,
+  decline: (id: string) => `POST /api/v1/connection-requests/${id}/decline`,
+  cancel: (id: string) => `POST /api/v1/connection-requests/${id}/cancel`,
+  groupRequest: 'POST /api/v1/group-connection-requests',
+  approve: (id: string) => `POST /api/v1/group-connection-requests/${id}/approve`,
+  reject: (id: string) => `POST /api/v1/group-connection-requests/${id}/reject`,
+  groupCancel: (id: string) => `POST /api/v1/group-connection-requests/${id}/cancel`,
+};
+
+/** ピアの詳細の応答を、Sprint 3 の項目を差し替えて作る */
+export function detailWith(
+  who: Who,
+  patch: {
+    hop?: number | null;
+    pendingRequest?: PendingRequestFixture | null;
+    groups?: { id: string; name: string; memberCount: number }[];
+    degree?: number;
+  },
+) {
+  const base = DETAIL[who];
+  return {
+    ...base,
+    degree: patch.degree ?? base.degree,
+    groups: patch.groups ?? base.groups,
+    relationToMe: {
+      ...base.relationToMe,
+      hop: patch.hop === undefined ? base.relationToMe.hop : patch.hop,
+      pendingRequest: patch.pendingRequest === undefined ? base.relationToMe.pendingRequest : patch.pendingRequest,
+    },
+  };
 }

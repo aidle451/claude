@@ -50,7 +50,7 @@ export function canvasLabel(center: Center, selfId: string, groupCount = 0): str
 }
 
 /** 線が1本も無い（中心だけ）の図か */
-export function isEmptyNetwork(network: Network): boolean {
+export function isEmptyNetwork(network: Pick<Network, 'edges' | 'nodes'>): boolean {
   return network.edges.length === 0 && network.nodes.length <= 1;
 }
 
@@ -112,12 +112,15 @@ export function legendItems(
   centerId: string,
   selfId: string,
   groupCount = 0,
+  /** 図の接続の線の数（groupConnections と groupGroupConnections の合計。Sprint 3） */
+  connectionCount = 0,
 ): { key: string; text: string }[] {
   const shown = phase === 'ok' || phase === 'refreshing';
   const withGroups = shown && groupCount > 0;
   const items = [
     { key: 'ring', text: '輪: 中心の人に近い順に 1次・2次・3次（1次＝直接のつながり）' },
-    { key: 'size', text: '円の大きさ: 直接のつながりの多さ' },
+    // 多さに接続も数え、四角も多さで描くので「円・四角の」とする（graph.md §8.1。ユーザー決定 2026-10-28）
+    { key: 'size', text: '円・四角の大きさ: つながりの多さ' },
   ];
   if (withGroups) {
     // 補足は PC・スマホとも項目として出し、PC では CSS で隠す（PC は一覧に同じ説明がある。graph.md §2.5）
@@ -140,6 +143,7 @@ export function legendItems(
   }
   if (!centerIsSelf) items.push({ key: 'center', text: '真ん中の濃い灰色の円: 中心の人' });
   if (withGroups) items.push({ key: 'membership', text: '点線: メンバー' });
+  if (shown && connectionCount > 0) items.push({ key: 'group-connection', text: '四角への実線: 接続' });
   return items;
 }
 

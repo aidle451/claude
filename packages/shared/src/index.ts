@@ -39,6 +39,10 @@ export type NetworkEdge = Schemas['NetworkEdge'];
 export type NetworkGroup = Schemas['NetworkGroup'];
 /** グラフのピアグループとメンバーの線 */
 export type NetworkMembership = Schemas['NetworkMembership'];
+/** グラフのピアとピアグループの接続の線（Sprint 3。PG-7） */
+export type NetworkGroupConnection = Schemas['NetworkGroupConnection'];
+/** グラフのピアグループどうしの接続の線（Sprint 3。PG-7） */
+export type NetworkGroupGroupConnection = Schemas['NetworkGroupGroupConnection'];
 /** GET /peers/{id}/network の応答 */
 export type Network = Schemas['Network'];
 /** ピアグループの要約（お知らせ・誘い） */
@@ -61,6 +65,36 @@ export type InvitationRef = Schemas['InvitationRef'];
 export type NotificationKind = Schemas['NotificationKind'];
 /** お知らせ（ブラウザの同名の型と重なるが、読み込んだファイルの中ではこちらが優先される） */
 export type Notification = Schemas['Notification'];
+/** お知らせ: 新しいピアグループ */
+export type GroupCreatedNotification = Schemas['GroupCreatedNotification'];
+/** お知らせ: 誘い・誘いの結果 */
+export type GroupInvitationNotification = Schemas['GroupInvitationNotification'];
+/** お知らせ: ピアどうしの申請・その結果 */
+export type ConnectionRequestNotification = Schemas['ConnectionRequestNotification'];
+/** お知らせ: ピアグループが関わる接続の申請・その結果 */
+export type GroupConnectionRequestNotification = Schemas['GroupConnectionRequestNotification'];
+/** ピアグループの詳細の返事待ちの誘い（FB2-2） */
+export type PendingInvitation = Schemas['PendingInvitation'];
+/** 自分とあるピアの間の返事待ちのピアどうしの申請 */
+export type PendingRequestToMe = Schemas['PendingRequestToMe'];
+/** 申請のメッセージ */
+export type RequestMessage = Schemas['RequestMessage'];
+/** POST /connection-requests の本文 */
+export type CreateConnectionRequestRequest = Schemas['CreateConnectionRequestRequest'];
+/** 申請の状態 */
+export type ConnectionRequestStatus = Schemas['ConnectionRequestStatus'];
+/** ピアどうしのつながりの申請 */
+export type ConnectionRequest = Schemas['ConnectionRequest'];
+/** お知らせから参照するピアどうしの申請 */
+export type ConnectionRequestRef = Schemas['ConnectionRequestRef'];
+/** POST /group-connection-requests の本文 */
+export type CreateGroupConnectionRequestRequest = Schemas['CreateGroupConnectionRequestRequest'];
+/** 接続の端（ピア・ピアグループ） */
+export type ConnectionEnd = Schemas['ConnectionEnd'];
+/** 接続の申請の今の段階の側の賛否の数（読む人から見た形） */
+export type GroupConnectionVotes = Schemas['GroupConnectionVotes'];
+/** ピアグループが関わる接続の申請 */
+export type GroupConnectionRequest = Schemas['GroupConnectionRequest'];
 /** GET /notifications の応答 */
 export type NotificationList = Schemas['NotificationList'];
 /** POST /notifications/read の本文 */
@@ -87,6 +121,15 @@ export const ERROR_CODES = [
   'ALREADY_GROUP_MEMBER',
   'INVITATION_ALREADY_PENDING',
   'INVITATION_NOT_PENDING',
+  'REQUEST_NOT_FOUND',
+  'PEER_GROUP_NAME_TAKEN',
+  'REQUEST_SELF',
+  'CONNECT_OWN_GROUP',
+  'ALREADY_CONNECTED',
+  'REQUEST_ALREADY_PENDING',
+  'REQUEST_NOT_PENDING',
+  'ALREADY_VOTED',
+  'PENDING_REQUEST_WITH_GROUP',
   'REQUEST_REJECTED',
   'INTERNAL_ERROR',
   'DB_UNAVAILABLE',
@@ -117,6 +160,15 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = {
   ALREADY_GROUP_MEMBER: 'この人はすでにメンバーです',
   INVITATION_ALREADY_PENDING: 'この人はすでに誘われていて、返事を待っています',
   INVITATION_NOT_PENDING: 'この誘いにはすでに返事をしています',
+  REQUEST_NOT_FOUND: '指定された申請が見つかりません',
+  PEER_GROUP_NAME_TAKEN: '同じ名前のピアグループがあります',
+  REQUEST_SELF: '自分自身とはつながれません',
+  CONNECT_OWN_GROUP: 'メンバーとそのピアグループはつながれません',
+  ALREADY_CONNECTED: 'すでにつながっています',
+  REQUEST_ALREADY_PENDING: 'この相手との申請が返事を待っています',
+  REQUEST_NOT_PENDING: 'この申請はすでに終わっています',
+  ALREADY_VOTED: 'この申請にはすでに賛成または反対をしています',
+  PENDING_REQUEST_WITH_GROUP: 'このピアグループとの間に返事待ちの接続の申請があるため、メンバーに加われません',
   REQUEST_REJECTED: 'リクエストを受け付けられません',
   INTERNAL_ERROR: 'サーバーでエラーが発生しました',
   DB_UNAVAILABLE: 'データベースに接続できません',

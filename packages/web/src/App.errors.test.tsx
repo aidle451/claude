@@ -203,6 +203,15 @@ describe('ログアウトの失敗の帯（T1-5-04 (4)）', () => {
   });
 });
 
+/**
+ * 件数の30秒ごとの取り直し（GET /me。FB2-4-20）を除いた要求。
+ * T1-5-04 (5) は「失敗した API を自動で呼び直さない」ことを見る。ログイン中の GET /me の取り直しは
+ * 失敗の呼び直しではなく、ログインしている間ずっと続く決まった動き（FB2-4-20）なので、数えない。
+ */
+function callsExceptPolling(api: { calls: { method: string; path: string }[] }): number {
+  return api.calls.filter((c) => `${c.method} ${c.path}` !== PATH.me).length;
+}
+
 describe('自動で呼び直さない（T1-5-04 (5)）', () => {
   it('T1-5: network・ログアウトが失敗した後、60 秒進めても要求の回数が増えない（T1-5-04 (5)）', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -220,11 +229,13 @@ describe('自動で呼び直さない（T1-5-04 (5)）', () => {
         exact: false,
       },
     );
-    const before = api.calls.length;
+    const before = callsExceptPolling(api);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(api.calls.length).toBe(before);
+    expect(api.callsOf(PATH.logout)).toHaveLength(1);
+    expect(api.callsOf(PATH.network('self'))).toHaveLength(1);
+    expect(callsExceptPolling(api)).toBe(before);
   });
 
   it('T1-5: 詳細（GET /peers/{id}）が失敗した後、60 秒進めても詳細・network の要求の回数が増えない（T1-5-04 (5)）', async () => {
@@ -237,14 +248,14 @@ describe('自動で呼び直さない（T1-5-04 (5)）', () => {
     await selectFromList('sato');
     await waitFor(() => expect(text(detailStatus())).toContain('データベースに接続できません'));
     expect(api.callsOf(PATH.detail('sato'))).toHaveLength(1);
-    const before = api.calls.length;
+    const before = callsExceptPolling(api);
     const networkBefore = api.callsOf(PATH.network('self')).length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(api.callsOf(PATH.detail('sato'))).toHaveLength(1);
     expect(api.callsOf(PATH.network('self'))).toHaveLength(networkBefore);
-    expect(api.calls.length).toBe(before);
+    expect(callsExceptPolling(api)).toBe(before);
   });
 
   it('T1-5: ログイン（POST /session）が 503 で失敗した後、60 秒進めても POST /session・GET /peers の回数が増えない（T1-5-04 (5)）', async () => {
