@@ -63,6 +63,19 @@ export const GRAPH_TOKENS = {
   highlightPulse: 5,
   highlightPulseMs: 1500,
   highlightPulseCount: 3,
+  // Sprint 4: 探した候補の印（graph-style.md §12・§15.4）・名前の間引き（§13）・グループの置き方（§14）・大きさの変化（§15.3）
+  colorMatch: '#facc15',
+  colorMatchStrong: '#a16207',
+  colorMatchBg: '#fef9c3',
+  matchHalo: 7,
+  matchOutline: 2,
+  labelClearance: 2,
+  groupReach: 96,
+  rescaleThreshold: 0.05,
+  // Sprint 4 の図の見直し: グループの四角の本体と 2次・3次の円の本体の間（§14.2 の 3）
+  groupBodyGap: 2,
+  // Sprint 4 サイクル2: 名前を先に置く候補（段3）の数（§13.4。ユーザー決定 2026-11-02）
+  labelMatchFirst: 5,
 } as const;
 
 export type GraphTokens = typeof GRAPH_TOKENS;
@@ -126,4 +139,14 @@ export const GRAPH_TOKEN_SOURCE = {
   highlightPulse: '--graph-highlight-pulse',
   highlightPulseMs: '--graph-highlight-pulse-ms',
   highlightPulseCount: '--graph-highlight-pulse-count',
+  colorMatch: '--color-match',
+  colorMatchStrong: '--color-match-strong',
+  colorMatchBg: '--color-match-bg',
+  matchHalo: '--graph-match-halo',
+  matchOutline: '--graph-match-outline',
+  labelClearance: '--graph-label-clearance',
+  groupReach: '--graph-group-reach',
+  rescaleThreshold: '--graph-rescale-threshold',
+  groupBodyGap: '--graph-group-body-gap',
+  labelMatchFirst: '--graph-label-match-first',
 } as const satisfies Record<GraphTokenName, string>;

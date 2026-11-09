@@ -33,10 +33,18 @@ describe('groupPositions の調べる量（コードレビュー C1 要修正1�
   for (const c of CANVASES) {
     it(`PG-6: ${c.label}・人 60人・グループ 20個 — 輪の半径の計算の回数が「描ける範囲の全体を2回調べる量」（格子の点の数 × 3輪 × 横縦の2 × 2回）以下（グループの数だけ全体を調べ直さない）（PG-6-24）`, () => {
       const scale = graphScale(c.w, c.h);
-      const persons = personsByCounts(scale, LARGE_COUNTS);
+      // Sprint 4 で読み替え（FB2-7。graph-style.md §14.2）: 人に多さ（degree）を持たせ、自分・中心の id を渡す
+      const persons = personsByCounts(scale, LARGE_COUNTS).map((p) => ({ ...p, degree: 4 }));
       const spy = vi.mocked(ringRadius);
       spy.mockClear();
-      groupPositions(groups, lines, persons, scale, { width: c.w, height: c.h });
+      (groupPositions as unknown as (...args: unknown[]) => unknown)(
+        groups,
+        lines,
+        persons,
+        scale,
+        { width: c.w, height: c.h },
+        { selfId: 'p0-00', centerId: 'p0-00' },
+      );
       const calls = spy.mock.calls.length;
       const limit = gridPointCount(scale, c.w, c.h) * 3 * 2 * 2;
       expect(calls, `輪の半径の計算 ${calls} 回（上限 ${limit} 回）`).toBeLessThanOrEqual(limit);

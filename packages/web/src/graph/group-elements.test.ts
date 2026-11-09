@@ -7,16 +7,12 @@
 //   グループの大きさは groupSize(degree, scale.node)（memberCount は data に残すが大きさには使わない。graph-style.md §10.1.1・§10.2）。
 //   接続の線（PG-7-34）のテストはこのファイルの末尾
 import cytoscape from 'cytoscape';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { GROUP_ID, ID, NETWORK_SELF, NETWORK_SELF_GROUPS } from '../test/fixtures';
 import { toGraphElements } from './elements';
 import { toGroupElements } from './group-elements';
-import { applyLabelVisibility } from './labels';
-import { ringGuideElements } from './layout';
 import { graphScale } from './scale';
 import { edgeWidth, groupSize } from './size';
-import { buildGraphStyle } from './style';
-import { GRAPH_TOKENS } from './tokens';
 
 const PC = graphScale(869, 465);
 const PC_CANVAS = { width: 869, height: 465 };
@@ -55,19 +51,30 @@ describe('toGroupElements（PG-6-20。graph-style.md §2.1）', () => {
     }
   });
 
-  it('PG-6: グループのノードの data に labelRoom（groupPositions の結果のまま）がある。PC 869×465（(A)）では名前の場所が取れて true、スマホ 390×388（(B)）ではどれも false（graph-style.md §2.1・§4.6.3。サイクル2）（PG-6-20・PG-6-24）', () => {
+  // Sprint 4 で読み替え（FB2-7。graph-style.md §14.2 の 6）: labelRoom は groupPositions の段1 なら true。スマホでも段1 なら true になる
+  it('PG-6: グループのノードの data に labelRoom（groupPositions の結果のまま。真偽）がある。PC 869×465 では名前の場所が取れて true（graph-style.md §14.2 の 6）（PG-6-20 を FB2-7 で読み替え）', () => {
     const pc = build();
     expect(pc.groups.nodes.map((n) => (n.data as { labelRoom?: unknown }).labelRoom)).toEqual([true, true]);
     const sp = build(MOBILE, MOBILE_CANVAS);
-    expect(sp.groups.nodes.map((n) => (n.data as { labelRoom?: unknown }).labelRoom)).toEqual([false, false]);
+    expect(sp.groups.nodes.every((n) => typeof (n.data as { labelRoom?: unknown }).labelRoom === 'boolean')).toBe(true);
   });
 
-  it('PG-6: グループのノードの z は 620〜1380 の帯の中の整数（人の重なり順の帯。graph-style.md §7）（PG-6-20）', () => {
-    const { groups } = build();
-    for (const n of groups.nodes) {
-      expect(Number.isInteger(n.data.z)).toBe(true);
-      expect(n.data.z).toBeGreaterThanOrEqual(620);
-      expect(n.data.z).toBeLessThanOrEqual(1380);
+  // Sprint 4 の図の見直し（ユーザー決定 2026-11-02。graph-style.md §7 の「2つの帯」）で読み替えた: グループは自分・中心・1次の人と
+  // 同じ手前の帯（1680 − round(0.7 × y)。帯の外は 1400・1960 にそろえる）。位置は groupPositions の後の位置
+  it('PG-6: グループのノードの z は手前の帯の整数（1680 − Math.round(0.7 × y) を 1400〜1960 に収めた値。2次・3次の人より手前）（graph-style.md §7）（PG-6-20 を S2-4 で読み替え）', () => {
+    for (const [scale, canvas] of [
+      [PC, PC_CANVAS],
+      [MOBILE, MOBILE_CANVAS],
+    ] as const) {
+      const { persons, groups } = build(scale, canvas);
+      const back = persons.nodes
+        .filter((p) => p.data.hop >= 2 && !p.data.isSelf && !p.data.isCenter)
+        .map((p) => (p.data as unknown as { z: number }).z);
+      for (const n of groups.nodes) {
+        expect(Number.isInteger(n.data.z)).toBe(true);
+        expect(n.data.z).toBe(Math.min(1960, Math.max(1400, 1680 - Math.round(0.7 * n.position.y))));
+        for (const z of back) expect(n.data.z).toBeGreaterThan(z);
+      }
     }
   });
 
@@ -124,97 +131,9 @@ describe('toGroupElements（PG-6-20。graph-style.md §2.1）', () => {
   });
 });
 
-describe('グループの名前の出し分け（graph-style.md §6.2・§9.2）', () => {
-  let cy: cytoscape.Core | null = null;
-  afterEach(() => {
-    cy?.destroy();
-    cy = null;
-  });
-
-  function makeCy(scale: ReturnType<typeof graphScale>, canvas: { width: number; height: number }) {
-    const { persons, groups } = build(scale, canvas);
-    cy = cytoscape({
-      headless: true,
-      styleEnabled: true,
-      style: buildGraphStyle(GRAPH_TOKENS) as unknown as cytoscape.StylesheetJson,
-      elements: [
-        ...ringGuideElements(scale),
-        ...persons.nodes,
-        ...persons.edges,
-        ...groups.nodes,
-        ...groups.edges,
-      ] as cytoscape.ElementDefinition[],
-    });
-    return cy;
-  }
-
-  function groupHidden(c: cytoscape.Core): boolean[] {
-    return c.nodes('[?isGroup]').map((n) => n.hasClass('label-hidden'));
-  }
-
-  it('PG-6: 390×388（(B) の縮尺）・拡大率 1 → グループのノードは label-hidden を持つ。拡大率 1.13 に拡大しても持ったまま（labelRoom が false。サイクル2 の変更。G8）（PG-6-20・PG-6-24）', () => {
-    const c = makeCy(MOBILE, MOBILE_CANVAS);
-    c.zoom(1);
-    applyLabelVisibility(c, MOBILE.ringY);
-    expect(groupHidden(c)).toEqual([true, true]);
-    c.zoom(1.13);
-    applyLabelVisibility(c, MOBILE.ringY);
-    expect(groupHidden(c)).toEqual([true, true]);
-  });
-
-  it('PG-6: data の labelRoom を手で与える — 869×465・拡大率 1 で labelRoom が false のグループだけ label-hidden を持つ。390×388 で labelRoom が true なら、拡大率 1 は持ち・1.13 は持たない（!vis.sub || !labelRoom。graph-style.md §6.2・§9.2）（PG-6-24）', () => {
-    const pc = makeCy(PC, PC_CANVAS);
-    pc.getElementById(GROUP_ID.bousai).data('labelRoom', false);
-    pc.getElementById(GROUP_ID.kodomo).data('labelRoom', true);
-    pc.zoom(1);
-    applyLabelVisibility(pc, PC.ringY);
-    expect(pc.getElementById(GROUP_ID.bousai).hasClass('label-hidden')).toBe(true);
-    expect(pc.getElementById(GROUP_ID.kodomo).hasClass('label-hidden')).toBe(false);
-    pc.destroy();
-    cy = null;
-
-    const sp = makeCy(MOBILE, MOBILE_CANVAS);
-    sp.nodes('[?isGroup]').forEach((n) => {
-      n.data('labelRoom', true);
-    });
-    sp.zoom(1);
-    applyLabelVisibility(sp, MOBILE.ringY);
-    expect(groupHidden(sp)).toEqual([true, true]);
-    sp.zoom(1.13);
-    applyLabelVisibility(sp, MOBILE.ringY);
-    expect(groupHidden(sp)).toEqual([false, false]);
-  });
-
-  it('PG-6: labelRoom が false のグループも、選ぶと名前が出る（G8。869×465・拡大率 1）（PG-6-23・PG-6-24）', () => {
-    const c = makeCy(PC, PC_CANVAS);
-    const node = c.getElementById(GROUP_ID.bousai);
-    node.data('labelRoom', false);
-    c.zoom(1);
-    applyLabelVisibility(c, PC.ringY);
-    expect(node.hasClass('label-hidden')).toBe(true);
-    expect(node.style('label')).toBe('');
-    node.addClass('is-selected');
-    expect(node.style('label')).toBe('防災テックの会');
-  });
-
-  it('PG-6: 869×465・拡大率 1 → グループのノードは label-hidden を持たない（PC の最初の表示では出る）（PG-6-20・PG-6-24）', () => {
-    const c = makeCy(PC, PC_CANVAS);
-    c.zoom(1);
-    applyLabelVisibility(c, PC.ringY);
-    expect(groupHidden(c)).toEqual([false, false]);
-  });
-
-  it('PG-6: 選んだグループは label-hidden が付いていても名前が出る（is-selected の規則）（PG-6-20・PG-6-23）', () => {
-    const c = makeCy(MOBILE, MOBILE_CANVAS);
-    c.zoom(1);
-    applyLabelVisibility(c, MOBILE.ringY);
-    const node = c.getElementById(GROUP_ID.bousai);
-    expect(node.hasClass('label-hidden')).toBe(true);
-    expect(node.style('label')).toBe('');
-    node.addClass('is-selected');
-    expect(node.style('label')).toBe('防災テックの会');
-  });
-});
+// Sprint 4 で読み替え（sprint-4.md の読み替えの表「グループの labelRoom で名前を隠すテスト（§6.2・G8）」）:
+// 名前を出すかは名前の間引き（graph-style.md §13。applyLabelPlacement・placeLabels）で決め、labelRoom では隠さない（§14.1 の 5）。
+// ここにあった applyLabelVisibility の describe「グループの名前の出し分け」は消し、label-place.test.ts・label-scale.test.ts で確かめる
 
 // ---- Sprint 3: 接続の線と四角の大きさ（PG-7-34。graph-style.md §10.2・§10.3・§10.6）----
 // toGroupElements の入力に groupConnections・groupGroupConnections を足す。線の data は §10.2 の型のとおり:

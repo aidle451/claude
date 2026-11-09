@@ -17,6 +17,7 @@ import { type MainControl, MainScreen } from './screens/MainScreen';
 import './screens/screens.css';
 import './screens/groups.css';
 import './screens/connect.css';
+import './screens/search.css';
 
 type AppState =
   | { screen: 'boot' }

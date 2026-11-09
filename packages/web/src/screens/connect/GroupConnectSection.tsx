@@ -7,6 +7,7 @@ import { createGroupConnectionRequest } from '../../api/connections';
 import { errorCode, isUnreachable, plainError } from '../../connections/action-error';
 import { messageError, normalizeMessage } from '../../connections/message';
 import { type GroupConnectState, groupConnectState, needToDecide } from '../../connections/view';
+import { shouldRefreshSearchAfterError } from '../../search/refresh-on-error';
 import type { ApiGuard } from '../api-guard';
 import { MessageField } from '../MessageField';
 import { GroupAsForm } from './GroupAsForm';
@@ -32,14 +33,28 @@ type Props = {
   group: PeerGroupDetail;
   /** 一覧に出している接続の申請（手元で終わった項目を含む。§6.2） */
   requests: readonly GroupConnectionRequest[];
-  /** 申請できた。応答を「接続の申請」の先頭に足す（GET し直さない） */
+  /** 申請できた。あなた（ピア）としての申請とピアグループとしての申請の両方で呼ぶ。応答を「接続の申請」の先頭に足す（GET し直さない） */
   onCreated: (request: GroupConnectionRequest) => void;
   /** 詳細の静かな取り直し（成功は新しい詳細、失敗は null） */
   refresh: () => Promise<PeerGroupDetail | null>;
+  /**
+   * あなた（ピア）としての申請が成功した、または 409・404 で失敗した（探した結果を探し直す。search.md §5）。
+   * 失敗の時も呼ぶので、応答の中身を前提にしない。ピアグループとしての申請では呼ばない
+   */
+  onRelationChanged: () => void;
   onOpenGroup: (group: { id: string; name: string }) => void;
 };
 
-export function GroupConnectSection({ guard, selfId, group, requests, onCreated, refresh, onOpenGroup }: Props) {
+export function GroupConnectSection({
+  guard,
+  selfId,
+  group,
+  requests,
+  onCreated,
+  refresh,
+  onRelationChanged,
+  onOpenGroup,
+}: Props) {
   const { sectionRef, feedback } = useSectionFeedback();
   const [openForm, setOpenForm] = useState<'request' | 'group-as' | null>(null);
   const [draft, setDraft] = useState('');
@@ -79,13 +94,18 @@ export function GroupConnectSection({ guard, selfId, group, requests, onCreated,
     setBusy(true);
     try {
       const res = await guard(createGroupConnectionRequest({ toGroupId: group.id, message: normalizeMessage(draft) }));
+      // あなた（ピア）としての申請なので探し直す。応答の前に詳細を離れていても呼ぶ（search.md §5・§9）
+      onRelationChanged();
       if (!feedback.isMounted()) return;
       setDraft('');
       setOpenForm(null);
       onCreated(res);
       feedback.succeed({ text: '接続を申請しました。メンバーの賛否は下の「接続の申請」で見られます。' });
     } catch (e) {
-      if (isUnauthorized(e) || !feedback.isMounted()) return;
+      if (isUnauthorized(e)) return;
+      // 409・404 は関係がもう変わっていたので、一覧も今の状態にそろえる（search.md §5）
+      if (shouldRefreshSearchAfterError(e)) onRelationChanged();
+      if (!feedback.isMounted()) return;
       const { code } = errorCode(e);
       if (
         code === ERROR_CODE.REQUEST_ALREADY_PENDING ||

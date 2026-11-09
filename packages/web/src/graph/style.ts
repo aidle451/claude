@@ -4,16 +4,36 @@
 // 後に書いた規則が勝つので、並びは §7 の表のとおりにする（選択中の二重枠は色の規則より後）
 import type { GraphTokens } from './tokens';
 
-/** 名前を隠すクラス（graph/labels.ts が付け外しする。graph-style.md §6.1） */
+/** 名前を隠すクラス（graph/labels.ts が付け外しする。graph-style.md §13.5） */
 export const LABEL_HIDDEN_CLASS = 'label-hidden';
+/** 名前を点の上に出すクラス（graph/labels.ts が付け外しする。graph-style.md §13.6 の 10a） */
+export const LABEL_ABOVE_CLASS = 'label-above';
 
 /** 線の太さを、もとの太さ（data の width）に足して求める関数（注目の線。data に項目を足さないため） */
 type EdgeWidthFn = (edge: { data: (name: string) => unknown }) => number;
 
+/**
+ * 拡大率で割った値を返す関数（graph-style.md §13.2。名前を画面でいつも同じ大きさにする）。
+ * Cytoscape.js は関数の値を、規則が当たっている間はスタイルの当て直しのたびに計算し直す
+ */
+type ZoomFn = (ele: { cy: () => { zoom: () => number }; hasClass?: (name: string) => boolean }) => number;
+
 export type GraphStyleRule = {
   selector: string;
-  style: Record<string, string | number | readonly number[] | EdgeWidthFn>;
+  style: Record<string, string | number | readonly number[] | EdgeWidthFn | ZoomFn>;
 };
+
+function perZoom(value: number): ZoomFn {
+  return (ele) => value / ele.cy().zoom();
+}
+
+/**
+ * 点と名前の間（§13.2・§13.6）。上に出す時は負にする。
+ * 照合テストは拡大率 1 の値をトークンと比べるので、上に出す時の負の値も同じ関数で作る（クラスで向きを決める）
+ */
+function labelMargin(gap: number): ZoomFn {
+  return (ele) => ((ele.hasClass?.(LABEL_ABOVE_CLASS) ?? false) ? -gap : gap) / ele.cy().zoom();
+}
 
 /** 図の動きの設定（graph-style.md §11.3。Cytoscape.js は CSS の @media を読めないため、アプリが読んで渡す） */
 export type GraphStyleOptions = { reducedMotion: boolean };
@@ -39,17 +59,17 @@ export function buildGraphStyle(
         'border-width': 0,
         label: 'data(label)',
         color: t.colorNodeLabel,
-        'font-size': t.labelSize,
+        'font-size': perZoom(t.labelSize),
         'font-family': t.fontFamily,
         'text-valign': 'bottom',
         'text-halign': 'center',
-        'text-margin-y': t.labelGap,
+        'text-margin-y': labelMargin(t.labelGap),
         'text-background-color': t.colorLabelBg,
         'text-background-opacity': 1,
-        'text-background-padding': t.labelPad,
+        'text-background-padding': perZoom(t.labelPad),
         'text-background-shape': 'roundrectangle',
         'text-wrap': 'ellipsis',
-        'text-max-width': t.labelMaxWidth,
+        'text-max-width': perZoom(t.labelMaxWidth),
         // min-zoomed-font-size は使わない。Cytoscape.js は画素比で境目を 2 のべき乗に丸めるため、
         // 画素比 2 以上の端末で最初から2次・3次の名前が出てしまう（サイクル1 不具合1）
         'z-index': 20,
@@ -93,6 +113,25 @@ export function buildGraphStyle(
         'border-color': t.colorGroupBorder,
       },
     },
+    // 探した候補（7b・7c。§12.2）。塗りは変えず、黄色の帯と濃い黄の細い線を外に足す（何次かの色・中心の印を保つ）。
+    // z-index は書かない（人の重なり順のまま）
+    {
+      selector: 'node.match',
+      style: {
+        'underlay-color': t.colorMatch,
+        'underlay-opacity': 1,
+        'underlay-padding': t.matchHalo,
+        'underlay-shape': 'ellipse',
+        'outline-width': t.matchOutline,
+        'outline-color': t.colorMatchStrong,
+        'outline-offset': 0,
+        'text-background-color': t.colorMatchBg,
+        'text-border-width': perZoom(1),
+        'text-border-color': t.colorMatchStrong,
+        'text-border-opacity': 1,
+      },
+    },
+    { selector: 'node.match[?isGroup]', style: { 'underlay-shape': 'round-rectangle' } },
     {
       selector: 'edge',
       style: {
@@ -146,10 +185,15 @@ export function buildGraphStyle(
         'z-index': 0,
       },
     },
-    // 名前の出し分け（§6.1）。名前の文字と白の背景を両方消す
+    // 名前の間引き（§13.5）。名前の文字と白の背景を両方消す
     { selector: `node.${LABEL_HIDDEN_CLASS}`, style: { label: '' } },
+    // 下がふさがっている時は点の上に出す（10a。§13.6）
+    {
+      selector: `node.${LABEL_ABOVE_CLASS}`,
+      style: { 'text-valign': 'top', 'text-margin-y': labelMargin(t.labelGap) },
+    },
     // 選択中は白の内側の枠＋濃い外側の枠。どの塗りの色でも選択が分かる（§5）。
-    // 隠すクラスより後に置き、選択中の人は縮小しても名前を出す。z-index は人の z（620〜1380）より上
+    // 隠すクラスより後に置き、選択中の人は縮小しても名前を出す。z-index は人とグループの z（奥の帯 620〜1380・手前の帯 1400〜1960。elements.ts の frontZ）より上
     {
       selector: 'node.is-selected',
       style: {

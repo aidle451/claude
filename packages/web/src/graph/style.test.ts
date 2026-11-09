@@ -31,8 +31,16 @@ function rule(rules: Rule[], selector: string): Rule {
   return rules[i]!;
 }
 
-/** 数値と「12px」のような文字列を数値にそろえる */
+/**
+ * 数値と「12px」のような文字列を数値にそろえる。
+ * Sprint 4 で読み替え（sprint-4.md の読み替えの表「トークンの照合テスト（T1-5-01）のプロパティの一覧」。graph-style.md §13.2）:
+ * 名前の大きさなど拡大率の関数になる値は、拡大率 1 の要素を渡した値で照らす
+ */
 function num(v: unknown): number | undefined {
+  if (typeof v === 'function') {
+    const ele = { cy: () => ({ zoom: () => 1 }), data: () => undefined };
+    return num((v as (e: unknown) => unknown)(ele));
+  }
   if (typeof v === 'number') return v;
   if (typeof v === 'string' && /^-?\d+(\.\d+)?(px)?$/.test(v)) return Number.parseFloat(v);
   return undefined;
@@ -47,6 +55,8 @@ const SIZE_PROPS = new Set([
   'text-margin-y',
   'text-background-padding',
   'text-max-width',
+  // Sprint 4 で足した（候補の黄色の帯の幅・濃い黄の細い線の幅。graph-style.md §12.2・§15.4）
+  'underlay-padding',
 ]);
 
 /** border-width: 0（枠なし）を許すセレクタ（graph-style.md §7 の表。ほかのセレクタの 0 は照合で失敗にする） */
@@ -165,12 +175,17 @@ describe('buildGraphStyle', () => {
 const seedLikeVaried = () => seedLikeNetwork((_hop, i) => (i % 10) + 1);
 
 describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () => {
-  it('T1-5: シードと同じ人数を 870×458 の縮尺で入れると、どの2人でも y が小さい方の z-index が大きい（y の四捨五入が同じなら同じ）（T1-5-08 (4)）', () => {
+  // Sprint 4 の図の見直し（ユーザー決定 2026-11-02。graph-style.md §7 の「2つの帯」）で読み替えた: 比べるのは同じ帯の2人
+  // （手前の帯 = 自分・中心・1次、奥の帯 = 2次・3次）。手前の帯の人はどの奥の帯の人よりも z-index が大きい
+  it('T1-5: シードと同じ人数を 870×458 の縮尺で入れると、同じ帯のどの2人でも y が小さい方の z-index が大きい（y の四捨五入が同じなら同じ）。自分・中心・1次の人は 2次・3次のどの人よりも大きい（T1-5-08 (4)・S2-4）', () => {
     const scale = graphScale(870, 458);
     const el = toGraphElements(seedLikeVaried(), SEED_LIKE_CENTER, scale);
     // 描画なしの Cytoscape.js は作る時に既定の null レイアウトで全員を (0, 0) に置き、
     // 渡した position を参照のまま書き換える。y は作る前に控えておく
     const ys = new Map(el.nodes.map((n) => [n.data.id, Math.round(n.position.y)]));
+    const front = new Set(
+      el.nodes.filter((n) => n.data.isSelf || n.data.isCenter || n.data.hop <= 1).map((n) => n.data.id),
+    );
     // 前提: 位置が実際にばらけている（全員 0 のまま比べて素通りしないため）
     expect(new Set(ys.values()).size).toBeGreaterThan(3);
     const cy = cytoscape({
@@ -184,11 +199,21 @@ describe('描画なしの Cytoscape.js での重なり順（T1-5-08 (4)）', () 
         id: n.data.id,
         y: ys.get(n.data.id)!,
         z: Number(cy.getElementById(n.data.id).style('z-index')),
+        front: front.has(n.data.id),
       }));
       const problems: string[] = [];
       for (const a of people) {
         if (!Number.isFinite(a.z)) problems.push(`${a.id} の z-index が数でない`);
         for (const b of people) {
+          if (a.front && !b.front && !(a.z > b.z))
+            problems.push(`${a.id}（手前の帯 z ${a.z}）が ${b.id}（奥の帯 z ${b.z}）より手前でない`);
+          if (a.front !== b.front) continue;
+          if (a.front) {
+            // 手前の帯は 0.7 × y を丸めるので、y の差が小さいと同じ z になることがある。上にある方が奥にならないことを見る
+            if (a.y < b.y && !(a.z >= b.z))
+              problems.push(`${a.id}(y ${a.y}, z ${a.z}) が ${b.id}(y ${b.y}, z ${b.z}) より奥`);
+            continue;
+          }
           if (a.y < b.y && !(a.z > b.z))
             problems.push(`${a.id}(y ${a.y}, z ${a.z}) が ${b.id}(y ${b.y}, z ${b.z}) より手前でない`);
           if (a.y === b.y && a.z !== b.z) problems.push(`${a.id} と ${b.id} は y が同じなのに z-index が違う`);

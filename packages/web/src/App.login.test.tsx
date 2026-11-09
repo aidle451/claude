@@ -288,7 +288,13 @@ describe('再読み込み・401（S1-1-23・S1-1-24）', () => {
     await waitFor(() => expect(headerUserName()).toBe(NAME.self));
     await waitForCenter('self');
     expect(screen.queryByRole('heading', { name: LOGIN_TITLE })).toBeNull();
-    expect(api.callsOf(PATH.peers)).toHaveLength(0);
+    // Sprint 4 で読み替えた（オーケストレーターの決定。開発の報告 sprint-4-C1-dev-web.md §3.5 の (a)。S2-1-20・search.md §9）:
+    // 「相手を探す」のサブネットの選択肢のために GET /peers を1回読む。その1回を含めて重ならない（1回だけ）
+    await waitFor(() => expect(api.callsOf(PATH.peers)).toHaveLength(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(api.callsOf(PATH.peers)).toHaveLength(1);
   });
 
   it('S1-1: ログイン後に GET /peers/{id} が 401 ならログイン画面に戻り、「ログインが解除されました。…」を出す（S1-1-24）', async () => {

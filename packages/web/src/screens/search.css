@@ -1,0 +1,306 @@
+/* 左のペイン「探す・一覧」と「相手を探す」（docs/design/ui/search.md §1・§3・§7、graph.md §9）。
+   値は tokens.css の CSS 変数だけを使う（例外は @media の 1024px、CSS のキーワード、-webkit-line-clamp の 2 など） */
+
+/* ===== 左のペイン（スマホは縦に並ぶ入れ物。たたむボタンは出さない） ===== */
+.side-pane {
+  min-width: 0;
+  padding: var(--space-0) var(--space-4);
+}
+
+.side-pane__toggle {
+  display: none;
+}
+
+/* 「相手を探す」「図の一覧」の <summary>（開閉の印を残すため display は既定のまま） */
+.side-summary,
+.side-pane .graph-people__summary {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+/* ===== 探す欄（search.md §2） ===== */
+.search-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.search-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.search-input {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  box-sizing: border-box;
+}
+
+.search-hint {
+  margin: var(--space-0);
+  color: var(--color-text-sub);
+  font-size: var(--font-size-sm);
+}
+
+.search-filter > summary {
+  min-height: var(--tap-min);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.search-submit {
+  width: 100%;
+}
+
+/* ===== 探した結果（search.md §3） ===== */
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+}
+
+.search-results__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-results__title {
+  margin: var(--space-0);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.search-results__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.search-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  color: var(--color-link);
+  font-size: var(--font-size-sm);
+}
+
+.search-condition,
+.search-summary {
+  margin: var(--space-0);
+  font-size: var(--font-size-sm);
+}
+
+.search-list__title {
+  margin: var(--space-3) var(--space-0) var(--space-0);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.candidate-list {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.candidate-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+/* 行全体がボタン。札・似ている度は折り返す（文字 200% でも横スクロールを出さない。search.md §7） */
+.candidate-option {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-left: var(--status-accent-width) solid transparent;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.candidate-option:hover {
+  background: var(--color-surface-muted);
+}
+
+.candidate-option[aria-current='true'] {
+  border-left-color: var(--color-text);
+  background: var(--color-selected-bg);
+}
+
+.candidate-option__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-0) var(--space-2);
+}
+
+.candidate-option__name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.candidate-option__similarity {
+  margin-left: auto;
+}
+
+.candidate-option__sub,
+.candidate-option__purpose,
+.candidate-option__outside {
+  color: var(--color-text-sub);
+}
+
+/* 目的は2行までで後ろを「…」（読み上げは全文。search.md §3.3） */
+.candidate-option__purpose {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--search-purpose-lines);
+}
+
+.candidate-option__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* 図の候補の印と同じ形（小さな円・四角＋黄色の輪。graph-style.md §12.1） */
+.candidate-mark {
+  flex: none;
+  width: var(--shape-icon-size);
+  height: var(--shape-icon-size);
+  outline: var(--graph-match-outline) solid var(--color-match-strong);
+  box-shadow: var(--space-0) var(--space-0) var(--space-0) var(--graph-match-halo) var(--color-match);
+  margin: var(--graph-match-halo);
+}
+
+.candidate-mark--peer {
+  border-radius: var(--radius-pill);
+  background: var(--color-depth-1);
+}
+
+.candidate-mark--group {
+  border: calc(2 * var(--border-width)) solid var(--color-graph-group-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-graph-group);
+}
+
+/* 札（search.md §3.4）。返事ができるものは塗り、待っているだけのものは線 */
+.search-badge {
+  padding: var(--space-0) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.search-badge--action {
+  border-color: var(--color-badge-action-bg);
+  background: var(--color-badge-action-bg);
+  color: var(--color-badge-action-fg);
+}
+
+/* 凡例の探した候補（graph.md §9.6）。先頭の小さな図は青の円に濃い黄の細い線と黄色の帯 */
+.graph-legend__item--match {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.graph-legend__item--match::before {
+  content: '';
+  flex: none;
+  width: var(--shape-icon-size);
+  height: var(--shape-icon-size);
+  margin: var(--space-1);
+  border-radius: var(--radius-pill);
+  outline: var(--graph-match-outline) solid var(--color-match-strong);
+  box-shadow: var(--space-0) var(--space-0) var(--space-0) var(--space-1) var(--color-match);
+  background: var(--color-depth-1);
+}
+
+/* ===== PC（1024px 以上）: 左のペイン。たためる（search.md §1.4・§7） ===== */
+@media (min-width: 1024px) {
+  .side-pane {
+    position: relative;
+    padding: var(--space-4);
+    border-right: var(--border-width) solid var(--color-border);
+    overflow-y: auto;
+  }
+
+  .side-pane__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    margin-left: auto;
+    padding: var(--space-0) var(--space-2);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+  }
+
+  .side-pane:not([data-collapsed]) .side-pane__toggle {
+    float: right;
+  }
+
+  .side-summary,
+  .side-pane .graph-people__summary {
+    padding: var(--space-2) var(--space-0);
+  }
+
+  /* たたんだ時は列の幅を帯の幅にし、内側の余白を 0 にする */
+  .main-layout[data-side='collapsed'] {
+    grid-template-columns: var(--pane-rail-width) minmax(0, 1fr) var(--pane-right-width);
+  }
+
+  .side-pane[data-collapsed] {
+    padding: var(--space-0);
+    overflow: hidden;
+  }
+
+  .side-pane[data-collapsed] .side-pane__toggle {
+    width: var(--pane-rail-width);
+    padding: var(--space-0);
+    border: none;
+  }
+
+  /* PC では図がいつも見えているので出さない */
+  .search-jump {
+    display: none;
+  }
+}

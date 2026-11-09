@@ -143,7 +143,11 @@ describe('StrictMode で主な流れを通しても、要求は重ならない�
       expect(api.callsOf(PATH.login), 'POST /session の回数').toHaveLength(1);
       expectMountCount(api, SELF_NETWORK, 0, strict, '最初の図の GET network');
       expect(api.callsOf(PATH.me).length, 'ログインの後に GET /me を呼んだ').toBe(meAtLogin);
-      expect(api.callsOf(PATH.peers).length, 'ログインの後に GET /peers を呼んだ').toBe(peersAtLogin);
+      // Sprint 4 で読み替えた（オーケストレーターの決定。開発の報告 sprint-4-C1-dev-web.md §3.5 の (a)。S2-1-20・search.md §9）:
+      // ログインの後は「相手を探す」のサブネットの選択肢のための1回だけ（StrictMode でも重ならない）。作った直後の誘う一覧はこれを使い回す
+      await waitFor(() => expect(api.callsOf(PATH.peers).length).toBe(peersAtLogin + 1));
+      await settle(100);
+      expect(api.callsOf(PATH.peers).length, 'ログインの後の GET /peers が1回でない').toBe(peersAtLogin + 1);
 
       // お知らせを開く（一覧は描いた時の読み込み。Sprint 3 の読み替え（FB2-6-20）: 一覧を出しただけでは既読にしない。
       // 未読の項目を開くと、利用者の操作に続く要求として1回）

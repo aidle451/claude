@@ -99,22 +99,50 @@ describe('toGraphElements(network, selfId, scale)', () => {
   });
 });
 
-describe('toGraphElements の重なり順 z（T1-5-08 (4)）', () => {
-  it('T1-5: 人のノードの data.z は 1000 − Math.round(position.y) と等しい整数（T1-5-08 (4)）', () => {
+// Sprint 4 の図の見直し（ユーザー決定 2026-11-02。sprint-4.md 範囲の線引き 9。graph-style.md §7 の「2つの帯」・§13.8 の手前・奥）で
+// 読み替えた: 2次・3次の人（自分・中心でない）は今の帯 1000 − round(y)（620〜1380）、自分・中心・1次の人は手前の帯
+// 1680 − round(0.7 × y)（1400〜1960 に収める）。自分が 2次にいる図でも自分は手前の帯
+/** 手前の帯の式（帯の外は端にそろえる） */
+function frontZ(y: number): number {
+  return Math.min(1960, Math.max(1400, 1680 - Math.round(0.7 * y)));
+}
+
+describe('toGraphElements の重なり順 z（T1-5-08 (4) を Sprint 4 の図の見直しで読み替え）', () => {
+  it('T1-5: 2次・3次の人（自分・中心でない）の data.z は 1000 − Math.round(position.y)、自分・中心・1次の人は 1680 − Math.round(0.7 × y) の整数（graph-style.md §7 の「2つの帯」）（T1-5-08 (4)・S2-4）', () => {
     for (const net of [NETWORK_SELF, NETWORK_SATO, NETWORK_KIMURA]) {
       const el = toGraphElements(net, ID.self, graphScale(870, 458));
       for (const n of el.nodes) {
         const z = (n.data as unknown as { z: number }).z;
         expect(Number.isInteger(z), `${n.data.id} の z が整数でない: ${String(z)}`).toBe(true);
-        expect(z).toBe(1000 - Math.round(n.position.y));
+        const front = n.data.isSelf || n.data.isCenter || n.data.hop <= 1;
+        if (front) {
+          expect(z, `${n.data.id}（手前の帯）`).toBe(frontZ(n.position.y));
+          expect(z).toBeGreaterThanOrEqual(1400);
+          expect(z).toBeLessThanOrEqual(1960);
+        } else {
+          expect(z, `${n.data.id}（奥の帯）`).toBe(1000 - Math.round(n.position.y));
+          expect(z).toBeGreaterThanOrEqual(620);
+          expect(z).toBeLessThanOrEqual(1380);
+        }
       }
     }
   });
 
-  it('T1-5: 中心の z は 1000、hop 1 の1人目（真上）は 1000 より大きい（上にある人ほど手前）（T1-5-08 (4)）', () => {
+  it('T1-5: 中心の z は 1680、hop 1 の1人目（真上）は 1680 より大きい（上にある人ほど手前）（T1-5-08 (4)・S2-4）', () => {
     const el = toGraphElements(NETWORK_SELF, ID.self, graphScale(870, 458));
     const z = (id: string) => (el.nodes.find((n) => n.data.id === id)!.data as unknown as { z: number }).z;
-    expect(z(ID.self)).toBe(1000);
-    expect(z(ID.suzuki)).toBeGreaterThan(1000);
+    expect(z(ID.self)).toBe(1680);
+    expect(z(ID.suzuki)).toBeGreaterThan(1680);
+  });
+
+  it('S2-4: 中心が自分でなく自分が 2次にいる図でも、自分は手前の帯（ほかの 2次の人より z が大きい）（graph-style.md §7 の「2つの帯」）', () => {
+    const el = toGraphElements(NETWORK_SATO, ID.self, graphScale(870, 458));
+    const self = el.nodes.find((n) => n.data.id === ID.self)!;
+    expect(self.data.hop).toBe(2);
+    const z = (n: (typeof el.nodes)[number]) => (n.data as unknown as { z: number }).z;
+    expect(z(self)).toBe(frontZ(self.position.y));
+    for (const n of el.nodes.filter((x) => x.data.hop >= 2 && !x.data.isSelf)) {
+      expect(z(self), `${n.data.id}`).toBeGreaterThan(z(n));
+    }
   });
 });

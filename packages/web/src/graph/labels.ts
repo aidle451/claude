@@ -1,50 +1,191 @@
-// 名前の出し分け（docs/design/ui/graph-style.md §6.1）。
-// Cytoscape.js の min-zoomed-font-size は境目を画素比で 2 のべき乗に丸めるため、画素比 2 以上の端末で
-// 最初から2次・3次の名前が出てしまった（サイクル1 不具合1）。そこでアプリが cy.zoom()（CSS の px 基準で
-// 画素比を含まない）と縦の縮尺だけから判定し、隠す人にクラスを付ける
-import type { Core } from 'cytoscape';
-import type { Hop } from './layout';
-import type { GraphScale } from './scale';
-import { LABEL_HIDDEN_CLASS } from './style';
+// 名前の出し方を図に当てる（docs/design/ui/graph-style.md §13.2・§13.5）。
+// 段を決めて placeLabels（純関数）を呼び、結果をクラス label-hidden・label-above で付け外しする。
+// Sprint 3 までの「縮んだら2次・3次をまとめて隠す」（labelVisibility）は使わない（§13.1）
+import type { Core, NodeSingular } from 'cytoscape';
+import { type LabelItem, type LabelSide, type LabelTier, placeLabels } from './label-place';
+import { LABEL_ABOVE_CLASS, LABEL_HIDDEN_CLASS } from './style';
 import { GRAPH_TOKENS } from './tokens';
 
-/** main = 中心・1次の名前、sub = 2次・3次の名前を出すか */
-export type LabelVisibility = { main: boolean; sub: boolean };
+/** 段を決めるのに使う人の形（図の点・groupPositions の入力の両方から作る） */
+export type LabelPerson = {
+  id: string;
+  x: number;
+  y: number;
+  size: number;
+  label: string;
+  hop: number;
+  degree: number;
+};
+
+export type LabelGroup = {
+  id: string;
+  x: number;
+  y: number;
+  size: number;
+  label: string;
+  degree: number;
+  labelRoom: boolean;
+};
+
+export type LabelPlacementArgs = {
+  selectedId: string | null;
+  selfId: string;
+  centerId: string;
+  peerMatch: ReadonlySet<string>;
+  groupMatch: ReadonlySet<string>;
+  /** 探した結果の並び（似ている順）。段3 の中の順 */
+  matchOrder: readonly string[];
+};
+
+/** グループの候補を人の候補の後に並べるためのずらし（§13.4 の段3） */
+const GROUP_MATCH_OFFSET = 1_000_000;
+
+/** 多さの多い順 → 入力の順の順位（段4・段6・段7 の中の順） */
+function degreeRank<T extends { id: string; degree: number }>(list: readonly T[]): Map<string, number> {
+  return new Map(
+    list
+      .map((p, i) => ({ id: p.id, degree: Number.isFinite(p.degree) ? p.degree : 0, i }))
+      .sort((a, b) => b.degree - a.degree || a.i - b.i)
+      .map((x, k) => [x.id, k] as const),
+  );
+}
 
 /**
- * ringScale には縦の縮尺 scale.ringY を渡す。横の縮尺は PC でたいてい 1 なので、横で判定すると
- * 小さく縮めても2次・3次が出て読めない大きさになるため。境目ちょうどは「出す」
+ * 名前を先に置く候補（段3）の id（§13.4「段3 は上位 5つまで」）。今の図にいる候補を、人の候補（探した順）→
+ * グループの候補（探した順）の順に数え、先頭の labelMatchFirst 個にする。選んでいる候補・中心の候補も1つと数える
+ * （選び直すたびにほかの候補の段が入れ替わって名前がちらつかないように）。自分は候補にならないので数えない
  */
-export function labelVisibility(ringScale: number, zoom: number): LabelVisibility {
-  const t = GRAPH_TOKENS;
-  return { main: zoom >= t.labelMainMinZoom, sub: ringScale * zoom >= t.labelSubScale };
-}
-
-/** 2次・3次の名前が出る最小の拡大率 */
-export function subLabelMinZoom(scale: GraphScale): number {
-  return GRAPH_TOKENS.labelSubScale / scale.ringY;
-}
-
-/** 選択中かどうかは見ない（選択中の名前はスタイルの並びで戻す。§7 の 11） */
-export function isLabelHidden(hop: Hop, vis: LabelVisibility): boolean {
-  return hop >= 2 ? !vis.sub : !vis.main;
+function firstMatches(
+  persons: readonly LabelPerson[],
+  groups: readonly LabelGroup[],
+  args: LabelPlacementArgs,
+  matchIndex: ReadonlyMap<string, number>,
+): Set<string> {
+  const byOrder = (ids: string[]) =>
+    ids
+      .map((id, i) => ({ id, k: matchIndex.get(id) ?? args.matchOrder.length, i }))
+      .sort((a, b) => a.k - b.k || a.i - b.i)
+      .map((x) => x.id);
+  const people = byOrder(persons.filter((p) => p.id !== args.selfId && args.peerMatch.has(p.id)).map((p) => p.id));
+  const groupIds = byOrder(groups.filter((g) => args.groupMatch.has(g.id)).map((g) => g.id));
+  return new Set([...people, ...groupIds].slice(0, GRAPH_TOKENS.labelMatchFirst));
 }
 
 /**
- * 人のノード（data の hop を持つもの。輪の目安は除く）とピアグループのノードに、今の拡大率で隠すクラスを付け外しする。
- * グループの名前は長いものが多く人の名前とぶつかりやすいので、2次・3次と同じ扱いにする（graph-style.md §6.2）。
- * isLabelHidden には例外を足さない（hop を持たないものを hop 0 と取り違えないため）
+ * 名前の間引きの入力を作る（§13.4・§13.5）。1つの点が2つ以上の段に当たる時は一番小さい段にする。
+ * groupPositions（§14.2 の 2）と applyLabelPlacement の両方がこの関数を使い、段・順・箱を食い違わせない
  */
-export function applyLabelVisibility(cy: Core, ringScale: number): LabelVisibility {
-  const vis = labelVisibility(ringScale, cy.zoom());
-  cy.batch(() => {
-    cy.nodes('[hop]').forEach((node) => {
-      node.toggleClass(LABEL_HIDDEN_CLASS, isLabelHidden(node.data('hop') as Hop, vis));
+export function toLabelItems(
+  persons: readonly LabelPerson[],
+  groups: readonly LabelGroup[],
+  args: LabelPlacementArgs,
+): LabelItem[] {
+  const matchIndex = new Map(args.matchOrder.map((id, i) => [id, i] as const));
+  const first = firstMatches(persons, groups, args, matchIndex);
+  const personRank = degreeRank(persons);
+  const groupRank = new Map(
+    groups
+      .map((g, i) => ({ id: g.id, room: g.labelRoom, degree: Number.isFinite(g.degree) ? g.degree : 0, i }))
+      // 場所を取ったグループを先に（§13.4 の段5）
+      .sort((a, b) => Number(b.room) - Number(a.room) || b.degree - a.degree || a.i - b.i)
+      .map((x, k) => [x.id, k] as const),
+  );
+  const items: LabelItem[] = [];
+  for (const p of persons) {
+    const isSelf = p.id === args.selfId;
+    const isCenter = p.id === args.centerId;
+    const isMatch = !isSelf && args.peerMatch.has(p.id);
+    let tier: LabelTier;
+    let order = personRank.get(p.id) ?? 0;
+    if (p.id === args.selectedId) tier = 0;
+    else if (isSelf) tier = 1;
+    else if (isCenter) tier = 2;
+    else if (isMatch && first.has(p.id)) {
+      tier = 3;
+      order = matchIndex.get(p.id) ?? args.matchOrder.length;
+    } else tier = p.hop <= 1 ? 4 : p.hop === 2 ? 6 : 7;
+    // 6つ目からの候補は候補でない時と同じ段・順にし、黄色の輪（halo）だけ残す
+    items.push({
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      size: p.size,
+      label: p.label,
+      tier,
+      order,
+      halo: isMatch,
+      inner: isSelf || isCenter || p.hop === 1,
+      // 奥の帯の人。名前が出なかった段3 の点を外側の点にするかに使う（§13.4 の (ii)・§13.5）
+      back: !isSelf && !isCenter && p.hop >= 2,
     });
-    cy.nodes('[?isGroup]').forEach((node) => {
-      // 名前の場所を取れなかったグループ（labelRoom が false）は、拡大しても選ぶまで出さない（§6.2。サイクル2）
-      node.toggleClass(LABEL_HIDDEN_CLASS, !vis.sub || node.data('labelRoom') !== true);
+  }
+  for (const g of groups) {
+    const isMatch = args.groupMatch.has(g.id);
+    let tier: LabelTier = 5;
+    let order = groupRank.get(g.id) ?? 0;
+    if (g.id === args.selectedId) tier = 0;
+    else if (isMatch && first.has(g.id)) {
+      tier = 3;
+      order = GROUP_MATCH_OFFSET + (matchIndex.get(g.id) ?? args.matchOrder.length);
+    }
+    items.push({
+      id: g.id,
+      x: g.x,
+      y: g.y,
+      size: g.size,
+      label: g.label,
+      tier,
+      order,
+      halo: isMatch,
+      inner: false,
+      back: false,
     });
+  }
+  return items;
+}
+
+/** 前に当てた引数（applyLabelScale が拡大のたびに使い回す） */
+const ARGS_SCRATCH = '_scbLabelArgs';
+
+function isGroupNode(n: NodeSingular): boolean {
+  return n.data('isGroup') === true;
+}
+
+/**
+ * 図の点から段を決めて名前の出し方を当てる（§13.5）。hidden → label-hidden、above → label-above、below → どちらも外す。
+ * 前の結果と同じクラスは付け外ししない（ピンチの間に何度も描き直さない）
+ */
+export function applyLabelPlacement(cy: Core, args: LabelPlacementArgs): void {
+  cy.scratch(ARGS_SCRATCH, args);
+  const persons: LabelPerson[] = [];
+  const groups: LabelGroup[] = [];
+  cy.nodes().forEach((n) => {
+    if (n.hasClass('ring-guide')) return;
+    const pos = n.position();
+    const base = { id: n.id(), x: pos.x, y: pos.y, size: Number(n.data('size')), label: String(n.data('label') ?? '') };
+    const degree = Number(n.data('degree') ?? 0);
+    if (isGroupNode(n)) groups.push({ ...base, degree, labelRoom: n.data('labelRoom') === true });
+    else if (n.data('hop') !== undefined) persons.push({ ...base, degree, hop: Number(n.data('hop')) });
   });
-  return vis;
+  const result = placeLabels(toLabelItems(persons, groups, args), cy.zoom());
+  cy.batch(() => {
+    for (const [id, side] of result) applySide(cy.getElementById(id), side);
+  });
+}
+
+function applySide(node: NodeSingular, side: LabelSide): void {
+  const hidden = side === 'hidden';
+  const above = side === 'above';
+  if (node.hasClass(LABEL_HIDDEN_CLASS) !== hidden) node.toggleClass(LABEL_HIDDEN_CLASS, hidden);
+  if (node.hasClass(LABEL_ABOVE_CLASS) !== above) node.toggleClass(LABEL_ABOVE_CLASS, above);
+}
+
+/**
+ * 拡大率が変わった時の当て直し（§13.2）。名前の大きさ（拡大率の関数）を当て直し、前の引数で名前の出し方を決め直す。
+ * 図は作り直さない（S2-4-22）
+ */
+export function applyLabelScale(cy: Core): void {
+  cy.style().update();
+  const args = cy.scratch(ARGS_SCRATCH) as LabelPlacementArgs | undefined;
+  if (args) applyLabelPlacement(cy, args);
 }

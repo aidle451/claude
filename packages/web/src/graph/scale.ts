@@ -33,3 +33,20 @@ export function viewportFor(
 ): { zoom: number; pan: { x: number; y: number } } {
   return { zoom: scale.zoom, pan: { x: width / 2, y: height / 2 } };
 }
+
+/**
+ * 今の図を作った時の縮尺と新しい縮尺の差が、作り直さずに大きさだけ合わせてよい範囲か（graph-style.md §15.3）。
+ * 横・縦の縮尺と拡大率の差がどれも --graph-rescale-threshold 以下なら true
+ */
+export function closeScale(a: GraphScale, b: GraphScale, threshold = GRAPH_TOKENS.rescaleThreshold): boolean {
+  return (
+    Math.abs(a.ringX - b.ringX) <= threshold &&
+    Math.abs(a.ringY - b.ringY) <= threshold &&
+    Math.abs(a.zoom - b.zoom) <= threshold
+  );
+}
+
+/** 2つの縮尺がまったく同じか（「全体を表示」で作り直すかの判定。§15.3） */
+export function sameScale(a: GraphScale, b: GraphScale): boolean {
+  return a.ringX === b.ringX && a.ringY === b.ringY && a.node === b.node && a.zoom === b.zoom;
+}

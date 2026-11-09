@@ -43,10 +43,26 @@ export function summaryTitle(center: Center, selfId: string): string {
 }
 
 /** キャンバスの読み上げ名。図にピアグループがいる時だけ最後の文を替える（graph.md §2.3） */
-export function canvasLabel(center: Center, selfId: string, groupCount = 0): string {
+export function canvasLabel(center: Center, selfId: string, groupCount = 0, withMatch = false): string {
   const who = center.id === selfId ? `あなた（${center.name}）` : `${center.name}さん`;
-  const list = groupCount > 0 ? `図の人とピアグループ（${groupCount}個）は` : '図の人は';
-  return `つながりの図。中心は${who}。${list}下の一覧からも選べます。`;
+  // 一覧は PC では左・スマホでは図の上にあり、PC では左をたたむこともあるので、向きの言葉を使わず、
+  // 読み上げの順の「この図より前」と、たたんでも残る領域の名前「探す・一覧」と一覧の名前で言う（graph.md §2.3）
+  const [shown, summary] =
+    groupCount > 0
+      ? [`図の人とピアグループ（${groupCount}個）`, '図の人とピアグループを一覧で選ぶ']
+      : ['図の人', '図の人を一覧で選ぶ'];
+  // 探した結果がある時だけ候補の見せ方を足す（数は凡例と一覧で読める。graph.md §9.6）
+  const matchNote = withMatch ? '探した候補は黄色の輪で示しています。' : '';
+  return `つながりの図。中心は${who}。${shown}は、この図より前の「探す・一覧」にある「${summary}」からも選べます。${matchNote}`;
+}
+
+/**
+ * 凡例の探した候補の項目（graph-style.md §12.4・graph.md §9.6）。図にいる候補の人とグループの数で、0 の方は書かない
+ */
+export function matchLegendText(peers: number, groups: number): string {
+  if (peers === 0 && groups === 0) return '探した候補は、今の図にはいません';
+  const parts = [peers > 0 ? `${peers}人` : '', groups > 0 ? `${groups}個` : ''].filter((p) => p !== '');
+  return `黄色の輪: 探した候補（図に ${parts.join('・')}）`;
 }
 
 /** 線が1本も無い（中心だけ）の図か */
@@ -114,6 +130,8 @@ export function legendItems(
   groupCount = 0,
   /** 図の接続の線の数（groupConnections と groupGroupConnections の合計。Sprint 3） */
   connectionCount = 0,
+  /** 探した候補の項目の文（matchLegendText。探した結果が無い時は null。graph.md §9.6） */
+  matchText: string | null = null,
 ): { key: string; text: string }[] {
   const shown = phase === 'ok' || phase === 'refreshing';
   const withGroups = shown && groupCount > 0;
@@ -126,7 +144,8 @@ export function legendItems(
     // 補足は PC・スマホとも項目として出し、PC では CSS で隠す（PC は一覧に同じ説明がある。graph.md §2.5）
     items.push(
       { key: 'group', text: '四角: ピアグループ' },
-      { key: 'group-note', text: '四角は輪には数えません（置き場所は近さを表しません）' },
+      // 3周目の内側のメンバーの近くに置くので「置き場所は近さを表しません」は合わない（graph-style.md §14.6。FB2-7）
+      { key: 'group-note', text: '四角は輪には数えません（メンバーの近くに置きます）' },
     );
   }
   items.push({ key: 'edge', text: '線の太さ: 似ている度の高さ' });
@@ -142,6 +161,8 @@ export function legendItems(
     );
   }
   if (!centerIsSelf) items.push({ key: 'center', text: '真ん中の濃い灰色の円: 中心の人' });
+  // 読み込み中（中心の切り替え）・図のエラーの時は出さない。静かな取り直しの間は前の図の文のまま（graph.md §9.6）
+  if (shown && matchText !== null) items.push({ key: 'match', text: matchText });
   if (withGroups) items.push({ key: 'membership', text: '点線: メンバー' });
   if (shown && connectionCount > 0) items.push({ key: 'group-connection', text: '四角への実線: 接続' });
   return items;

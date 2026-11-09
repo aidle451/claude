@@ -18,8 +18,22 @@ export type GraphNodeData = {
   z: number;
 };
 
-/** 人の重なり順の基準。中心（y = 0）がこの値になり、y が ±380 以内なので 620〜1380 に収まる */
+/** 2次・3次の人の重なり順の基準（奥の帯）。y = 0 がこの値になり、y が ±380 以内なので 620〜1380 に収まる */
 export const PERSON_Z_BASE = 1000;
+
+/** 手前の帯（自分・中心・1次の人とピアグループ）の基準・縮める割合・端（graph-style.md §7 の「2つの帯」） */
+const FRONT_Z_BASE = 1680;
+const FRONT_Z_RATE = 0.7;
+const FRONT_Z_MIN = 1400;
+const FRONT_Z_MAX = 1960;
+
+/**
+ * 手前の帯の重なり順。1次とグループの名前は 2次・3次の円の上に重ねて出すことがあるので（§13.4 の段4・段5）、
+ * 2次・3次の人より後に描く。帯の中は上にある物ほど手前。帯の外（3周目の外のグループ）は端にそろえる
+ */
+export function frontZ(y: number): number {
+  return Math.min(FRONT_Z_MAX, Math.max(FRONT_Z_MIN, FRONT_Z_BASE - Math.round(FRONT_Z_RATE * y)));
+}
 
 export type GraphEdgeData = {
   id: string;
@@ -61,7 +75,8 @@ export function toGraphElements(network: GraphSource, selfId: string, scale: Gra
         isSelf,
         isCenter,
         size: nodeSize(n.degree, isCenter, scale.node),
-        z: PERSON_Z_BASE - Math.round(position.y),
+        // 自分・中心・1次は手前の帯、2次・3次は奥の帯（hop と位置だけで決め、候補・選択では変えない）
+        z: isSelf || isCenter || n.hop <= 1 ? frontZ(position.y) : PERSON_Z_BASE - Math.round(position.y),
       },
       position,
     };

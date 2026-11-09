@@ -50,9 +50,13 @@ export function detailStatus(): HTMLElement {
   return el;
 }
 
-/** 「図の人を一覧で選ぶ」（graph.md §2.6） */
+/**
+ * 「図の人を一覧で選ぶ」（graph.md §2.6）。
+ * Sprint 4 で一覧はグラフのペインから左のペイン「探す・一覧」へ移る（graph.md §9.1・search.md §1.1。FB3-2）ので、
+ * 置き場所によらず文書の中から探す（読み替え。sprint-4.md の読み替えの表「図の一覧は PC で左のペイン」）
+ */
 export function peopleList(): HTMLDetailsElement {
-  const el = graphPane().querySelector<HTMLDetailsElement>('details.graph-people');
+  const el = document.querySelector<HTMLDetailsElement>('details.graph-people');
   if (!el) throw new Error('details.graph-people がありません');
   return el;
 }

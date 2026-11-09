@@ -373,7 +373,7 @@ describe('注目の線と選択中の行の説明（graph.md §8.6。UR3-1-24）
     await waitFor(() => expect(focusHintText()).toBe('濃い線は、あなたのつながりです'));
   });
 
-  it('UR3-1: PC の選択中の行には title で全文が入る（見た目は1行で「…」で切れる。graph.md §8.6）（UR3-1-24）', async () => {
+  it('UR3-1: PC の選択中の行には title で全文が入る（見た目は2行までで、超える時は2行目の終わりが「…」。graph.md §9.4。UR3-1-30 (4) を T4-3-20 で読み替え）（UR3-1-24）', async () => {
     installWithConnections();
     await openMain();
     await selectGroupFromList(GROUP_NAME.bousai);
@@ -491,7 +491,9 @@ describe('脈打つ動きの始め方・止め方（graph-style.md §11.3・§11
     expect(pulsedOnSelf).toBe(true);
   });
 
-  it('UR3-1: 同じ注目の点のまま図を静かに取り直しても（お知らせで承認した後）is-pulse は付かない。新しい線にも is-focus-edge は付く（UR3-1-23）', async () => {
+  // Sprint 4 で読み替え（sprint-4.md の読み替えの表 UR3-1-23。FB3-1-20・graph-style.md §15.1）: 自分の操作による取り直しで
+  // 注目の線の組が増えた時は脈打つ。ここは注目が自分のまま自分と佐藤 花子の線が増えるので、付かない → 付く に替えた
+  it('UR3-1: 同じ注目の点のまま図を静かに取り直して（お知らせで承認した後）注目の線の組が増えた時は is-pulse が付く。新しい線にも is-focus-edge は付く（UR3-1-23 を FB3-1-20 で読み替え）', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = installWithConnections();
     api.on(
@@ -528,7 +530,7 @@ describe('脈打つ動きの始め方・止め方（graph-style.md §11.3・§11
     fireEvent.click(within(await findNotice(noticeId(1))).getByRole('button', { name: '承認する' }));
     await waitFor(() => expect(latestCy().getElementById(`${a}__${b}`).length).toBe(1));
     await waitFor(() => expect(latestCy().getElementById(`${a}__${b}`).hasClass('is-focus-edge')).toBe(true));
-    expect(await pulseSeenWithin(5_000)).toBe(false);
+    expect(await pulseSeenWithin(5_000)).toBe(true);
   });
 
   it('UR3-1: 中心の切り替えがエラーになった後に「自分を中心に戻す」で同じ点が注目に戻った時は「変わった」とみなして脈打ちを始める（デザインレビュー C1 指摘6）（UR3-1-23）', async () => {

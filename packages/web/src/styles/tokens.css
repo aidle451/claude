@@ -23,6 +23,15 @@
  *       同日のユーザー要望で、注目の線（--color-graph-highlight・--color-graph-dim・--graph-highlight-*）を追加（§11）
  *       Sprint 3 サイクル1 デザインレビューの修正で、--graph-group-min を 36px → 30px、--graph-group-max を 64px → 48px に
  *       変更（置き場所の計算の結果。graph-style.md §10.1.1。四角の大きさを多さで描く決定はそのまま）
+ *       Sprint 4 サイクル1 デザインで、PC の3ペインの幅を画面の幅に合わせて縮むように変え（--pane-left-width・
+ *       --pane-right-width を clamp() に）、左をたたんだ帯の幅（--pane-rail-width）、探すの札の色（--color-badge-action-*）、
+ *       目的の行数（--search-purpose-lines）、候補の黄色の輪（--graph-match-halo・--graph-match-outline）、名前の間引き
+ *       （--graph-label-clearance）、グループの置き方（--graph-group-reach）、作り直さない大きさの差（--graph-rescale-threshold）
+ *       を追加（「Sprint 4 で追加」と書いた行。docs/design/ui/README.md「Sprint 4 で決めたこと」、search.md、graph-style.md §12〜§15）
+ *       Sprint 4 サイクル1 の図の見直し（ユーザー決定 2026-11-02）で、グループの四角と2次・3次の円の本体の間
+ *       （--graph-group-body-gap）を追加（graph-style.md §14.1 の 6・§14.2 の 3）
+ *       Sprint 4 サイクル2（総合レビュー C1 の R2。ユーザー決定 2026-11-02）で、名前を先に置く候補の数
+ *       （--graph-label-match-first）を追加（graph-style.md §13.4）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -81,12 +90,14 @@
   --color-self-bg: #fff7ed;         /* 自分の行・カードの薄い背景。--color-self-strong の文字と 4.9:1 */
 
   /* ===== 色: 検索候補の強調（黄） ===== */
-  --color-match: #facc15;           /* 候補ノードの塗り。--color-text の文字と 9.6:1。白との差が小さいので図形には必ず --color-match-strong の枠を付ける */
-  --color-match-strong: #a16207;    /* 候補ノードの枠・強調の文字。白に対して 4.9:1 */
-  --color-match-bg: #fef9c3;        /* 候補リストで強調する行の背景。--color-text の文字と 13.7:1。
-                                       注意（サイクル3）: --color-interface-skill-bg と同じ値。強調した行の中に技術の
-                                       インターフェースを置くと背景に溶けるので、候補リストを作る Sprint 4 で行の強調の仕方
-                                       （左の線など）か枠を決める（docs/design/ui/README.md「サイクル3で決めたこと」C3-3） */
+  /* Sprint 4 で使い方を決めた（graph-style.md §12）: 図の候補は塗りを変えず「黄色の輪」（濃い黄の細い線＋黄色の帯）。
+     3つとも図に渡す値なので照合テストの対象（var() を使わない） */
+  --color-match: #facc15;           /* 候補の点のまわりの黄色の帯（underlay）。白に対して 1.5:1 のため、形の見分けは
+                                       --color-match-strong の細い線が担う（帯に対して 3.2:1）。--color-text の文字と 9.6:1 */
+  --color-match-strong: #a16207;    /* 候補の点の濃い黄の細い線（outline）・候補の名前の枠。白に対して 4.9:1 */
+  --color-match-bg: #fef9c3;        /* 図の候補の名前の背景（--color-node-label の文字と 13.7:1）。
+                                       --color-interface-skill-bg と同じ値。Sprint 4 の答え（README C3-3）: 探すの一覧の行は
+                                       黄で強調しない（どの行も候補のため）。この値は図の名前の背景にだけ使う */
 
   /* ===== 色: 選択・強調の面（Sprint 1 で追加） ===== */
   --color-selected-bg: #dbeafe;     /* 一覧で選択中の行の背景。--color-text 12.0:1、--color-text-sub 6.2:1、--color-focus の枠 4.2:1 */
@@ -139,6 +150,11 @@
   --color-unread-accent: #1e3a8a;   /* 未読のお知らせの左の線・「未読」の印の背景（白文字 10.4:1）。白に対して 10.4:1 */
   --color-count-badge-bg: #ffffff;  /* ヘッダーの「お知らせ」の件数のバッジ（主色の上の図形。--color-primary に対して 10.4:1） */
   --color-count-badge-fg: #1e3a8a;  /* 件数のバッジの数字。--color-count-badge-bg に対して 10.4:1 */
+
+  /* ===== 色: 探すの一覧の札（Sprint 4 で追加。docs/design/ui/search.md §3.4） ===== */
+  --color-badge-action-bg: #1e3a8a; /* 返事ができる札（「申請が届いています」「誘われています」）の背景。白に対して 10.4:1 */
+  --color-badge-action-fg: #ffffff; /* 上の札の文字。--color-badge-action-bg に対して 10.4:1。
+                                       待つだけの札（「申請中」など）は枠 --color-border-strong・文字 --color-text で描く */
 
   /* ===== 色: グラフ（Sprint 1 以降。深さ=1次・2次・3次の濃淡、線） ===== */
   /* 色だけに頼らない: 何次かは詳細ペインと候補リストに文字でも出す */
@@ -220,8 +236,12 @@
   --focus-ring-offset: 2px;         /* フォーカス枠と部品の間（Sprint 1 で追加） */
   --header-height: 56px;            /* ヘッダーの最小の高さ（上下の余白を含む）。min-height で使い、height で固定しない（折り返し・文字の拡大で伸びる） */
   --bottom-tab-height: 56px;        /* スマホの下タブ。下端の安全領域 env(safe-area-inset-bottom) を足して使う */
-  --pane-left-width: 320px;         /* PC 左「探す」 */
-  --pane-right-width: 360px;        /* PC 右「詳細」 */
+  /* Sprint 4 で変更: PC の3ペインの幅を画面の幅に合わせて縮める（1024 で 272／304、1280 で 320／約 358、
+     1440 以上で 320／360）。固定幅のままだと 1024 でグラフのペインが 344px しか残らない（search.md §1.3） */
+  --pane-left-width: clamp(272px, 25vw, 320px); /* PC 左「探す・一覧」 */
+  --pane-right-width: clamp(304px, 28vw, 360px); /* PC 右「詳細」 */
+  --pane-rail-width: 44px;          /* Sprint 4 で追加: PC で左のペインをたたんだ時の帯の幅（「開く」のボタン 44×44 が入る） */
+  --search-purpose-lines: 2;        /* Sprint 4 で追加: 探すの一覧のピアグループの行で、目的を出す行数（単位なし。line-clamp） */
   --content-max-width: 480px;       /* Sprint 0 の接続状態カードの最大幅 */
   --status-min-height: 56px;        /* 状態表示の最小の高さ（上下の余白を含む。--header-height とは別の意味。高さはそろえない） */
   --status-accent-width: 4px;       /* 状態表示の左の線の太さ */
@@ -286,7 +306,9 @@
                                        最大の円の直径 32 を上回る最小の値。スマホ 390×844 の縦の縮尺 0.395 はこれ以上で、拡大率 1） */
   --graph-node-scale-min: 0.5;      /* 円・線の縮尺の下限（単位なし）。円が小さくなりすぎないように */
   --graph-label-sub-scale: 0.44;    /* 2次・3次の名前を出す境目（単位なし）。縦の縮尺×拡大率 がこれ以上の時に出す
-                                       （アプリが判定。graph-style.md §6.1。楕円にした後も、狭い方の縦の縮尺で判定する） */
+                                       （アプリが判定。graph-style.md §6.1。楕円にした後も、狭い方の縦の縮尺で判定する）
+                                       Sprint 4 から名前の出し分けは §13 の間引きに替わり、この値は使わない。照合テストから
+                                       外して消すかは developer が実装の時に決める（値は変えない） */
   /* Sprint 1 で追加: ノードの名前（ノードの下、白の文字背景）。R2 で大きさと隠す境目を変更 */
   --graph-label-size: 12px;         /* 拡大率 1 の時の画面の大きさ（縮尺をかけない） */
   --graph-label-gap: 4px;           /* ノードと名前の間 */
@@ -297,7 +319,9 @@
                                        サイクル1 不具合1の修正で --graph-label-min-zoomed（6px、Cytoscape.js の
                                        min-zoomed-font-size 用）から置き換え。名前の出し分けはアプリが拡大率から
                                        決めてクラスを付け外しし、画素比によらない（graph-style.md §6.1）。
-                                       選択中の人は隠さない。2次・3次の境目は --graph-label-sub-scale */
+                                       選択中の人は隠さない。2次・3次の境目は --graph-label-sub-scale
+                                       Sprint 4 から（graph-style.md §13.4）: これ未満では選んでいる点の名前だけを出す。
+                                       これ以上では自分・中心の名前も必ず出し、ほかは重ならない名前だけを出す */
   /* Sprint 1 で追加: 枠の太さ */
   --graph-selected-border: 3px;     /* 選択中の内側の枠（--color-graph-selected-inner） */
   --graph-selected-outline: 3px;    /* 選択中の外側の枠（--color-graph-selected-outer） */
@@ -325,6 +349,23 @@
   --graph-highlight-pulse-ms: 1500;   /* 脈打つ1回の長さ（ミリ秒。単位なし）。1秒あたり 0.67回で、1秒に3回を下回る */
   --graph-highlight-pulse-count: 3;   /* 脈打つ回数。回数 × 長さを 5000 未満にする（自動で動くのを5秒より前に止める）。
                                          動きを減らす設定では脈打たない（アプリが matchMedia で読む） */
+  /* Sprint 4 で追加: 探した候補の黄色の輪（graph-style.md §12）。照合テストの対象（var() を使わない） */
+  --graph-match-halo: 7px;            /* 黄色の帯（underlay）が点の外へ出る幅（グラフの座標。縮尺をかけない）。
+                                         選択の外側の枠 3 より広いので、選んだ候補でも帯が 4 見える */
+  --graph-match-outline: 2px;         /* 候補の点の濃い黄の細い線（outline）の幅。選んだ時は選択の枠 3 に替わる */
+  /* Sprint 4 で追加: 名前の間引き（graph-style.md §13）。名前は拡大率によらず画面で --graph-label-size の大きさ */
+  --graph-label-clearance: 2px;       /* 名前どうし・名前と点の間に最低限あける間（画面の px。拡大率で割ってグラフの座標にする） */
+  --graph-label-match-first: 5;       /* Sprint 4 サイクル2（ユーザー決定 2026-11-02）: 名前を先に置く候補（段3）の数（単位なし）。
+                                         図にいる候補を探した順（人 → グループ）に数えた先頭のこの数だけ。6つ目からは黄色の輪のまま、
+                                         名前は候補でない時の段に置く（graph-style.md §13.4）。照合テストの対象（GRAPH_TOKENS.labelMatchFirst） */
+  /* Sprint 4 で追加: ピアグループの置き方（graph-style.md §14） */
+  --graph-group-reach: 96px;          /* 四角を目標（メンバーの位置の平均）から置いてよい距離の上限（グラフの座標。縮尺をかけない）。
+                                         近くに空きが無い時だけ超える。所属の点線が長すぎないように */
+  --graph-group-body-gap: 2px;        /* Sprint 4 の図の見直し（ユーザー決定 2026-11-02）: ピアグループの四角の本体と、2次・3次の人の円の
+                                         本体の間に最低限あける間（グラフの座標。縮尺をかけない）。2次・3次の円とは選択の枠の分の余白
+                                         どうしが重なってよい（graph-style.md §14.1 の 6・§14.2 の 3）。足りない時は 0 にする（§14.5） */
+  /* Sprint 4 で追加: キャンバスの大きさが変わった時（graph-style.md §15.3） */
+  --graph-rescale-threshold: 0.05;    /* 横・縦の縮尺と拡大率の差がどれもこれ以下なら、図を作り直さず大きさだけ合わせる（単位なし） */
 
   /* ===== 重なり順 ===== */
   --z-header: 100;

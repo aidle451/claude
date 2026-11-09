@@ -1,32 +1,39 @@
-// メイン画面の本文（graph.md §1）。PC は グラフ｜詳細 の2ペイン、スマホはグラフの下に詳細を縦に並べる。
-// 選択・詳細・インターフェースの一覧・誘える人の一覧・お知らせの作り直しの番号をここで持ち、2つのペインへ配る。
-// 図の状態は useNetworkGraph、詳細のペインの表示と読み上げは usePaneView（pane. で読む）、作るの送信と確かめは
-// useGroupCreate（create. で読む）、30秒ごとの件数の取り直しは useUnreadPolling に分けた。
-// 「つながる」の欄・接続の申請の一覧が詳細を作り直す・静かに取り直す口（peerConnect・groupConnect）もここで作る
-import type { InterfaceItem, Me, PeerDetail, PeerGroupDetail, PeerSummary } from '@scb/shared';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { isUnauthorized } from '../api/client';
-import { fetchInterfaces, fetchPeerGroup, inviteToGroup } from '../api/groups';
-import { fetchPeerDetail, fetchPeers } from '../api/peers';
-import { fetchMe } from '../api/session';
+// メイン画面の本文（graph.md §1・§9.1、search.md §1）。PC は 探す・一覧｜グラフ｜詳細 の3ペイン、
+// スマホは 探す・一覧 → グラフ → 詳細 の順に縦に並べる。
+// この部品は3つのペインを並べて hook をつなぐだけにする（T4-1 の B1）。状態は次の hook に分けた:
+//   useNetworkGraph（図）・useSelectionDetail（選択と詳細）・useSearch（相手を探す）・useSharedLists（インターフェースとピアの一覧）・
+//   useDetailConnect（申請・承認の成功の後の口）・usePaneView（詳細のペインの表示と読み上げ）・useGroupCreate（作る）・
+//   useUnreadPolling（30秒ごとの件数）
+import type { Me, PeerGroupDetail } from '@scb/shared';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { inviteToGroup } from '../api/groups';
 import { useIsPc } from '../hooks/useIsPc';
 import { useRequestTracker } from '../hooks/useRequestTracker';
 import { useUnreadPolling } from '../hooks/useUnreadPolling';
-import { LOADING, type LoadState, RETRY_HINT, isGroupNotFound, isPeerNotFound, toErrorLoad } from '../load-state';
+import { RETRY_HINT, isGroupNotFound, isPeerNotFound } from '../load-state';
 import { createdElsewhereMessage, notCreatedElsewhereMessage } from '../peer-group/submit-result';
+import { matchCountsIn } from '../search/view';
 import type { ApiGuard } from './api-guard';
 import { DetailPane, type PaneStatus } from './DetailPane';
 import { focusDetailTitle } from './focus-targets';
+import { type MatchSets, NO_MATCH } from './GraphCanvas';
 import { GraphPane } from './GraphPane';
 import { GroupCreateView } from './GroupCreateView';
-import { type GroupConnectProps, GroupDetailView, groupShownMessage } from './GroupDetailView';
+import { GroupDetailView, groupShownMessage } from './GroupDetailView';
 import type { NoticeOpenTarget } from './NoticeItem';
 import { type NoticesPoll, NoticesView } from './NoticesView';
 import { type DetailState, type PaneView, type Selection, emptySelectionText, paneTitle } from './pane';
-import { type PeerConnectProps, PeerDetailView, peerShownMessage } from './PeerDetailView';
+import { PeerDetailView, peerShownMessage } from './PeerDetailView';
+import { PeopleList } from './PeopleList';
+import { SearchPanel } from './SearchPanel';
+import { SidePane } from './SidePane';
+import { useDetailConnect } from './useDetailConnect';
 import { useGroupCreate } from './useGroupCreate';
 import { useNetworkGraph } from './useNetworkGraph';
 import { usePaneView } from './usePaneView';
+import { useSearch } from './useSearch';
+import { useSelectionDetail } from './useSelectionDetail';
+import { useSharedLists } from './useSharedLists';
 
 export type { ApiGuard } from './api-guard';
 
@@ -47,37 +54,59 @@ const MISSING_GROUP_HINT = 'このピアグループは見つかりませんで�
 export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
   const selfId = me.peer.id;
   const isPc = useIsPc();
-  const {
-    center,
-    graph,
-    changeCenter,
-    retryNetwork,
-    refreshNetwork,
-    refreshNetworkHoldingPulse,
-    dropPulseHold,
-    beginSelfNetwork,
-  } = useNetworkGraph(guard, {
-    id: selfId,
-    name: me.peer.name,
-  });
+  const layout = isPc ? 'pc' : 'mobile';
+  const { center, graph, changeCenter, retryNetwork, refreshNetwork, dropPulseHold, beginSelfNetwork } =
+    useNetworkGraph(guard, { id: selfId, name: me.peer.name });
   const pane = usePaneView();
-  const [selected, setSelected] = useState<Selection | null>(null);
-  const [detail, setDetail] = useState<DetailState | null>(null);
+  // useCallback の依存に入れる2つだけは取り出す（pane は描画ごとに作り直される入れ物なので、依存にすると関数が毎回替わる）
+  const { clearResult, continueResult } = pane;
+  const details = useSelectionDetail(guard, {
+    onShow: clearResult,
+    // 届いた詳細の文は作るの結果の読み上げの後ろへ続ける（成功の時だけ。peer-group.md §2.6.1 (4)）
+    onArrive: useCallback(
+      (next: DetailState) => {
+        const shown = detailAnnounce(next, selfId);
+        if (shown !== '') continueResult(shown);
+      },
+      [selfId, continueResult],
+    ),
+  });
+  const { selected, detail } = details;
+  const lists = useSharedLists(guard);
+  const search = useSearch(guard);
   // 「お知らせ」を押すたびにお知らせの表示を作り直して取り直す（表示の中の世代もそこで数え直す）
   const [noticesKey, setNoticesKey] = useState(0);
-  // インターフェースの一覧・誘う相手の一覧は、ログインの間アプリの状態に置く（peer-group.md §2.1・§4.2）
-  const [catalog, setCatalog] = useState<LoadState<InterfaceItem[]> | null>(null);
-  const [peers, setPeers] = useState<LoadState<PeerSummary[]> | null>(null);
-  // 誘う相手の一覧の今の状態（読んでいなければ null）。二重に読まない判定に使う（loadPeers）
-  const peersKindRef = useRef<LoadState<PeerSummary[]>['kind'] | null>(null);
-  // 要求ごとに番号を振り、最後に要求したものの応答だけを反映する（先に要求した応答が後から届いても捨てる。S1-3-26・S1-4-11）
-  const detailRequests = useRequestTracker();
-  const catalogRequests = useRequestTracker();
-  const peersRequests = useRequestTracker();
+  // 左のペインの開閉（たたむ・相手を探す・図の一覧）。最初の開閉は画面を出した時の配置で決め、その後は利用者のものを保つ
+  const [sideCollapsed, setSideCollapsed] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(isPc);
+  // 図の一覧の開閉は中心ごとではなくペインの状態として1つ持つ（中心を変えても開いたままにする。graph.md §2.6）
+  const [peopleOpen, setPeopleOpen] = useState(false);
   // 件数の表示は、件数を返す要求（一覧・既読・GET /me）のうち後から始めたものの応答だけを使う（notifications.md §7）
   const countRequests = useRequestTracker();
   // お知らせの一覧を出している時の30秒ごとの取り直しの口（notifications.md §8.5）
   const noticesPollRef = useRef<NoticesPoll | null>(null);
+
+  useEffect(() => () => countRequests.cancel(), [countRequests]);
+
+  /** 件数の要求を1つ始める。戻り値の関数は、その要求がまだ最新の時だけ件数の表示を変える */
+  const beginCount = useCallback(() => {
+    const isCurrent = countRequests.start();
+    return (count: number) => {
+      if (isCurrent()) onUnreadChange?.(count);
+    };
+  }, [countRequests, onUnreadChange]);
+
+  // 30秒ごとに件数を取り直す（notifications.md §8.5。FB2-4-20）
+  useUnreadPolling({ guard, beginCount, pollRef: noticesPollRef });
+
+  const connect = useDetailConnect({
+    guard,
+    detail: details,
+    beginCount,
+    refreshNetwork,
+    refreshSearch: search.refreshIfShown,
+    onOpenGroup: (g) => selectFromPane('group', g.id, g.name),
+  });
 
   const create = useGroupCreate({
     guard,
@@ -90,96 +119,18 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
     beginSelfNetwork,
   });
 
-  // useCallback の依存に入れる2つだけは取り出す（pane は描画ごとに作り直される入れ物なので、依存にすると関数が毎回替わる）
-  const { clearResult, continueResult } = pane;
-
-  /** 詳細の表示を替える。替わったら作るの結果の読み上げは、その詳細の読み上げに置き換える */
-  const showDetail = useCallback(
-    (next: DetailState | null) => {
-      setDetail(next);
-      clearResult();
-    },
-    [clearResult],
-  );
-
-  /**
-   * 詳細が届いた。表示はその詳細に替え、作るの結果の読み上げは消さずに、その後ろへ届いた詳細の文を続ける
-   * （peer-group.md §2.6.1 (4)。ピアとグループで食い違わないよう、続ける処理はこの1か所に置く）。
-   * 読み込みを始めた時（loadSelection）に結果の読み上げは消してあるので、残っているのは読み込み中に入った結果だけ
-   */
-  const applyDetail = useCallback(
-    (next: DetailState) => {
-      setDetail(next);
-      // 続けるのは成功の時だけ（失敗は .status の主文言と補足で読まれる）
-      const shown = detailAnnounce(next, selfId);
-      if (shown !== '') continueResult(shown);
-    },
-    [selfId, continueResult],
-  );
-
-  const requestDetail = useCallback(
-    (sel: Selection) => {
-      const isCurrent = detailRequests.start();
-      if (sel.kind === 'peer') {
-        guard(fetchPeerDetail(sel.id)).then(
-          (data) => {
-            if (isCurrent()) applyDetail({ kind: 'peer', id: sel.id, load: { kind: 'ok', data } });
-          },
-          (err: unknown) => {
-            if (isCurrent() && !isUnauthorized(err)) applyDetail({ kind: 'peer', id: sel.id, load: toErrorLoad(err) });
-          },
-        );
-        return;
-      }
-      guard(fetchPeerGroup(sel.id)).then(
-        (data) => {
-          if (isCurrent()) {
-            applyDetail({ kind: 'group', id: sel.id, load: { kind: 'ok', data }, justCreated: false, at: new Date() });
-          }
-        },
-        (err: unknown) => {
-          if (isCurrent() && !isUnauthorized(err)) {
-            applyDetail({ kind: 'group', id: sel.id, load: toErrorLoad(err), justCreated: false, at: new Date() });
-          }
-        },
-      );
-    },
-    [guard, detailRequests, applyDetail],
-  );
-
-  // 画面を離れた後の応答で状態を書き換えない（図・作るの要求は、それぞれの hook が片付ける）
-  useEffect(
-    () => () => {
-      detailRequests.cancel();
-      catalogRequests.cancel();
-      peersRequests.cancel();
-      countRequests.cancel();
-    },
-    [catalogRequests, countRequests, detailRequests, peersRequests],
-  );
-
-  /** 選んだもの（ピア・ピアグループ）の詳細を読み込み中にして取りに行く */
-  function loadSelection(sel: Selection) {
-    showDetail(
-      sel.kind === 'peer'
-        ? { kind: 'peer', id: sel.id, load: LOADING }
-        : { kind: 'group', id: sel.id, load: LOADING, justCreated: false, at: new Date() },
-    );
-    requestDetail(sel);
-  }
-
   function select(kind: Selection['kind'], id: string, name: string) {
     // 今その詳細を出しているものを選び直しても取り直さない（graph.md §4）。
     // 詳細のペインが作る・お知らせの表示の時だけ、詳細の表示に戻して読み込む
     if (selected?.kind === kind && selected.id === id && pane.view === 'selection') return;
-    // 成立のお知らせの「見る」の取り直しの間にほかの点を選んだら、待っている脈打ちを捨てる（graph.md §8.3）。
+    // 取り直しの間にほかの点を選んだら、待っている脈打ちを捨てる（graph.md §8.3）。
     // 「見る」自身は、この後で待ちを始め直す（openFromNotice）
     dropPulseHold();
     const sel = { kind, id, name };
-    setSelected(sel);
+    details.setSelected(sel);
     pane.setView('selection');
     pane.setPaneAnnounce('');
-    loadSelection(sel);
+    details.loadSelection(sel);
   }
 
   /** ペインの中のボタン（共通の知人・メンバー・「◯◯を見る」）で選んだ。押したボタンが消えるので見出しへ移す */
@@ -190,22 +141,22 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
 
   /**
    * お知らせの「見る」。成立のお知らせなら、選ぶ動きに加えて今の中心のまま図を静かに取り直し、
-   * 脈打ちはその成功の後に作り直した図で始める（ユーザー決定 2026-10-28。graph.md §8.3、notifications.md §8.1）
+   * 脈打ちはその成功の後に作り直した図で決める（graph.md §8.3、graph-style.md §15.1）
    */
   function openFromNotice(kind: Selection['kind'], target: NoticeOpenTarget) {
     selectFromPane(kind, target.id, target.name);
-    if (target.redrawGraph) refreshNetworkHoldingPulse();
+    if (target.redrawGraph) refreshNetwork();
   }
 
   function retryDetail() {
     if (!selected) return;
     focusDetailTitle();
-    loadSelection(selected);
+    details.loadSelection(selected);
   }
 
   /** 作る・お知らせの表示に替える。読み込み中の詳細の応答は捨てる（detail-pane.md §0） */
   function switchView(next: Exclude<PaneView, 'selection'>) {
-    detailRequests.cancel();
+    details.cancelDetail();
     pane.setView(next);
     pane.setPaneAnnounce('');
     focusDetailTitle();
@@ -215,55 +166,20 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
   function backToSelection() {
     pane.setView('selection');
     pane.setPaneAnnounce('');
-    if (selected) loadSelection(selected);
-    else showDetail(null);
+    if (selected) details.loadSelection(selected);
+    else details.showDetail(null);
     focusDetailTitle();
-  }
-
-  function loadCatalog() {
-    const isCurrent = catalogRequests.start();
-    setCatalog(LOADING);
-    guard(fetchInterfaces()).then(
-      (res) => {
-        if (isCurrent()) setCatalog({ kind: 'ok', data: res.interfaces });
-      },
-      (err: unknown) => {
-        if (isCurrent() && !isUnauthorized(err)) setCatalog(toErrorLoad(err));
-      },
-    );
   }
 
   function openCreate() {
     switchView('create');
     // ログインの間は一度読めたら持ち続け、失敗した時だけ読み直す（peer-group.md §2.1）
-    if (catalog === null || catalog.kind === 'error') loadCatalog();
+    lists.loadCatalog();
   }
 
   function openNotices() {
     setNoticesKey((k) => k + 1);
     switchView('notifications');
-  }
-
-  function loadPeers() {
-    // 守りは state ではなく ref で見る。作った直後は同じ描画の中で「開いた時の effect」と <details> の開閉の知らせから
-    // 続けて呼ばれ、state はまだ null のままなので、state で見ると要求が重なる（動作確認 C1 参考4）
-    const kind = peersKindRef.current;
-    if (kind !== null && kind !== 'error') return;
-    const isCurrent = peersRequests.start();
-    updatePeers(LOADING);
-    guard(fetchPeers()).then(
-      (res) => {
-        if (isCurrent()) updatePeers({ kind: 'ok', data: res.peers });
-      },
-      (err: unknown) => {
-        if (isCurrent() && !isUnauthorized(err)) updatePeers(toErrorLoad(err));
-      },
-    );
-  }
-
-  function updatePeers(next: LoadState<PeerSummary[]>) {
-    peersKindRef.current = next.kind;
-    setPeers(next);
   }
 
   /**
@@ -277,97 +193,17 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
       pane.announceResult(createdElsewhereMessage(group.name));
       return;
     }
-    detailRequests.cancel();
-    setSelected({ kind: 'group', id: group.id, name: group.name });
+    details.cancelDetail();
+    details.setSelected({ kind: 'group', id: group.id, name: group.name });
     pane.setView('selection');
     pane.setPaneAnnounce('');
-    showDetail({ kind: 'group', id: group.id, load: { kind: 'ok', data: group }, justCreated: true, at: new Date() });
-  }
-
-  /** 件数の要求を1つ始める。戻り値の関数は、その要求がまだ最新の時だけ件数の表示を変える */
-  const beginCount = useCallback(() => {
-    const isCurrent = countRequests.start();
-    return (count: number) => {
-      if (isCurrent()) onUnreadChange?.(count);
-    };
-  }, [countRequests, onUnreadChange]);
-
-  // 30秒ごとに件数を取り直す（notifications.md §8.5。FB2-4-20）
-  useUnreadPolling({ guard, beginCount, pollRef: noticesPollRef });
-
-  /** 件数を GET /me で取り直す（返事・承認の後。手元で数え直さない）。失敗しても何も出さない */
-  function refreshCount() {
-    const setCount = beginCount();
-    guard<Me>(fetchMe()).then(
-      (fresh) => setCount(fresh.unreadNotificationCount),
-      () => {},
-    );
-  }
-
-  /**
-   * 今出している詳細を、読み込み中を出さずに取り直す（detail-pane.md §9.3）。読み上げは変えない。
-   * 失敗・別のものに替わった時は null（今の詳細を残す）
-   */
-  function refreshPeerDetail(id: string): Promise<PeerDetail | null> {
-    const isCurrent = detailRequests.start();
-    return guard(fetchPeerDetail(id)).then(
-      (data) => {
-        if (!isCurrent()) return null;
-        setDetail((d) => (d?.kind === 'peer' && d.id === id ? { ...d, load: { kind: 'ok', data } } : d));
-        return data;
-      },
-      () => null,
-    );
-  }
-
-  function refreshGroupDetail(id: string): Promise<PeerGroupDetail | null> {
-    const isCurrent = detailRequests.start();
-    return guard(fetchPeerGroup(id)).then(
-      (data) => {
-        if (!isCurrent()) return null;
-        setDetail((d) => (d?.kind === 'group' && d.id === id ? { ...d, load: { kind: 'ok', data } } : d));
-        return data;
-      },
-      () => null,
-    );
-  }
-
-  /** 応答から今の詳細を作り直す（GET し直さない） */
-  function patchPeerDetail(id: string, fn: (peer: PeerDetail) => PeerDetail) {
-    setDetail((d) =>
-      d?.kind === 'peer' && d.id === id && d.load.kind === 'ok'
-        ? { ...d, load: { kind: 'ok', data: fn(d.load.data) } }
-        : d,
-    );
-  }
-
-  function patchGroupDetail(id: string, fn: (group: PeerGroupDetail) => PeerGroupDetail) {
-    setDetail((d) =>
-      d?.kind === 'group' && d.id === id && d.load.kind === 'ok'
-        ? { ...d, load: { kind: 'ok', data: fn(d.load.data) } }
-        : d,
-    );
-  }
-
-  function peerConnect(id: string): PeerConnectProps {
-    return {
-      guard,
-      patch: (fn) => patchPeerDetail(id, fn),
-      refresh: () => refreshPeerDetail(id),
-      onConnected: refreshNetwork,
-      refreshCount,
-    };
-  }
-
-  function groupConnect(id: string): GroupConnectProps {
-    return {
-      guard,
-      patch: (fn) => patchGroupDetail(id, fn),
-      refresh: () => refreshGroupDetail(id),
-      onConnected: refreshNetwork,
-      refreshCount,
-      onOpenGroup: (g) => selectFromPane('group', g.id, g.name),
-    };
+    details.showDetail({
+      kind: 'group',
+      id: group.id,
+      load: { kind: 'ok', data: group },
+      justCreated: true,
+      at: new Date(),
+    });
   }
 
   // ヘッダー（App が描く）から呼ぶ口。毎回の描画で最新の関数に差し替える
@@ -392,14 +228,58 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
         : judged.groups.some((g) => g.id === detail.id)
       : null;
 
+  // 探した候補（graph-style.md §12.3）。自分は除く（S2-2-24）。結果が替わった時だけ作り直し、図の印を付け直す
+  const result = search.result;
+  const match: MatchSets = useMemo(() => {
+    if (result === null) return NO_MATCH;
+    const peers = result.peers.map((p) => p.id).filter((id) => id !== selfId);
+    const groups = result.groups.map((g) => g.id);
+    return { peerIds: new Set(peers), groupIds: new Set(groups), order: [...peers, ...groups] };
+  }, [result, selfId]);
+  const matchCounts = result !== null && network !== null ? matchCountsIn(result, network, selfId) : null;
+  const graphPhase = graph.load.kind;
+  // 図の最初の応答（成功・失敗）が届いたか。一度届いたら戻さない（サブネットの一覧を読み始める合図）
+  const [graphSettled, setGraphSettled] = useState(false);
+  if (!graphSettled && graphPhase !== 'loading') setGraphSettled(true);
+
   return (
-    <main className="main-layout">
+    <main className="main-layout" data-side={sideCollapsed && isPc ? 'collapsed' : undefined}>
+      <SidePane layout={layout} collapsed={sideCollapsed} onCollapsedChange={setSideCollapsed}>
+        <SearchPanel
+          search={search}
+          layout={layout}
+          open={searchOpen}
+          onToggle={setSearchOpen}
+          catalog={lists.catalog}
+          onLoadCatalog={lists.loadCatalog}
+          peers={lists.peers}
+          onLoadPeers={lists.loadPeers}
+          graphSettled={graphSettled}
+          network={network}
+          selectedId={selected?.id ?? null}
+          onSelect={select}
+        />
+        <PeopleList
+          phase={graphPhase}
+          nodes={network?.nodes ?? []}
+          groups={network?.groups ?? []}
+          center={center}
+          selfId={selfId}
+          selectedId={selected?.id ?? null}
+          hasConnections={network ? network.groupConnections.length + network.groupGroupConnections.length > 0 : false}
+          open={peopleOpen}
+          onToggle={setPeopleOpen}
+          onSelect={select}
+        />
+      </SidePane>
       <GraphPane
         selfId={selfId}
         center={center}
         graph={graph}
         selected={selected}
-        layout={isPc ? 'pc' : 'mobile'}
+        layout={layout}
+        match={match}
+        matchCounts={matchCounts}
         detailShown={pane.view === 'selection'}
         onSelect={select}
         onBackToSelf={() => changeCenter({ id: selfId, name: me.peer.name })}
@@ -418,10 +298,10 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
           <GroupCreateView
             draft={create.draft}
             onDraftChange={create.setDraft}
-            catalog={catalog}
+            catalog={lists.catalog}
             onReloadCatalog={() => {
               focusDetailTitle();
-              loadCatalog();
+              lists.reloadCatalog();
             }}
             submitting={create.submitting}
             submitError={create.submitError}
@@ -442,7 +322,8 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
             guard={guard}
             selfId={selfId}
             beginCount={beginCount}
-            onConnected={refreshNetwork}
+            onConnected={connect.onConnected}
+            onRelationChanged={connect.onRelationChanged}
             onOpenGroup={(g) => openFromNotice('group', g)}
             onOpenPeer={(p) => openFromNotice('peer', p)}
             onClose={backToSelection}
@@ -463,7 +344,7 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
             onSelectPeer={(id, name) => selectFromPane('peer', id, name)}
             onViewNetwork={(id, name) => changeCenter({ id, name })}
             onSelectGroup={(id, name) => selectFromPane('group', id, name)}
-            connect={peerConnect(detail.id)}
+            connect={connect.peerConnect(detail.id)}
           />
         )}
         {pane.view === 'selection' && detail?.kind === 'group' && detail.load.kind === 'ok' && (
@@ -476,11 +357,11 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef }: Props) {
             now={detail.at}
             onSelectPeer={(id, name) => selectFromPane('peer', id, name)}
             invite={{
-              peers,
-              onLoadPeers: loadPeers,
+              peers: lists.peers,
+              onLoadPeers: lists.loadPeers,
               onInvite: (groupId, peerId) => guard(inviteToGroup(groupId, peerId)),
             }}
-            connect={groupConnect(detail.id)}
+            connect={connect.groupConnect(detail.id)}
           />
         )}
       </DetailPane>

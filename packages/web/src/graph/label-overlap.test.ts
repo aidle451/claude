@@ -14,7 +14,7 @@ import { SEED_LIKE_CENTER, seedLikeNetwork } from '../test/seed-like-network';
 const LABEL_H = 20;
 const CENTER_LABEL_W = 100;
 
-type Person = { id: string; hop: number; x: number; y: number; r: number; z: number };
+type Person = { id: string; hop: number; x: number; y: number; r: number; z: number; front: boolean };
 
 function people(width: number, height: number, degree: number): Person[] {
   // degree を全員同じにして円の大きさをそろえる（重なりの式の前提）
@@ -30,6 +30,7 @@ function people(width: number, height: number, degree: number): Person[] {
     y: n.position.y,
     r: n.data.size / 2,
     z: (n.data as unknown as { z: number }).z,
+    front: n.data.isSelf || n.data.isCenter || n.data.hop <= 1,
   }));
 }
 
@@ -52,13 +53,19 @@ function overlappingLabels(ps: Person[], w: number, maxHop: number): string[] {
   return pairs;
 }
 
-/** 名前の箱に、その人より手前に描かれる（z が大きいか同じ）人の円がかかる組。手前の円は名前を隠す */
+/**
+ * 名前の箱に、その人より手前に描かれる（z が大きいか同じ）人の円がかかる組。手前の円は名前を隠す。
+ * Sprint 4 の図の見直し（ユーザー決定 2026-11-02。graph-style.md §7 の「2つの帯」）で、自分・中心・1次の人は 2次・3次の人より
+ * いつも手前に描く。2次・3次の名前（段6・7）は名前の間引きでどの点にもかからない所にしか出ない（§13.6。label-place.test.ts の (1)）ので、
+ * 2次・3次の名前と手前の帯（自分・中心・1次）の円の組は数えない（その名前は出ないので隠れない）
+ */
 function labelsCoveredByFrontCircles(ps: Person[], w: number, maxHop: number): string[] {
   const found: string[] = [];
   for (const a of ps.filter((p) => p.hop <= maxHop)) {
     const box = labelBox(a, w);
     for (const b of ps) {
       if (a === b || b.z < a.z) continue;
+      if (!a.front && b.front) continue;
       const cx = Math.max(box.x - box.w / 2, Math.min(b.x, box.x + box.w / 2));
       const cy = Math.max(box.y - LABEL_H / 2, Math.min(b.y, box.y + LABEL_H / 2));
       if (Math.hypot(cx - b.x, cy - b.y) < b.r) found.push(`${a.id} の名前に ${b.id} の円`);

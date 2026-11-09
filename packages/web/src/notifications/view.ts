@@ -33,7 +33,7 @@ export type NoticeView = {
   /** 返事のボタンの下の注意の文（接続の申請の賛否だけ） */
   replyNote: string | null;
   /** 端ごとの「見る」（申請する側 → 相手。あなたの端には無い） */
-  viewButtons: { kind: 'peer' | 'group'; id: string; label: string }[];
+  viewButtons: { kind: 'peer' | 'group'; id: string; name: string; label: string }[];
   /**
    * 「見る」で選ぶ動きに加えて図も静かに取り直すか（成立のお知らせだけ。ユーザー決定 2026-10-28、graph.md §8.3）。
    * ほかの人の操作で成立した線は自動では図に出ないので、利用者が「見る」を押した時に詳細と図の食い違いを無くす
@@ -105,8 +105,8 @@ function endShort(end: ConnectionEnd, myId: string): string {
 function viewButtonOf(end: ConnectionEnd, myId: string): NoticeView['viewButtons'][number] | null {
   if (isMyEnd(end, myId)) return null;
   return end.kind === 'group'
-    ? { kind: 'group', id: end.group.id, label: `「${end.group.name}」を見る` }
-    : { kind: 'peer', id: end.peer.id, label: `${end.peer.name}さんの詳細を見る` };
+    ? { kind: 'group', id: end.group.id, name: end.group.name, label: `「${end.group.name}」を見る` }
+    : { kind: 'peer', id: end.peer.id, name: end.peer.name, label: `${end.peer.name}さんの詳細を見る` };
 }
 
 /** 接続の申請の本文（§8.1） */
@@ -218,7 +218,7 @@ export function noticeView(input: Notification, now: Date, myId = ''): NoticeVie
     const g = n.group;
     v.sub = `メンバー ${g.memberCount}人`;
     v.groupButton = `「${g.name}」を見る`;
-    v.viewButtons = [{ kind: 'group', id: g.id, label: v.groupButton }];
+    v.viewButtons = [{ kind: 'group', id: g.id, name: g.name, label: v.groupButton }];
     if (n.kind === 'group_created') v.text = `${actorName}さんが、ピアグループ「${g.name}」を作りました。`;
     else if (n.kind === 'group_invitation') {
       v.text = `${actorName}さんが、あなたをピアグループ「${g.name}」に誘っています。`;
@@ -237,7 +237,7 @@ export function noticeView(input: Notification, now: Date, myId = ''): NoticeVie
   } else if (n.kind.startsWith('connection_request')) {
     if (!n.request) return emptyView(n, now);
     const r = n.request;
-    v.viewButtons = [{ kind: 'peer', id: n.actor.id, label: `${actorName}さんの詳細を見る` }];
+    v.viewButtons = [{ kind: 'peer', id: n.actor.id, name: actorName, label: `${actorName}さんの詳細を見る` }];
     if (n.kind === 'connection_request') {
       v.text = `${actorName}さんから、つながりの申請が届きました。`;
       v.message = r.message === '' ? '（メッセージはありません）' : r.message;
@@ -262,11 +262,12 @@ export function noticeView(input: Notification, now: Date, myId = ''): NoticeVie
     );
     v.groupButton = v.viewButtons.find((b) => b.kind === 'group')?.label ?? null;
     const asking = n.kind === 'group_request_proposed' || n.kind === 'group_request_received';
+    // 賛否の行はどの種類でも同じ関数で作る。決まった後は「決まった時: 賛成 3・反対 0」を見出しの下に続ける（notifications.md §9.1）。
+    // あなたの賛否は状態の文（.notice__status）で1回だけ伝える（notifications.md §8.1）
+    v.votes = voteLines(r, myId, { withMyVote: false });
     if (asking) {
       v.message = r.message === '' ? null : r.message;
       if (r.status === 'pending') v.stage = stageLine(r, myId);
-      // あなたの賛否は状態の文（.notice__status）で1回だけ伝える（notifications.md §8.1）
-      v.votes = voteLines(r, myId, { withMyVote: false });
       if (action) {
         const sideEnd = r.votes.side === 'from' ? r.from : r.to;
         const peerSide = sideEnd.kind === 'peer';

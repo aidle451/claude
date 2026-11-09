@@ -1,4 +1,5 @@
-// グラフのペイン（graph.md §2・§3）。中心の行・指標のまとめ・キャンバス・選択中の行・凡例・図の人の一覧
+// グラフのペイン（graph.md §2・§3・§9）。中心の行・指標のまとめ・キャンバス・選択中の行・凡例。
+// 図の人の一覧は Sprint 4 で左のペイン（SidePane）へ移した（一覧を開いてもキャンバスの大きさが変わらないように。FB3-2）
 import type { Network } from '@scb/shared';
 import { useRef, useState } from 'react';
 import { focusHint, focusTarget } from '../graph/focus';
@@ -13,14 +14,14 @@ import {
   type SelectedItem,
   isEmptyNetwork,
   legendItems,
+  matchLegendText,
   selectionLine,
   summaryTitle,
   switchedMessage,
 } from '../graph/view-text';
 import { type LoadState, RETRY_HINT, RETRY_LABEL, isPeerNotFound } from '../load-state';
-import { GraphCanvas, type GraphCanvasControl } from './GraphCanvas';
+import { GraphCanvas, type GraphCanvasControl, type MatchSets } from './GraphCanvas';
 import { GRAPH_CENTER_TITLE_ID, DETAIL_TITLE_ID } from './focus-targets';
-import { PeopleList } from './PeopleList';
 
 /**
  * 脈打ちを取り直しの成功まで待つ印（成立のお知らせの「見る」。graph-style.md §11.3・§11.4）。
@@ -50,6 +51,10 @@ type Props = {
   graph: GraphState;
   selected: (SelectedItem & { kind: 'peer' | 'group' }) | null;
   layout: PaneLayout;
+  /** 探した候補（無ければ空の集合） */
+  match: MatchSets;
+  /** 図にいる探した候補の数（探した結果が無い時は null。凡例。graph.md §9.6） */
+  matchCounts: { peers: number; groups: number } | null;
   /** 詳細のペインが選んでいるものの詳細を出しているか（「（詳細は右に出ています）」を付けるか。graph.md §2.4） */
   detailShown: boolean;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
@@ -65,13 +70,13 @@ export function GraphPane({
   graph,
   selected,
   layout,
+  match,
+  matchCounts,
   detailShown,
   onSelect,
   onBackToSelf,
   onRetry,
 }: Props) {
-  // 一覧の開閉は中心ごとではなくペインの状態として1つ持つ（中心を変えても開いたままにする。graph.md §2.6）
-  const [peopleOpen, setPeopleOpen] = useState(false);
   const canvasControl = useRef<GraphCanvasControl | null>(null);
 
   const { load } = graph;
@@ -174,7 +179,8 @@ export function GraphPane({
           selectedId={selected?.id ?? null}
           focusId={focusId}
           pulseHold={graph.pulseHold}
-          label={canvasLabel(center, selfId, groups.length)}
+          match={match}
+          label={canvasLabel(center, selfId, groups.length, matchCounts !== null)}
           onSelect={onSelect}
           controlRef={canvasControl}
         />
@@ -200,7 +206,7 @@ export function GraphPane({
         </div>
       </div>
 
-      {/* PC は1行に固定し、入り切らない時は「…」で切るので、全文を title に入れる（graph.md §8.6） */}
+      {/* PC は2行に固定し、入り切らない時は「…」で切るので、全文を title に入れる（graph.md §9.4） */}
       <p className="graph-selection" title={layout === 'pc' && (line !== '' || hint !== '') ? fullLine : undefined}>
         {line !== '' && <span>{line}</span>}
         {hint !== '' && (
@@ -220,25 +226,20 @@ export function GraphPane({
       </p>
 
       <ul className="graph-legend" aria-label="図の見方">
-        {legendItems(phase, nodes, center.id, selfId, groups.length, connectionCount).map((item) => (
+        {legendItems(
+          phase,
+          nodes,
+          center.id,
+          selfId,
+          groups.length,
+          connectionCount,
+          matchCounts ? matchLegendText(matchCounts.peers, matchCounts.groups) : null,
+        ).map((item) => (
           <li key={item.key} className={`graph-legend__item graph-legend__item--${item.key}`}>
             {item.text}
           </li>
         ))}
       </ul>
-
-      <PeopleList
-        phase={phase}
-        nodes={nodes}
-        groups={groups}
-        center={center}
-        selfId={selfId}
-        selectedId={selected?.id ?? null}
-        hasConnections={connectionCount > 0}
-        open={peopleOpen}
-        onToggle={setPeopleOpen}
-        onSelect={onSelect}
-      />
     </section>
   );
 }

@@ -38,6 +38,7 @@ export interface paths {
          * @description ログイン画面で選ぶためのピアの一覧。全ピアを返す（件数の上限なし。想定は数百人まで）。ログイン不要。
          *     並び順は `subnet` の文字コード順、同じなら `name` の文字コード順、さらに同じなら `id` の文字列順（文字コード順はどちらも Unicode のコードポイント順。DB の照合順序に依存しない）。
          *     ピアグループに誘う相手を選ぶ画面でも、この一覧を使ってよい。
+         *     探す画面（`GET /search`）のサブネットの選択肢も、この一覧の `subnet` から重なりを除いて作る（サブネットの一覧の API は持たない。ADR 0011）。
          */
         get: operations["listPeers"];
         put?: never;
@@ -150,6 +151,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * つながりたい相手（ピアとピアグループ）を探す
+         * @description キーワード・インターフェース・サブネットの条件で、自分（ログイン中のピア）がつながりたい相手の候補を探す（S2-1。ADR 0011）。
+         *     候補はピアとピアグループで、`peers`（ピアの一覧）と `groups`（ピアグループの一覧）に分けて返す（ユーザー決定 2026-10-29。人の確認 2）。
+         *     何も書き込まない（読むだけ）。計算の定義は `docs/design/network.md` §12。
+         *
+         *     候補になるピア（`peers`）:
+         *     - 自分は除く。自分と直接つながっている人（ピアどうしのつながり。`relationToMe.hop` が 1 の人）も除く。
+         *       ピアグループとの接続・同じピアグループのメンバーであることは、除く理由にも残す理由にもしない
+         *     - 自分との間に返事待ちのピアどうしの申請がある人は除かず、`pendingRequest` で向きを返す（人の確認 1）。辞退・取り消しの済んだ申請は関係しない
+         *
+         *     候補になるピアグループ（`groups`）:
+         *     - 自分がメンバーのグループは除く。自分（ピア）と接続しているグループ（ピアとピアグループの接続。`PeerGroupRelationToMe.connected` が true）も除く
+         *     - 自分がメンバーのグループとの接続（ピアグループどうしの接続）・その申請は、除く理由にも残す理由にもしない（自分というピアとの関係だけを見る。ピアの候補で同じグループのメンバーであることを見ないのと同じ考え方）
+         *     - 自分とそのグループの間に返事待ちの接続の申請（自分 → グループ、グループ → 自分。段階を問わない）がある時は除かず、`pendingRequest` で向きと段階を返す（人の確認 1 と同じ考え方）
+         *     - 自分あての返事待ちの誘いがあるグループは除かず、`pendingInvitation` で返す（人の確認 9）
+         *
+         *     条件の組み合わせ（指定した種類の条件をすべて満たすもの。種類の間は「かつ」で、種類ごとに独立に満たせばよい。ピアとピアグループに同じ条件を当てる）:
+         *     - `q`（キーワード）: 空白で区切った語のすべてが、それぞれ1つの項目に含まれる。語ごとに別の項目でよい。比べ方は `q` の説明
+         *       - ピアの項目: 名前・所属・地域・自己紹介・インターフェースの名前（1件ずつ）（人の確認 3）
+         *       - ピアグループの項目: 名前・目的（志）・インターフェースの名前（1件ずつ）。メンバー・作った人の名前は見ない
+         *     - `interfaceId`: 指定したインターフェースのうち1つ以上を持つ（人の確認 4）。ピアグループはグループのインターフェースで見る（メンバーのインターフェースは見ない）
+         *     - `subnet`: ピアはサブネットがその値とちょうど同じ。ピアグループは、読んだ時点のメンバー（作った人を含む）に、サブネットがその値とちょうど同じピアが1人以上いるもの（人の確認 7。ADR 0011 決定 12）。
+         *       ピアグループはサブネットを持たない（サブネットとピアグループは別の概念）。メンバーの所属を絞り込みの条件に使うだけで、どのメンバーが当たったかは返さない。
+         *       当たるメンバーは、自分と直接つながっている人などピアの候補から除かれる人でもよい。返事待ちの誘いの相手は数えない（まだメンバーでない）。自分がメンバーのグループはもともと除くので、自分のサブネットは関係しない
+         *     - 条件を1つも指定しない時（`q` が空・空白だけの時を含む）は、除くもののほかの全部が候補（人の確認 5）
+         *
+         *     並び順（応答を決定的にする）:
+         *     - `peers`: 似ている度（その人と自分のインターフェース集合の Jaccard 係数）の高い順 → 自分からのホップ数の小さい順（2 → 3 → null の順。null は最後）→ name の文字コード順（Unicode のコードポイント順）→ id の文字列順（人の確認 6）
+         *     - `groups`: 似ている度（そのグループと自分のインターフェース集合の Jaccard 係数）の高い順 → メンバーの人数（グループ全体の人数。`subnet` で絞った時も、当たったメンバーの数ではない）の多い順 → name の文字コード順 → id の文字列順（人の確認 8。グループには何次かが無い）
+         *     件数: `peers`・`groups` それぞれ、並べた先頭から最大 50 件。`peerTotal`・`groupTotal` は条件に合うそれぞれの総数（50 を超えることがある）。ページ送りは無い（デモの規模はピア50人・グループ4個。ADR 0011）。
+         *
+         *     図との関係（S2-2）: 候補が今の図に入っているかは返さない。画面が、今の図（`GET /peers/{id}/network`）の `nodes` の id とピアの候補の id を、`groups` の id とピアグループの候補の id を比べて決める（ピアグループの候補も図で強調する。人の確認 10）。
+         *     図の中心は自分とは限らず、この API は中心を知らないため。候補の `hop`・`similarity` は図の中心ではなく常に自分からの値（`docs/design/network.md` §5 と同じ考え方）。
+         *
+         *     クエリの読み方: クエリ文字列を `&` で区切り、それぞれを最初の `=` で名前と値に分ける。名前と値の両方を、URL のパーセントエンコーディングを UTF-8 として戻し、`+` は空白として読む（HTML のフォーム・`URLSearchParams` の送り方と同じ。`q` を `%71` と書いても `q`）。
+         *     壊れたパーセントエンコーディング（`%ZZ`）、UTF-8 として正しくない並び（`%E3%81` のように途中で切れたもの等）が、クエリ文字列のどこか（名前・値。下の「無視する名前」のものを含む）に1つでもあれば 400 `VALIDATION_ERROR`（例 `%ZZ=1`・`page=%ZZ` も 400）。
+         *     本文が UTF-8 として正しくない並びを1つでも含むと、無視するプロパティの中でも 400 にする全パス共通の決まりとそろえた（ADR 0011「Sprint 4 サイクル1 開発 追記」）。
+         *     戻した後の名前が、ここに書いていない名前（例 `tags`・`page`）なら無視する。`q`・`subnet` を2回以上指定すると、値にかかわらず 400 `VALIDATION_ERROR`。
+         *     判定の順序は全パス共通の決まりのとおり（ログインの確認 → 入力の検証）。存在しない `interfaceId` の 400 も入力の検証に含める。404・403・409 は無い。
+         */
+        get: operations["searchCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interfaces": {
         parameters: {
             query?: never;
@@ -159,7 +217,7 @@ export interface paths {
         };
         /**
          * インターフェースの一覧
-         * @description 登録されているインターフェースすべて（ピアグループを作る時に選ぶ候補）。件数の上限なし（想定は数百件まで）。
+         * @description 登録されているインターフェースすべて（ピアグループを作る時に選ぶ候補。探す画面（`GET /search`）の `interfaceId` の選択肢にも使う）。件数の上限なし（想定は数百件まで）。
          *     並び順は種別（thought → skill → activity）、同じ種別の中は name の文字コード順、さらに同じなら id の文字列順。
          *     新しいインターフェースを作る API は無い（Sprint 2 では、ピアグループのインターフェースはこの一覧から選ぶ。ADR 0009）。
          */
@@ -1089,6 +1147,147 @@ export interface components {
             groupGroupConnections: components["schemas"]["NetworkGroupGroupConnection"][];
         };
         /**
+         * @description 探した結果のピアの候補（S2-1）。`similarity`・`hop`・`pendingRequest` は常に自分（ログイン中のピア）から見た値で、図の中心には関係しない。
+         *     図に入っているかは持たない（画面が今の図の `nodes` の id と比べる。`GET /search` の説明）
+         * @example {
+         *       "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *       "name": "佐藤 花子",
+         *       "affiliation": "市民活動センター",
+         *       "subnet": "パブリック",
+         *       "similarity": 0.5,
+         *       "hop": 2,
+         *       "pendingRequest": null
+         *     }
+         */
+        SearchPeerCandidate: {
+            id: components["schemas"]["PeerId"];
+            /** @description 表示名 */
+            name: string;
+            /** @description 所属（未設定なら空文字） */
+            affiliation: string;
+            /** @description サブネット名 */
+            subnet: string;
+            /** @description この人と自分のインターフェース集合の似ている度（`GET /peers/{id}` の `relationToMe.similarity` と同じ値）。並び順の第1キー */
+            similarity: components["schemas"]["Similarity"];
+            /** @description 自分からの最短ホップ数（`relationToMe.hop` と同じ値）。候補は自分でも自分と直接つながっている人でもないので、2・3 か null（4ホップ以上・たどって届かない） */
+            hop: components["schemas"]["Hop"] | null;
+            /**
+             * @description 自分とこの人の間の返事待ちのピアどうしの申請（向きを問わず最大1件。`relationToMe.pendingRequest` と同じ値）。無ければ null。
+             *     画面は一覧の行で「申請中」「申請が届いています」を出し分ける（人の確認 1。ユーザー決定 2026-10-29）
+             */
+            pendingRequest: components["schemas"]["PendingRequestToMe"] | null;
+        };
+        /**
+         * @description 自分（ピア）とあるピアグループの間の返事待ちの接続の申請（`GroupConnectionRequest` の要約。探す結果のピアグループの候補に付ける）。
+         *     同じ2者の間の返事待ちは向きを問わず最大1件（ADR 0010）。
+         *     `message`・`createdAt` は、ピアの候補の `PendingRequestToMe` とそろえるために持つ（Sprint 4 の一覧の行に出すのは向きと段階による印だけ。項目をそろえておき、画面が行の補足に使えるようにする）
+         * @example {
+         *       "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+         *       "direction": "outgoing",
+         *       "stage": "to",
+         *       "message": "",
+         *       "createdAt": "2026-10-28T10:00:00.000Z"
+         *     }
+         */
+        PendingGroupRequestToMe: {
+            id: components["schemas"]["Uuid"];
+            /**
+             * @description outgoing=自分がこのグループに申請した（取り消せる）、incoming=このグループ（のメンバー）が自分に申請した
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            /**
+             * @description 今の段階（`GroupConnectionRequest.stage` と同じ）。outgoing はいつも to（申請する側がピアのため）。
+             *     incoming で from は、グループの中で賛否を集めている途中で、まだ自分に届いていない（承認・辞退はできない）。incoming で to は自分に届いている（承認・辞退できる）
+             * @enum {string}
+             */
+            stage: "from" | "to";
+            /** @description 申請のメッセージ（無ければ空文字） */
+            message: string;
+            /**
+             * Format: date-time
+             * @description 申請した日時（形は `PeerGroupDetail.createdAt` と同じ）
+             */
+            createdAt: string;
+        };
+        /**
+         * @description 探した結果のピアグループの候補（S2-1。ユーザー決定 2026-10-29）。`similarity`・`pendingRequest`・`pendingInvitation` は常に自分（ログイン中のピア）から見た値。
+         *     ピアグループには何次か（ホップ数）が無い。図に入っているかは持たない（画面が今の図の `groups` の id と比べる。`GET /search` の説明）
+         * @example {
+         *       "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
+         *       "name": "防災テックの会",
+         *       "purpose": "技術の力で、地域の防災をもっと強くしたい。",
+         *       "memberCount": 4,
+         *       "similarity": 0.25,
+         *       "pendingRequest": null,
+         *       "pendingInvitation": null
+         *     }
+         */
+        SearchGroupCandidate: {
+            id: components["schemas"]["Uuid"];
+            /** @description ピアグループの名前 */
+            name: string;
+            /** @description 目的（志）。改行を含むことがある（一覧での切り方は UI 仕様） */
+            purpose: string;
+            /** @description 読んだ時点のメンバーの人数（全体での数）。並び順の第2キー */
+            memberCount: number;
+            /** @description 自分のインターフェースとこのグループのインターフェースの似ている度（`GET /peer-groups/{id}` の `relationToMe.similarity` と同じ値）。並び順の第1キー */
+            similarity: components["schemas"]["Similarity"];
+            /** @description 自分とこのグループの間の返事待ちの接続の申請（無ければ null）。画面は向きと段階で印の文言を出し分ける（文言は UI 仕様） */
+            pendingRequest: components["schemas"]["PendingGroupRequestToMe"] | null;
+            /**
+             * @description このグループから自分あての返事待ちの誘い（1つのグループから1人への返事待ちは最大1件。`to` はいつも自分）。無ければ null（人の確認 9。ユーザー決定 2026-10-29）。
+             *     誘いがある間に接続を申請すると、申請が返事待ちの間はその誘いを承認できない（409 `PENDING_REQUEST_WITH_GROUP`）ので、画面は「誘われています」と分かるようにする（文言は UI 仕様）
+             */
+            pendingInvitation: components["schemas"]["PendingInvitation"] | null;
+        };
+        /**
+         * @description 探した結果。ピアとピアグループの一覧を分けて返す（ユーザー決定 2026-10-29）。
+         *     `peers`・`groups` はそれぞれ並べた先頭から最大 50 件、`peerTotal`・`groupTotal` は条件に合うそれぞれの総数（`GET /search` の説明）
+         * @example {
+         *       "peers": [
+         *         {
+         *           "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+         *           "name": "佐藤 花子",
+         *           "affiliation": "市民活動センター",
+         *           "subnet": "パブリック",
+         *           "similarity": 0.5,
+         *           "hop": 2,
+         *           "pendingRequest": null
+         *         }
+         *       ],
+         *       "peerTotal": 1,
+         *       "groups": [
+         *         {
+         *           "id": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+         *           "name": "まちの実証実験ラボ",
+         *           "purpose": "新しいアイデアを、まちで小さく試して確かめたい。",
+         *           "memberCount": 3,
+         *           "similarity": 0.125,
+         *           "pendingRequest": {
+         *             "id": "2a4c6e8b-0d1f-4a3c-9e5b-7d9f1b3d5e61",
+         *             "direction": "outgoing",
+         *             "stage": "to",
+         *             "message": "",
+         *             "createdAt": "2026-10-28T10:00:00.000Z"
+         *           },
+         *           "pendingInvitation": null
+         *         }
+         *       ],
+         *       "groupTotal": 1
+         *     }
+         */
+        SearchResult: {
+            /** @description ピアの候補。並び順は `GET /search` の説明（似ている度の高い順 → 自分からのホップ数 → name → id）。0人なら空配列 */
+            peers: components["schemas"]["SearchPeerCandidate"][];
+            /** @description 条件に合うピアの総数（上限 50 で切る前の数。`peers` の件数以上） */
+            peerTotal: number;
+            /** @description ピアグループの候補。並び順は `GET /search` の説明（似ている度の高い順 → メンバーの人数の多い順 → name → id）。0件なら空配列。`subnet` を指定した時は、そのサブネットのピアがメンバーにいるグループだけ（人の確認 7） */
+            groups: components["schemas"]["SearchGroupCandidate"][];
+            /** @description 条件に合うピアグループの総数（上限 50 で切る前の数。`groups` の件数以上） */
+            groupTotal: number;
+        };
+        /**
          * @description お知らせ・誘いなどで使うピアグループの要約
          * @example {
          *       "id": "5e8a2c71-9d3f-4b6e-8a10-2f4c6e8a0b11",
@@ -1524,7 +1723,7 @@ export interface components {
             groupRequest: components["schemas"]["GroupConnectionRequest"];
         };
         /**
-         * @description ピアグループの詳細に出す返事待ちの誘い（FB2-2）
+         * @description ピアグループの詳細に出す返事待ちの誘い（FB2-2）。探した結果のピアグループの候補の `pendingInvitation` にも使う（Sprint 4）
          * @example {
          *       "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
          *       "from": {
@@ -1695,6 +1894,10 @@ export interface components {
          * @description 今の段階（`stage`。終わった申請は終わった時の段階）の側の賛否の数。人数・賛否は読んだ時点の値で、保存しない（都度数える）。
          *     過半数: 賛成（または反対）の人数 × 2 > `memberCount` で決まる。`majority` はその最小の人数（`memberCount` を2で割って切り捨てた値 + 1）。
          *     メンバーが増えると `memberCount`・`majority` が増え、必要な人数が増えて見える（一度決まった申請は戻らない。ADR 0009 の例1・例2）
+         *     決まった後（`status` が accepted・declined・cancelled）の読み方（FB3-3。Sprint 4 で説明を足した。形は変えていない）:
+         *     - `approvals`・`rejections` は、決まった時（取り消しなら取り消した時）のその側の賛成・反対の人数のまま変わらない（終わった申請には賛否できない。409 `REQUEST_NOT_PENDING`）。画面の「決まった時の賛否の数」はこの2つで出す
+         *     - `memberCount`・`majority` は終わった後も読んだ時点の人数で、決まった後にメンバーが加わると増える（決まった時の人数は保存していない）。決まった時の人数として見せない
+         *     - 成立はいつも相手側の段階（`side` が to）。申請する側の段階（`side` が from）で反対の過半数になった不成立・取り消しは、申請する側の数になる
          * @example {
          *       "side": "to",
          *       "memberCount": 4,
@@ -2471,6 +2674,117 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["PeerNotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    searchCandidates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description キーワード。前後の空白（`String.prototype.trim` と同じ。全角空白を含む）を除いた後の値で 0〜50 文字（コードポイントの数）。除いた後が空なら、キーワードの条件は無い。
+                 *     除いた後の値が、制御文字 U+0000〜U+001F（タブ・改行を含む）と U+007F〜U+009F、U+2028・U+2029、対になっていないサロゲートを含むと 400。51文字以上も 400。
+                 *     文字の決まりも長さと同じく除いた後の値で見る（`POST /peer-groups` の `name` と同じ）。前後のタブ・改行・U+2028 は除かれるので 200（`q=%09防災`・`q=防災%0A` は `q=防災` と同じ）。
+                 *     間にあるもの（`q=防%09災`）や、`trim` で除かれない制御文字（`q=%00防災`）は 400
+                 *     比べ方: 語と項目の両方を Unicode の互換の正規化（NFKC。全角の英数字・記号・空白を半角にそろえる）にかけ、英字の大文字・小文字を同じとみなしてから、部分一致で比べる。
+                 *     語は、正規化した後の値を半角空白（続いていても1つの区切り）で区切ったもの。語の順は問わない（「防災 訓練」と「訓練 防災」は同じ結果）。
+                 *     `%`・`_`・`\` などの記号も、そのままの文字として比べる（ワイルドカードにしない）。ひらがなとカタカナは別の文字（そろえない）。
+                 *     1つの語は、1つの項目の中に含まれる必要がある（項目どうしをつないだ文字列の上では探さない。例: 所属「ひかりソフト」・地域「熊本市」の人は「ソフト熊本」では見つからない）。
+                 *     ピアグループにも同じ比べ方で当てる（項目は名前・目的・インターフェースの名前。目的の改行はそのまま）
+                 *     下の `maxLength` は前後の空白を除いた後の値に対する決まり（`CreatePeerGroupRequest` と同じ書き方）。生の値が51文字以上でも、除いた後が50文字以下なら 200
+                 * @example 防災
+                 */
+                q?: string;
+                /**
+                 * @description 絞り込むインターフェースの id（`GET /interfaces` の id）。くり返して 0〜10 個指定する（例 `?interfaceId=<id1>&interfaceId=<id2>`）。
+                 *     指定したうち1つ以上を持つピア・ピアグループが候補（人の確認 4。ピアグループはグループ自身のインターフェースで見る）。uuid の形でない値・11個以上・同じ id を2回以上（大文字・小文字の違いだけのものも同じ id とみなす）・存在しない id を含むと 400 `VALIDATION_ERROR`
+                 * @example [
+                 *       "9c1e3a5b-7d2f-4a6c-8e0b-1d3f5a7c9e22"
+                 *     ]
+                 */
+                interfaceId?: components["schemas"]["UuidInput"][];
+                /**
+                 * @description 絞り込むサブネットの名前（`GET /peers` の `subnet` の値）。1〜50 文字。ピアの `subnet` とちょうど同じ値の人が候補（正規化・前後の空白の除去はしない）。
+                 *     空文字（`?subnet=`）・51文字以上・`q` と同じ制御文字などを含む値は 400 `VALIDATION_ERROR`。すべてのサブネットから探す時は指定しない。
+                 *     どのピアも持たないサブネットの名前は 400 にせず、ピア・ピアグループとも候補が0件になる。
+                 *     ピアグループは、そのサブネットのピアがメンバーに1人以上いるものが候補（人の確認 7。比べ方はピアと同じ、ちょうど同じ値）
+                 * @example パブリック
+                 */
+                subnet?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 探した結果（0件の時も 200 で `peers`・`groups` が空配列・`peerTotal`・`groupTotal` が 0） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "peers": [
+                     *         {
+                     *           "id": "7d2e9a41-5b3c-4f6d-8e21-0a9b8c7d6e02",
+                     *           "name": "佐藤 花子",
+                     *           "affiliation": "市民活動センター",
+                     *           "subnet": "パブリック",
+                     *           "similarity": 0.5,
+                     *           "hop": 2,
+                     *           "pendingRequest": null
+                     *         },
+                     *         {
+                     *           "id": "4c6e8a0b-1d3f-4a5c-9e7b-0d2f4a6c8e05",
+                     *           "name": "中川 剛",
+                     *           "affiliation": "さくら市 防災課",
+                     *           "subnet": "日本の自治体",
+                     *           "similarity": 0.2,
+                     *           "hop": null,
+                     *           "pendingRequest": {
+                     *             "id": "1f3b5d7a-9c2e-4f6a-8b0d-2e4f6a8c0b51",
+                     *             "direction": "outgoing",
+                     *             "message": "防災訓練の進め方を教えてください。",
+                     *             "createdAt": "2026-10-29T09:00:00.000Z"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "peerTotal": 2,
+                     *       "groups": [
+                     *         {
+                     *           "id": "6f9b3d82-0e4a-4c7f-9b21-3a5d7f9b1c12",
+                     *           "name": "まちの実証実験ラボ",
+                     *           "purpose": "新しいアイデアを、まちで小さく試して確かめたい。",
+                     *           "memberCount": 3,
+                     *           "similarity": 0.125,
+                     *           "pendingRequest": null,
+                     *           "pendingInvitation": {
+                     *             "id": "8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d31",
+                     *             "from": {
+                     *               "id": "0a2c4e6f-8b1d-4c3e-9f5a-7b9d1f3a5c07",
+                     *               "name": "原田 颯太",
+                     *               "affiliation": "まちの研究所",
+                     *               "subnet": "トライアル"
+                     *             },
+                     *             "to": {
+                     *               "id": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
+                     *               "name": "山田 太郎",
+                     *               "affiliation": "まちづくり NPO",
+                     *               "subnet": "熊本ヴォルターズ"
+                     *             },
+                     *             "createdAt": "2026-10-28T08:00:00.000Z"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "groupTotal": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

@@ -8,6 +8,7 @@ import App from './App';
 import { ERR, deferred, json, stubMatchMedia } from './test/fake-api';
 import { ID, NETWORK_SELF, PATH, installLoggedIn } from './test/fixtures';
 import { latestCy, personNodes, resetCreated, selectedIds } from './test/cy-registry';
+import { overlapsOf, pointsOfCy } from './test/label-boxes';
 import { graphPane, graphStatus, selectFromList, text, waitForCenter, waitForScreen } from './test/screen';
 
 vi.mock('./graph/createCy', async () => {
@@ -85,11 +86,6 @@ function hiddenIds(): string[] {
     .sort();
 }
 
-const HOP2_3 = NETWORK_SELF.nodes
-  .filter((n) => n.hop >= 2)
-  .map((n) => n.id)
-  .sort();
-
 async function openMainAndDrawPeople() {
   installLoggedIn();
   render(<App />);
@@ -159,24 +155,23 @@ describe('キャンバスの大きさの変化（graph.md §5・graph-style.md �
     expect(guideSize(1).h).toBeCloseTo(2 * 214 * ((178 - 28) / 380), 6);
   });
 
-  it('T1-5: 作り直した後の名前の出し分けは新しい大きさで決め直す（869×465 では拡大率 1 で2次・3次の名前も出る）（T1-5-07 (3)）', async () => {
+  // Sprint 4 で読み替え（sprint-4.md の読み替えの表「S1・PG・PG-7 の名前の出方のテスト」。graph-style.md §13）:
+  // 2次・3次をまとめて隠す期待をやめ、作り直した後も間引きをやり直して「出ている名前が重ならない・自分の名前が出る」を確かめる
+  it('T1-5: 作り直した後の名前の出し分けは新しい大きさで決め直す（869×465・390×388 のどちらでも、自分の名前が出て、出ている名前が重ならない）（T1-5-07 (3) を S2-4 で読み替え）', async () => {
     await openMainAndDrawPeople();
-    // 0×0（縦 0.39）の最初の表示では、拡大率 1 で2次・3次の名前を隠す
-    await waitFor(() => expect(hiddenIds()).toEqual(HOP2_3));
     vi.useFakeTimers();
-    setCanvasSize(869, 465);
-    act(() => canvasObserver().fire());
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(hiddenIds()).toEqual([]);
-    // 390×388 に戻すと、また2次・3次を隠す
-    setCanvasSize(390, 388);
-    act(() => canvasObserver().fire());
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(hiddenIds()).toEqual(HOP2_3);
+    for (const [w, h] of [
+      [869, 465],
+      [390, 388],
+    ] as const) {
+      setCanvasSize(w, h);
+      act(() => canvasObserver().fire());
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(hiddenIds()).not.toContain(ID.self);
+      expect(overlapsOf(pointsOfCy(latestCy()), latestCy().zoom(), { dots: false })).toEqual([]);
+    }
   });
 
   it('T1-5: 作り直した後も、選んでいる人のノードだけが is-selected を持つ（graph.md §4.1・graph-style.md §9）（T1-5-08 (3)）', async () => {
@@ -259,11 +254,12 @@ describe('「全体を表示」（graph.md §4・graph-style.md §4.4）', () =>
     vi.useRealTimers();
     expect(hiddenIds()).toEqual([]);
     act(() => {
-      latestCy().zoom(0.6);
+      latestCy().zoom(0.4);
       latestCy().pan({ x: 10, y: 20 });
+      latestCy().emit('zoom');
     });
-    // 869×465 の縮尺（縦 0.496）では 0.6 は2次・3次の境目 0.887 より下
-    await waitFor(() => expect(hiddenIds()).toEqual(HOP2_3));
+    // Sprint 4 で読み替え（graph-style.md §13.4）: 拡大率 0.5 未満では選んでいる点のほかの名前をすべて隠す
+    await waitFor(() => expect(hiddenIds()).toEqual(NETWORK_SELF.nodes.map((n) => n.id).sort()));
     fireEvent.click(within(graphPane()).getByRole('button', { name: FIT_ALL }));
     await waitFor(() => expect(latestCy().zoom()).toBeCloseTo(1, 9));
     expect(latestCy().pan().x).toBeCloseTo(434.5, 9);

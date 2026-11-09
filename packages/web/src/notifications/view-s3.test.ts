@@ -6,7 +6,7 @@
 //   noticeView(n, now, myId) → Sprint 2 の { badges, kindLabel, time, text, sub, actions, status, groupButton } に次を足す
 //     initiallyOpen: boolean（= actionRequired）
 //     reply: { approve: string; reject: string } | null（返事のボタンの文言。actionRequired が true の時だけ。actions はこれが null でないか）
-//     viewButtons: { kind: 'peer' | 'group'; id: string; label: string }[]（端ごとの「見る」。並びは申請する側 → 相手。あなたの端には無い）
+//     viewButtons: { kind: 'peer' | 'group'; id: string; name: string; label: string }[]（Sprint 4 で name を足した。T4-1-02・notifications.md §9.3。端ごとの「見る」。並びは申請する側 → 相手。あなたの端には無い）
 //     message: string | null（ピアどうしの申請のメッセージ。空なら「（メッセージはありません）」。ほかの種類は null）
 //     text は本文（§8.1 の表）。badges の「返事待ち」は actionRequired が true の時
 //   noticeEndLabel(end, myId) → 'あなた' | '佐藤 花子さん' | 'ピアグループ「防災テックの会」'
@@ -47,7 +47,7 @@ type View = {
   actions: boolean;
   initiallyOpen: boolean;
   reply: { approve: string; reject: string } | null;
-  viewButtons: { kind: 'peer' | 'group'; id: string; label: string }[];
+  viewButtons: { kind: 'peer' | 'group'; id: string; name: string; label: string }[];
   message: string | null;
 };
 
@@ -89,7 +89,9 @@ describe('noticeView の11種（notifications.md §8.1。T3-1-20）', () => {
       `${NAME.sato}さんが、ピアグループ「${GROUP_NAME.bousai}」への誘いを受けて、メンバーになりました。`,
     );
     expect(v.reply).toBeNull();
-    expect(v.viewButtons).toEqual([{ kind: 'group', id: GROUP_ID.bousai, label: `「${GROUP_NAME.bousai}」を見る` }]);
+    expect(v.viewButtons).toEqual([
+      { kind: 'group', id: GROUP_ID.bousai, name: GROUP_NAME.bousai, label: `「${GROUP_NAME.bousai}」を見る` },
+    ]);
   });
 
   it('FB2-3: group_invitation_declined →「誘いの返事」・誰が辞退したか・グループを見るボタン・返事なし（FB2-3-20・T3-1-20）', () => {
@@ -107,7 +109,9 @@ describe('noticeView の11種（notifications.md §8.1。T3-1-20）', () => {
     expect(v.text).toBe(`${NAME.sato}さんから、つながりの申請が届きました。`);
     expect(v.message).toBe('子ども食堂の\n取り組みについて');
     expect(v.reply).toEqual({ approve: '承認する', reject: '辞退する' });
-    expect(v.viewButtons).toEqual([{ kind: 'peer', id: ID.sato, label: `${NAME.sato}さんの詳細を見る` }]);
+    expect(v.viewButtons).toEqual([
+      { kind: 'peer', id: ID.sato, name: NAME.sato, label: `${NAME.sato}さんの詳細を見る` },
+    ]);
     expect(v.status).toBeNull();
   });
 
@@ -175,8 +179,8 @@ describe('noticeView の11種（notifications.md §8.1。T3-1-20）', () => {
     expect(v.text).toBe(`${NAME.sato}さんから、ピアグループ「${GROUP_NAME.bousai}」へ接続の申請が届きました。`);
     expect(v.reply).toEqual({ approve: '賛成する', reject: '反対する' });
     expect(v.viewButtons).toEqual([
-      { kind: 'peer', id: ID.sato, label: `${NAME.sato}さんの詳細を見る` },
-      { kind: 'group', id: GROUP_ID.bousai, label: `「${GROUP_NAME.bousai}」を見る` },
+      { kind: 'peer', id: ID.sato, name: NAME.sato, label: `${NAME.sato}さんの詳細を見る` },
+      { kind: 'group', id: GROUP_ID.bousai, name: GROUP_NAME.bousai, label: `「${GROUP_NAME.bousai}」を見る` },
     ]);
   });
 

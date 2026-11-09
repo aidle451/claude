@@ -837,7 +837,9 @@ describe('成立のお知らせの「見る」と脈打ち（graph-style.md §11
     expect(await pulseSeenWithin(5_000)).toBe(false);
   });
 
-  it('UR3-1: 「見る」以外の取り直し（お知らせから佐藤 花子の申請を承認した後）では、佐藤 花子を選んだまま線が増えても付かない（「増えたら脈打つ」は「見る」だけ。graph-style.md §11.3。UR3-1-26 の (8)）', async () => {
+  // Sprint 4 で読み替え（sprint-4.md の読み替えの表 UR3-1-26 (8)。FB3-1-20 (1)・graph-style.md §15.1）:
+  // 「増えたら脈打つ」は「見る」だけでなく、自分の操作による取り直しのすべてに広げた。付かない → 3回付く に替えた
+  it('UR3-1: 「見る」以外の取り直し（お知らせから佐藤 花子の申請を承認した後）でも、佐藤 花子を選んだまま線が増えたら3回脈打つ（UR3-1-26 の (8) を FB3-1-20 で読み替え）', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = install([
       requestNotice(
@@ -867,6 +869,6 @@ describe('成立のお知らせの「見る」と脈打ち（graph-style.md §11
     expect(selectedIds(latestCy())).toEqual([ID.sato]);
     expect(edgesTouching(ID.sato)).toEqual([...satoBefore, SELF_SATO_EDGE].sort());
     await waitFor(() => expect(focusEdgeIds()).toEqual(edgesTouching(ID.sato)));
-    expect(await pulseSeenWithin(5_000)).toBe(false);
+    expect(await countRises(6_000, edgesTouching(ID.sato))).toBe(3);
   });
 });

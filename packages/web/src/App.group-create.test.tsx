@@ -225,7 +225,10 @@ describe('作った直後の誘える人の一覧の要求は1回（PG-4-25・pe
       if (strict) await openMainStrict();
       else await openMain();
       api.on(PATH.network('self'), json(200, NETWORK_SELF_WITH_CREATED));
-      expect(api.callsOf(PATH.peers)).toHaveLength(0);
+      // Sprint 4 で読み替えた（オーケストレーターの決定。開発の報告 sprint-4-C1-dev-web.md §3.5 の (a)。S2-1-20・search.md §9）:
+      // 画面を出すと「相手を探す」のサブネットの選択肢のために GET /peers を1回読む（応答は待たせたまま）。
+      // 作った直後の「仲間を誘う」はその同じ1回を使い回し、重ねて呼ばない
+      await waitFor(() => expect(api.callsOf(PATH.peers)).toHaveLength(1));
       await createNow();
       await waitFor(() => expect(api.callsOf(PATH.peers).length).toBeGreaterThanOrEqual(1));
       // <details> の toggle の知らせ（非同期に届く）と effect の2回目を待つ

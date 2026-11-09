@@ -23,6 +23,14 @@ export function isMyEnd(end: ConnectionEnd, myId: string): boolean {
   return end.kind === 'peer' && end.peer.id === myId;
 }
 
+/**
+ * 自分というピアが端の申請か（申請した・自分あて）。成功の後に探し直すかの判定に使う（search.md §5）。
+ * グループのメンバーとしての賛否・ピアグループとしての申請は自分というピアとの関係ではないので false
+ */
+export function involvesMeAsPeer(request: { from: ConnectionEnd; to: ConnectionEnd }, myId: string): boolean {
+  return isMyEnd(request.from, myId) || isMyEnd(request.to, myId);
+}
+
 /** 端の id（ピアでもグループでも） */
 export function endId(end: ConnectionEnd): string {
   return end.kind === 'peer' ? end.peer.id : end.group.id;
@@ -126,13 +134,19 @@ export function voteLines(
   const v = request.votes;
   const side = v.side === 'from' ? request.from : request.to;
   const pending = request.status === 'pending';
+  if (!pending) {
+    // 終わった申請（notifications.md §9.1。FB3-3）: 側がグループで決まった時だけ、決まった時の賛否の数を見出しの下に出す。
+    // 人数（memberCount・majority）は読んだ時点の値で、決まった後に加わった人で増えるので出さない（B13）。
+    // 取り消し（cancelled）はまだ決まっていないので数が無く、側がピアなら状態の文で分かるので、どちらも何も出さない
+    if (side.kind !== 'group' || request.status === 'cancelled') return out;
+    out.push(`「${side.group.name}」のメンバーの賛否`, `決まった時: 賛成 ${v.approvals}・反対 ${v.rejections}`);
+    return out;
+  }
   if (side.kind === 'group') {
     out.push(`「${side.group.name}」のメンバーの賛否`);
-    if (pending) {
-      out.push(`賛成 ${v.approvals}・反対 ${v.rejections}（メンバー ${v.memberCount}人）`);
-      out.push(...needLines(request, myId));
-    }
-  } else if (pending && !isMyEnd(side, myId)) {
+    out.push(`賛成 ${v.approvals}・反対 ${v.rejections}（メンバー ${v.memberCount}人）`);
+    out.push(...needLines(request, myId));
+  } else if (!isMyEnd(side, myId)) {
     out.push(`${side.peer.name}さんの返事を待っています。`);
   }
   if (options.withMyVote === false) return out;

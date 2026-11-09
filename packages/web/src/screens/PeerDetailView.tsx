@@ -16,6 +16,8 @@ export type PeerConnectProps = {
   onConnected: () => void;
   /** 件数を取り直す（GET /me） */
   refreshCount: () => void;
+  /** 自分との関係が変わった（申請・取り消し・承認・辞退の成功）、または 409・404 で失敗した（探した結果を探し直す。search.md §5） */
+  onRelationChanged: () => void;
 };
 
 /** 自分かどうか（「これはあなたです。」・読み上げ文で同じ判定を使う。detail-pane.md §2.1） */

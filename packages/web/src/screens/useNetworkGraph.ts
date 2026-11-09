@@ -19,13 +19,12 @@ export type NetworkGraph = {
   changeCenter: (next: Center) => void;
   /** 図の「もう一度読み込む」 */
   retryNetwork: () => void;
-  /** 今の中心のまま図を静かに取り直す（作った直後・承認の直後。graph.md §4.2） */
-  refreshNetwork: () => void;
   /**
-   * 成立のお知らせの「見る」: 今の中心のまま図を静かに取り直し、脈打ちはその成功の後に作り直した図で始める
-   * （ユーザー決定 2026-10-28。graph.md §8.3、graph-style.md §11.3）
+   * 自分の操作の後に、今の中心のまま図を静かに取り直す（承認・賛成での成立・自動成立・誘いへの参加・作った直後・
+   * 成立のお知らせの「見る」。graph.md §8.3・graph-style.md §15.1）。脈打ちはその成功の後に作り直した図で決める
+   * （注目の点が変わったか、注目の線が増えたら3回）。待っている間に別のきっかけが来たら、待ちを替える（§15.2）
    */
-  refreshNetworkHoldingPulse: () => void;
+  refreshNetwork: () => void;
   /** 待っている脈打ちを捨てる（取り直しの間にほかの点を選んだ。graph.md §8.3） */
   dropPulseHold: () => void;
   /**
@@ -54,8 +53,8 @@ export function useNetworkGraph(guard: ApiGuard, self: Center): NetworkGraph {
   // 応答待ちの図の要求が中心の切り替え（読み上げあり）か。静かな取り直しがその途中に始まると切り替えの要求の応答は捨てられるので、
   // 読み上げを取り直しの応答へ引き継ぐ（コードレビュー C1 提案）
   const switchPendingRef = useRef(false);
-  // 脈打ちを待っている「見る」の番号（0 は待っていない）と、番号の数え上げ。
-  // 取り直しの応答がこの番号の要求の時だけ、作り直した図で脈打ちを始める（graph-style.md §11.4）
+  // 脈打ちを待っている取り直しの番号（0 は待っていない）と、番号の数え上げ。待っている脈打ちはこの番号と
+  // GraphState の pulseHold の1か所に持つ（B3）。取り直しの応答がこの番号の要求の時だけ、作り直した図で判定する
   const pulseHoldRef = useRef(0);
   const pulseTokenRef = useRef(0);
 
@@ -129,18 +128,9 @@ export function useNetworkGraph(guard: ApiGuard, self: Center): NetworkGraph {
     requestNetwork(graph.centerId, graph.switched);
   }
 
-  // 今の図は出したままにし、読み込み中を出さない。世代は中心の切り替えと共通に数える
+  // 今の図は出したままにし、読み込み中を出さない。世代は中心の切り替えと共通に数える。
+  // 前の待ちは新しい番号で置き換わり、前の応答は世代で捨てられる（待っている脈打ちを捨てる。§15.2）
   function refreshNetwork() {
-    // 放した後の印は残さない（待っている印は、この取り直しの応答で捨てられる）
-    setGraph((g) => ({
-      ...g,
-      refreshing: true,
-      pulseHold: g.pulseHold.mode === 'release' ? NO_PULSE_HOLD : g.pulseHold,
-    }));
-    requestNetwork(centerIdRef.current, false, true);
-  }
-
-  function refreshNetworkHoldingPulse() {
     pulseTokenRef.current += 1;
     const token = pulseTokenRef.current;
     pulseHoldRef.current = token;
@@ -170,7 +160,6 @@ export function useNetworkGraph(guard: ApiGuard, self: Center): NetworkGraph {
     changeCenter,
     retryNetwork,
     refreshNetwork,
-    refreshNetworkHoldingPulse,
     dropPulseHold,
     beginSelfNetwork,
   };

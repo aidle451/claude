@@ -101,6 +101,14 @@ export type NotificationList = Schemas['NotificationList'];
 export type MarkNotificationsReadRequest = Schemas['MarkNotificationsReadRequest'];
 /** POST /notifications/read の応答 */
 export type UnreadNotificationCount = Schemas['UnreadNotificationCount'];
+/** GET /search の応答（相手を探す。Sprint 4。ADR 0011） */
+export type SearchResult = Schemas['SearchResult'];
+/** 探した結果のピアの候補 */
+export type SearchPeerCandidate = Schemas['SearchPeerCandidate'];
+/** 探した結果のピアグループの候補 */
+export type SearchGroupCandidate = Schemas['SearchGroupCandidate'];
+/** 自分とピアグループの間の返事待ちの接続の申請（探した結果のグループの候補の印） */
+export type PendingGroupRequestToMe = Schemas['PendingGroupRequestToMe'];
 
 /** API のベースパス（openapi の servers[0].url。T1-2） */
 export const API_BASE_PATH = '/api/v1';

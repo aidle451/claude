@@ -300,10 +300,12 @@ describe('仲間を誘う（PG-4-20・PG-4-21）', () => {
     await openMain();
     await selectGroupFromList(GROUP_NAME.bousai);
     await findDetailHeading(GROUP_NAME.bousai);
-    const callsBefore = api.callsOf(PATH.peers).length;
     openInvite();
     await findInviteRow(NAME.sato);
-    expect(api.callsOf(PATH.peers).length).toBeGreaterThan(callsBefore);
+    // Sprint 4 で読み替えた（オーケストレーターの決定。開発の報告 sprint-4-C1-dev-web.md §3.5 の (a)。S2-1-20・search.md §9）:
+    // 誘える人の一覧は「相手を探す」のサブネットの選択肢と同じ GET /peers の1回を使い回す（開いた時にまだ読んでいなければ読む）。
+    // どちらの順でも、呼ぶのは合わせて1回で重ならない
+    expect(api.callsOf(PATH.peers)).toHaveLength(1);
     const rows = [...inviteDetails()!.querySelectorAll('button.peer-option')].map((b) => text(b));
     for (const who of [NAME.tanaka, NAME.sato, NAME.takahashi, NAME.kimura]) {
       expect(

@@ -38,9 +38,33 @@ describe('中心が誰かの文言（S1-2-26・S1-4-10）', () => {
 
   it('S1-4: キャンバスの読み上げ名は、中心が自分なら「あなた（山田 太郎）」、自分以外なら「佐藤 花子さん」（graph.md §2.3）（S1-4-10）', () => {
     expect(canvasLabel(SELF, SELF.id)).toBe(
-      'つながりの図。中心はあなた（山田 太郎）。図の人は下の一覧からも選べます。',
+      'つながりの図。中心はあなた（山田 太郎）。図の人は、この図より前の「探す・一覧」にある「図の人を一覧で選ぶ」からも選べます。',
     );
-    expect(canvasLabel(SATO, SELF.id)).toBe('つながりの図。中心は佐藤 花子さん。図の人は下の一覧からも選べます。');
+    expect(canvasLabel(SATO, SELF.id)).toBe(
+      'つながりの図。中心は佐藤 花子さん。図の人は、この図より前の「探す・一覧」にある「図の人を一覧で選ぶ」からも選べます。',
+    );
+  });
+
+  // Sprint 4 サイクル2（総合レビュー C1 P3・サイクル2 デザインレビュー 要修正1。graph.md §2.3。sprint-4.md「Sprint 0〜3 の受入条件の読み替え」の
+  // キャンバスの aria-label の行）: 「下の一覧からも選べます」を「この図より前の「探す・一覧」にある「…を一覧で選ぶ」からも選べます」に読み替えた
+  it('S2-1: 探した結果がある時の読み上げ名は、新しい文の後ろに「探した候補は黄色の輪で示しています。」が続く（グループの有無の両方。graph.md §2.3・§9.6）（読み替え・S2-2-25）', () => {
+    expect(canvasLabel(SELF, SELF.id, 0, true)).toBe(
+      'つながりの図。中心はあなた（山田 太郎）。図の人は、この図より前の「探す・一覧」にある「図の人を一覧で選ぶ」からも選べます。探した候補は黄色の輪で示しています。',
+    );
+    expect(canvasLabel(SATO, SELF.id, 3, true)).toBe(
+      'つながりの図。中心は佐藤 花子さん。図の人とピアグループ（3個）は、この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。探した候補は黄色の輪で示しています。',
+    );
+  });
+
+  it('S2-1: 読み上げ名に「下の一覧」「左」「上」の向きの言葉を使わない（PC で左をたたんでも、スマホでも同じ文。graph.md §2.3）（読み替え）', () => {
+    for (const label of [
+      canvasLabel(SELF, SELF.id),
+      canvasLabel(SATO, SELF.id, 2),
+      canvasLabel(SELF, SELF.id, 4, true),
+    ]) {
+      expect(label).not.toContain('下の一覧');
+      expect(label).not.toMatch(/[左上]の/);
+    }
   });
 
   it('S1-4: 中心を切り替えた後の読み上げ文（graph.md §6）（S1-4-10・S1-4-11）', () => {
@@ -165,7 +189,7 @@ describe('凡例 legendItems（graph.md §2.5。S1-4-12）', () => {
     expect(items.find(({ key }) => key === 'self-out')?.text).toBe('あなたはこの図に入っていません');
   });
 
-  it('PG-6: グループがいる時（成功・静かな取り直しの間）は「ring, size, group, group-note, edge, …, membership」の順で、group-note は「四角は輪には数えません（置き場所は近さを表しません）」。PC かスマホかで項目を変えない（引数に配置を取らない）（graph.md §2.5・§7。サイクル2）（PG-6-22）', () => {
+  it('PG-6: グループがいる時（成功・静かな取り直しの間）は「ring, size, group, group-note, edge, …, membership」の順で、group-note は「四角は輪には数えません（メンバーの近くに置きます）」（Sprint 4 で graph-style.md §14.6 に合わせて読み替え）。PC かスマホかで項目を変えない（引数に配置を取らない）（graph.md §2.5・§7。サイクル2）（PG-6-22・FB2-7）', () => {
     for (const phase of ['ok', 'refreshing'] as const) {
       const items = legendItems(phase, [{ id: SELF.id }], SELF.id, SELF.id, 2);
       expect(items.map(({ key }) => key)).toEqual([
@@ -179,7 +203,7 @@ describe('凡例 legendItems（graph.md §2.5。S1-4-12）', () => {
       ]);
       expect(items.find(({ key }) => key === 'group')?.text).toBe('四角: ピアグループ');
       expect(items.find(({ key }) => key === 'group-note')?.text).toBe(
-        '四角は輪には数えません（置き場所は近さを表しません）',
+        '四角は輪には数えません（メンバーの近くに置きます）',
       );
     }
     const other = legendItems('ok', [{ id: SATO.id }, { id: SELF.id }], SATO.id, SELF.id, 1);
@@ -221,10 +245,10 @@ describe('ピアグループの数え方は数によらず「個」（graph.md �
   for (const n of [9, 10, 13]) {
     it(`PG-6: グループが ${n} の時、キャンバスの読み上げ名は「図の人とピアグループ（${n}個）は」、<summary> は「ピアグループ ${n}個」（「つ」を使わない）（PG-6-22）`, () => {
       expect(canvasLabel(SELF, SELF.id, n)).toBe(
-        `つながりの図。中心はあなた（山田 太郎）。図の人とピアグループ（${n}個）は下の一覧からも選べます。`,
+        `つながりの図。中心はあなた（山田 太郎）。図の人とピアグループ（${n}個）は、この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。`,
       );
       expect(canvasLabel(SATO, SELF.id, n)).toBe(
-        `つながりの図。中心は佐藤 花子さん。図の人とピアグループ（${n}個）は下の一覧からも選べます。`,
+        `つながりの図。中心は佐藤 花子さん。図の人とピアグループ（${n}個）は、この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。`,
       );
       expect(peopleSummary('ok', 47, n)).toBe(`図の人とピアグループを一覧で選ぶ（47人・ピアグループ ${n}個）`);
     });

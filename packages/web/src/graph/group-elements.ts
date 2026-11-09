@@ -2,7 +2,7 @@
 // 人のノード・つながりの線（toGraphElements）は Sprint 1 のまま変えず、この関数の結果を足して Cytoscape.js に渡す。
 // グループのノードは hop を持たない（輪の位置・concentric の値・輪の楕円の計算の対象にしない。PG-6-20）
 import type { NetworkGroup, NetworkGroupConnection, NetworkGroupGroupConnection, NetworkMembership } from '@scb/shared';
-import { type GraphElements, PERSON_Z_BASE } from './elements';
+import { type GraphElements, frontZ } from './elements';
 import { groupPositions } from './group-layout';
 import type { GraphScale } from './scale';
 import { edgeWidth, groupSize } from './size';
@@ -17,11 +17,11 @@ export type GroupNodeData = {
   /** 多さ（接続の数。Sprint 3）。四角の大きさ size = groupSize(degree, scale.node) の元（graph-style.md §10.1.1） */
   degree: number;
   size: number;
-  /** 重なり順。人と同じ帯（620〜1380）に収め、線より上・選択中より下に描く（§7） */
+  /** 重なり順。自分・中心・1次と同じ手前の帯（1400〜1960）。2次・3次の人より手前、選択中より下（§7 の「2つの帯」） */
   z: number;
   /**
-   * 名前の場所を取れたか（groupPositions の結果のまま。graph-style.md §4.6.3）。
-   * false のグループは選んでいない時に名前を出さない（applyLabelVisibility。§6.2）
+   * 名前の場所を取れたか（groupPositions の段1 なら true。graph-style.md §14.2 の 6）。
+   * 名前を隠すのには使わず、名前の間引きの段5 の中の順（場所を取ったグループを先）に使う（§13.4）
    */
   labelRoom: boolean;
 };
@@ -64,10 +64,6 @@ export type GroupElements = {
   edges: { group: 'edges'; data: MembershipEdgeData | GroupConnectionEdgeData | GroupGroupConnectionEdgeData }[];
 };
 
-/** 人の z の帯（y が ±380 以内なので 620〜1380）。グループもこの中に収める */
-const Z_MIN = 620;
-const Z_MAX = 1380;
-
 /** つながりの線の id（`${source}__${target}`）とぶつからない所属の線の id */
 export function membershipEdgeId(group: string, peer: string): string {
   return `m__${group}__${peer}`;
@@ -99,9 +95,15 @@ export function toGroupElements(
       y: p.position.y,
       size: p.data.size,
       label: p.data.label,
+      degree: p.data.degree,
     })),
     scale,
     canvas,
+    // 最初の表示で先に置かれる名前（自分・中心・1次）を避けるため（graph-style.md §14.2 の 2）
+    {
+      selfId: persons.find((p) => p.data.isSelf)?.data.id ?? '',
+      centerId: persons.find((p) => p.data.isCenter)?.data.id ?? '',
+    },
   );
   const nodes = network.groups.map((g) => {
     const placed = positions.get(g.id) ?? { x: 0, y: 0, labelRoom: false };
@@ -116,7 +118,7 @@ export function toGroupElements(
         memberCount: g.memberCount,
         degree: g.degree,
         size: groupSize(g.degree, scale.node),
-        z: Math.min(Z_MAX, Math.max(Z_MIN, PERSON_Z_BASE - Math.round(position.y))),
+        z: frontZ(position.y),
         labelRoom: placed.labelRoom,
       },
       position,

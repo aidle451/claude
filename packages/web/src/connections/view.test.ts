@@ -353,11 +353,19 @@ describe('voteLines（connections.md §5。PG-7-32・PG-7-33）', () => {
     ).toContain('あなたは反対しました。');
   });
 
-  it('PG-7: 終わった申請（accepted・declined・cancelled）は数を出さない（§5 の下の注）（PG-7-33）', () => {
+  // Sprint 4 で読み替え（sprint-4.md の読み替えの表 FB3-3。notifications.md §9.1）: 終わった申請は、側がグループで
+  // accepted・declined なら [見出し, 決まった時の数] を返し、それ以外（cancelled・側がピア）は何も返さない（見出しだけを返さない）
+  it('PG-7: 終わった申請（accepted・declined・cancelled）は「（メンバー N人）」の数・要る人数・あなたの賛否の行を出さない（PG-7-33 を FB3-3-20 で読み替え）', () => {
     for (const status of ['accepted', 'declined', 'cancelled'] as const) {
-      const t = lines(toBousai({ approvals: 3, rejections: 0 }, { status }));
-      expect(t, status).not.toMatch(/賛成 \d・反対 \d/);
+      const t = lines(
+        toBousai(
+          { approvals: 3, rejections: 0 },
+          { status, votes: { memberCount: 4, majority: 3, approvals: 3, rejections: 0, myVote: 'approve' } },
+        ),
+      );
+      expect(t, status).not.toMatch(/（メンバー \d+人）/);
       expect(t, status).not.toContain('あと');
+      expect(t, status).not.toContain('あなたは賛成しました。');
     }
   });
 });
@@ -365,5 +373,69 @@ describe('voteLines（connections.md §5。PG-7-32・PG-7-33）', () => {
 describe('needToDecide（connections.md §9）', () => {
   it('PG-7: Math.floor(n / 2) + 1（1→1、2→2、3→2、4→3、5→3）（PG-7-30）', () => {
     expect([1, 2, 3, 4, 5].map((n) => needToDecide(n))).toEqual([1, 2, 2, 3, 3]);
+  });
+});
+
+describe('voteLines の終わった申請（notifications.md §9.1。FB3-3-20）', () => {
+  it('FB3-3: accepted・側がグループ（段階 to）→ ちょうど [「「防災テックの会」のメンバーの賛否」, 「決まった時: 賛成 3・反対 0」]（FB3-3-20）', () => {
+    const r = toBousai(
+      { approvals: 3, rejections: 0 },
+      { status: 'accepted', votes: { memberCount: 4, majority: 3, approvals: 3, rejections: 0 } },
+    );
+    expect(call(voteLines, r, ME)).toEqual(['「防災テックの会」のメンバーの賛否', '決まった時: 賛成 3・反対 0']);
+  });
+
+  it('FB3-3: declined・側がグループ（段階 to で反対が半数を超えた）→ [見出し, 「決まった時: 賛成 1・反対 3」]（FB3-3-20）', () => {
+    const r = toBousai(
+      { approvals: 1, rejections: 3 },
+      { status: 'declined', votes: { memberCount: 4, majority: 3, approvals: 1, rejections: 3 } },
+    );
+    expect(call(voteLines, r, ME)).toEqual(['「防災テックの会」のメンバーの賛否', '決まった時: 賛成 1・反対 3']);
+  });
+
+  it('FB3-3: declined・申請する側の段階（side from）→ 申請する側のグループの見出しと「決まった時: 賛成 1・反対 3」（FB3-3-20）', () => {
+    const r = groupRequest({
+      from: groupEnd('bousai', 4),
+      to: groupEnd('lab', 3),
+      requestedBy: 'suzuki',
+      stage: 'from',
+      status: 'declined',
+      votes: { memberCount: 4, majority: 3, approvals: 1, rejections: 3 },
+    });
+    expect(call(voteLines, r, ME)).toEqual(['「防災テックの会」のメンバーの賛否', '決まった時: 賛成 1・反対 3']);
+  });
+
+  it('FB3-3: 決まった後にメンバーが増えた votes（memberCount 5・majority 3）でも「メンバー」「5人」を出さない（B13）（FB3-3-20）', () => {
+    const r = toBousai(
+      { approvals: 3, rejections: 0 },
+      { status: 'accepted', votes: { memberCount: 5, majority: 3, approvals: 3, rejections: 0 } },
+    );
+    const t = lines(r);
+    expect(t).toContain('決まった時: 賛成 3・反対 0');
+    expect(t).not.toContain('5人');
+    expect(t.replace('のメンバーの賛否', '')).not.toContain('メンバー');
+  });
+
+  it('FB3-3: cancelled → 見出しも数も出さない（空の配列）（FB3-3-20）', () => {
+    const r = toBousai({ approvals: 1, rejections: 0 }, { status: 'cancelled' });
+    expect(call(voteLines, r, ME)).toEqual([]);
+  });
+
+  it('FB3-3: 側がピア（相手が佐藤 花子で承認・辞退した）→ 何も出さない（FB3-3-20）', () => {
+    for (const status of ['accepted', 'declined'] as const) {
+      const r = groupRequest({ from: groupEnd('bousai', 4), to: peerEnd('sato'), requestedBy: 'suzuki', status });
+      expect(call(voteLines, r, ME), status).toEqual([]);
+    }
+  });
+
+  it('FB3-3: withMyVote: false（お知らせ）でも同じ2行（FB3-3-20）', () => {
+    const r = toBousai(
+      { approvals: 3, rejections: 0 },
+      { status: 'accepted', votes: { memberCount: 4, majority: 3, approvals: 3, rejections: 0, myVote: 'approve' } },
+    );
+    expect(call(voteLines, r, ME, { withMyVote: false })).toEqual([
+      '「防災テックの会」のメンバーの賛否',
+      '決まった時: 賛成 3・反対 0',
+    ]);
   });
 });

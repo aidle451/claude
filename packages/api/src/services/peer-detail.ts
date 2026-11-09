@@ -10,8 +10,8 @@ import { groupByOwner, interfacesOfPeers } from '../repo/interfaces';
 import { groupsOfPeer } from '../repo/peer-groups';
 import { findPeerProfile } from '../repo/peers';
 
-/** 「何次か」を数える上限。これを超える・届かない場合は null（network.md §2） */
-const MAX_HOP = 3;
+/** 「何次か」を数える上限。これを超える・届かない場合は null（network.md §2）。探す（services/search.ts）も同じ値を使う */
+export const MAX_HOP = 3;
 
 export async function buildPeerDetail(access: DbAccess, meId: string, targetId: string): Promise<PeerDetail> {
   const profile = await findPeerProfile(access, targetId);

@@ -1,12 +1,13 @@
 // ピアグループの詳細の「接続の申請」の一覧（connections.md §6。PG-7-32・PG-7-33・PG-7-37）。誰が見ても出す。
 // 賛否・取り消しの 200 は応答でその項目を替え、終わった項目は次に詳細を取り直すまで残す（呼び出し側が足し戻す）
 import { ERROR_CODE, type GroupConnectionRequest, type PeerGroupDetail } from '@scb/shared';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isUnauthorized } from '../../api/client';
 import { respondToGroupConnectionRequest } from '../../api/connections';
 import { type ActionError, errorCode, plainError, retryLaterError } from '../../connections/action-error';
-import { endLabel, stageLine, voteLines } from '../../connections/view';
+import { endLabel, involvesMeAsPeer, stageLine, voteLines } from '../../connections/view';
 import { formatJpDateTime } from '../../format/date';
+import { shouldRefreshSearchAfterError } from '../../search/refresh-on-error';
 import type { ApiGuard } from '../api-guard';
 
 type Action = 'approve' | 'reject' | 'cancel';
@@ -32,6 +33,11 @@ type Props = {
   onConnected: () => void;
   /** 件数を取り直す（GET /me） */
   refreshCount: () => void;
+  /**
+   * 自分というピアが端にいる申請の取り消し・承認・辞退が成功した、または 409・404 で失敗した（探した結果を探し直す。search.md §5）。
+   * 失敗の時も呼ぶので、応答の中身を前提にしない。メンバーとしての賛否では呼ばない
+   */
+  onRelationChanged: () => void;
 };
 
 /** 申請する側の段階の側がピア（あなた）か。ボタンの文言が「承認する」「辞退する」になる（§5） */
@@ -61,7 +67,17 @@ export function voteResultText(prev: GroupConnectionRequest, res: GroupConnectio
   return left <= 0 ? `${base}${UNDECIDED}` : base;
 }
 
-export function RequestList({ guard, selfId, requests, now, onUpdated, refresh, onConnected, refreshCount }: Props) {
+export function RequestList({
+  guard,
+  selfId,
+  requests,
+  now,
+  onUpdated,
+  refresh,
+  onConnected,
+  refreshCount,
+  onRelationChanged,
+}: Props) {
   const [cards, setCards] = useState<Record<string, CardState>>({});
   const [note, setNote] = useState('');
   const [focus, setFocus] = useState<{ id: string | null; n: number } | null>(null);
@@ -100,15 +116,22 @@ export function RequestList({ guard, selfId, requests, now, onUpdated, refresh, 
     setCard(r.id, { busy: action, error: null, result: null });
     try {
       const res = await guard(respondToGroupConnectionRequest(r.id, action));
+      // 自分（ピア）が端の申請の取り消し・承認・辞退だけ探し直す。メンバーとしての賛否では探し直さない（search.md §5）。
+      // 探し直し・件数・図の取り直しは、応答の前に詳細を離れていても呼ぶ（search.md §9）
+      if (involvesMeAsPeer(res, selfId)) onRelationChanged();
+      if (action !== 'cancel') refreshCount();
+      // 成立した時だけ図を取り直す。詳細は取り直さない（項目と結果の文が消えるため。§6.2）
+      if (res.status === 'accepted') onConnected();
       if (!mounted.current) return;
       onUpdated(res);
       setCard(r.id, { busy: null, error: null, result: voteResultText(r, res, action) });
       setFocus((f) => ({ id: r.id, n: (f?.n ?? 0) + 1 }));
-      if (action !== 'cancel') refreshCount();
-      // 成立した時だけ図を取り直す。詳細は取り直さない（項目と結果の文が消えるため。§6.2）
-      if (res.status === 'accepted') onConnected();
     } catch (e) {
-      if (isUnauthorized(e) || !mounted.current) return;
+      if (isUnauthorized(e)) return;
+      // 失敗には応答が無いので、押す前の項目の向きで分ける。同じ approve・reject の API に、本人としての承認・辞退と
+      // メンバーとしての賛否の両方があり、賛否はどの失敗でも探し直さない（search.md §5）
+      if (involvesMeAsPeer(r, selfId) && shouldRefreshSearchAfterError(e)) onRelationChanged();
+      if (!mounted.current) return;
       const { code } = errorCode(e);
       if (code === ERROR_CODE.ALREADY_VOTED || code === ERROR_CODE.REQUEST_NOT_PENDING) {
         setCard(r.id, { busy: null, error: plainError(e) });
@@ -193,12 +216,15 @@ function RequestCard({ request: r, selfId, now, state, onAct }: CardProps) {
         </blockquote>
       )}
       {pending && <p className="votes__stage">{stageLine(r, selfId)}</p>}
-      {pending && (
+      {/* 終わった申請も同じ関数（決まった時の賛否の数だけを返す。notifications.md §9.1。FB3-3） */}
+      {voteLines(r, selfId).length > 0 && (
         <div className="votes">
+          {/* 行の間に空白を置き、文字として続けて読んだ時に行がつながらないようにする */}
           {voteLines(r, selfId).map((line, i) => (
-            <p key={i} className="votes__line">
-              {line}
-            </p>
+            <Fragment key={i}>
+              {i > 0 && ' '}
+              <p className="votes__line">{line}</p>
+            </Fragment>
           ))}
         </div>
       )}

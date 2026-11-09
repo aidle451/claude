@@ -12,6 +12,7 @@ import { interfaceRoutes } from './routes/interfaces';
 import { notificationRoutes } from './routes/notifications';
 import { peerGroupRoutes } from './routes/peer-groups';
 import { peerRoutes } from './routes/peers';
+import { searchRoutes } from './routes/search';
 import { sessionRoutes } from './routes/session';
 
 /** health だけを使う依存（Sprint 0 のテストはこれだけで createApp を呼ぶ） */
@@ -50,6 +51,7 @@ export function createApp(deps: AppDeps): Hono {
     app.route(API_BASE_PATH, groupInvitationRoutes(authDeps));
     app.route(API_BASE_PATH, notificationRoutes(authDeps));
     app.route(API_BASE_PATH, connectionRequestRoutes(authDeps));
+    app.route(API_BASE_PATH, searchRoutes(authDeps));
   }
 
   // Hono の既定は text/plain のため、全パス共通で Error 形式にそろえる（ADR 0005）。未対応メソッドもここで 404

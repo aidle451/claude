@@ -22,6 +22,8 @@ export type GroupConnectProps = {
   onConnected: () => void;
   /** 件数を取り直す（GET /me） */
   refreshCount: () => void;
+  /** 自分というピアとの関係が変わった、または 409・404 で失敗した（探した結果を探し直す。search.md §5） */
+  onRelationChanged: () => void;
   onOpenGroup: (group: { id: string; name: string }) => void;
 };
 
@@ -104,6 +106,9 @@ export function GroupDetailView({ group, selfId, inGraph, justCreated, onSelectP
         requests={requests}
         onCreated={(res) => patch((g) => ({ ...g, connectionRequests: [res, ...g.connectionRequests] }))}
         refresh={connect.refresh}
+        // onRelationChanged（探し直す）は、あなた（ピア）としての申請の成功と 409・404 の失敗の時だけ呼ぶ。ピアグループとしての申請は
+        // 自分というピアとの関係ではないので呼ばない。onCreated（一覧に足す）は、あなたとしての申請とピアグループとしての申請の両方で呼ぶ（search.md §5）
+        onRelationChanged={connect.onRelationChanged}
         onOpenGroup={connect.onOpenGroup}
       />
 
@@ -173,6 +178,7 @@ export function GroupDetailView({ group, selfId, inGraph, justCreated, onSelectP
         refresh={connect.refresh}
         onConnected={connect.onConnected}
         refreshCount={connect.refreshCount}
+        onRelationChanged={connect.onRelationChanged}
       />
 
       <section className="detail__section">

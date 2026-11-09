@@ -42,6 +42,8 @@ const ROUTES: { label: string; path: () => string }[] = [
   // Sprint 2 で足したログインが必要な GET（同じログインの確認を通すこと。PG-1-03・PG-3-09）
   { label: 'GET /interfaces', path: () => '/api/v1/interfaces' },
   { label: 'GET /notifications', path: () => '/api/v1/notifications' },
+  // Sprint 4 で足したログインが必要な GET（S2-1-13。同じログインの確認を通すこと）
+  { label: 'GET /search', path: () => '/api/v1/search' },
 ];
 
 describe('ログインが必要なルートの Cookie の確認（S1-1-10〜S1-1-12）', () => {

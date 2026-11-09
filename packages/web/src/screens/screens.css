@@ -587,7 +587,7 @@ p.value-unset {
 
   .main-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--pane-right-width);
+    grid-template-columns: var(--pane-left-width) minmax(0, 1fr) var(--pane-right-width);
     min-height: 0;
     overflow: hidden;
   }
@@ -614,15 +614,14 @@ p.value-unset {
     border-radius: var(--radius-md);
   }
 
-  /* 選んでいない時も1行分の高さを残し、キャンバスの大きさが変わって図が作り直されるのを防ぐ */
-  /* PC は1行に固定する（折り返すとキャンバスの高さが変わり、図が作り直されて拡大・位置が戻るため。graph.md §8.6）。
-     入り切らない時は「…」で切り、全文は title と読み上げで伝える */
+  /* PC は2行の高さに固定する（文が替わってもキャンバスの大きさが変わらないように。graph.md §9.4。B14）。
+     2行で入り切らない時は2行目の終わりを「…」で切り、全文は title と読み上げで伝える */
   .graph-selection {
-    min-height: calc(var(--font-size-md) * var(--line-height-body));
-    height: calc(var(--font-size-md) * var(--line-height-body));
+    display: -webkit-box;
+    height: calc(var(--font-size-md) * var(--line-height-body) * 2);
     overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .graph-legend {

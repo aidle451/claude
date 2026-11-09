@@ -36,7 +36,8 @@ afterEach(() => {
 });
 
 /** スマホの凡例の補足（graph.md §2.5。サイクル2） */
-const GROUP_NOTE = '四角は輪には数えません（置き場所は近さを表しません）';
+// Sprint 4 で読み替え（sprint-4.md の読み替えの表。graph-style.md §14.6。FB2-7）
+const GROUP_NOTE = '四角は輪には数えません（メンバーの近くに置きます）';
 
 function legendTexts(): string[] {
   const ul = graphPane().querySelector('ul.graph-legend');
@@ -76,7 +77,7 @@ describe('凡例・キャンバスの読み上げ名（PG-6-22）', () => {
     expect(legendTexts().join(' ')).not.toContain('点線');
   });
 
-  it('PG-6: グループがいる図の凡例に、補足「四角は輪には数えません（置き場所は近さを表しません）」が「四角: ピアグループ」のすぐ後の別の項目（li.graph-legend__item--group-note）である。PC で隠すのは CSS（layout-css.test.ts と手動の確認）（graph.md §2.5。サイクル2）（PG-6-22）', async () => {
+  it('PG-6: グループがいる図の凡例に、補足「四角は輪には数えません（メンバーの近くに置きます）」（FB2-7 で読み替え）が「四角: ピアグループ」のすぐ後の別の項目（li.graph-legend__item--group-note）である。PC で隠すのは CSS（layout-css.test.ts と手動の確認）（graph.md §2.5。サイクル2）（PG-6-22）', async () => {
     installLoggedInWithGroups();
     await openMain();
     await waitFor(() => expect(legendTexts()).toContain('四角: ピアグループ'));
@@ -96,12 +97,12 @@ describe('凡例・キャンバスの読み上げ名（PG-6-22）', () => {
     expect(graphPane().querySelector('li.graph-legend__item--group-note')).toBeNull();
   });
 
-  it('PG-6: キャンバスの読み上げ名は、グループがいる時だけ「図の人とピアグループ（2個）は下の一覧からも選べます。」（graph.md §2.3）（PG-6-22）', async () => {
+  it('PG-6: キャンバスの読み上げ名は、グループがいる時だけ「図の人とピアグループ（2個）は、この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。」（graph.md §2.3）（PG-6-22）', async () => {
     installLoggedInWithGroups();
     await openMain();
     await waitFor(() =>
       expect(within(graphPane()).getByRole('img').getAttribute('aria-label')).toBe(
-        `つながりの図。中心はあなた（${NAME.self}）。図の人とピアグループ（2個）は下の一覧からも選べます。`,
+        `つながりの図。中心はあなた（${NAME.self}）。図の人とピアグループ（2個）は、この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。`,
       ),
     );
   });

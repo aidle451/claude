@@ -18,9 +18,11 @@ import { fetchNotifications, markNotificationsRead } from '../api/notifications'
 import { fetchMe } from '../api/session';
 import { StatusView } from '../components/StatusView';
 import { type ActionError, errorCode, plainError, retryLaterError } from '../connections/action-error';
+import { involvesMeAsPeer } from '../connections/view';
 import { useRequestTracker } from '../hooks/useRequestTracker';
 import { LOADING, type LoadState, RETRY_HINT, RETRY_LABEL, toErrorLoad } from '../load-state';
 import { applyReply, hasFreshNotices, shouldMarkReadOnOpen } from '../notifications/view';
+import { shouldRefreshSearchAfterError } from '../search/refresh-on-error';
 import type { ApiGuard } from './api-guard';
 import { focusDetailTitle } from './focus-targets';
 import { NoticeItem, type NoticeOpenTarget, type ReplyChoice } from './NoticeItem';
@@ -39,6 +41,11 @@ type Props = {
   beginCount: () => (count: number) => void;
   /** つながり・接続・グループへの参加ができた（図を静かに取り直す。graph.md §4.2・§8.3） */
   onConnected: () => void;
+  /**
+   * 自分（ピア）の関係が変わる返事をした（つながりの申請・自分あての接続の申請の承認・辞退、誘いの参加・辞退）、
+   * またはその返事が 409・404 で失敗した。探した結果を探し直す。メンバーとしての賛否では呼ばない（search.md §5・notifications.md §9.4）
+   */
+  onRelationChanged: () => void;
   onOpenGroup: (group: NoticeOpenTarget) => void;
   onOpenPeer: (peer: NoticeOpenTarget) => void;
   onClose: () => void;
@@ -96,6 +103,7 @@ export function NoticesView({
   selfId,
   beginCount,
   onConnected,
+  onRelationChanged,
   onOpenGroup,
   onOpenPeer,
   onClose,
@@ -300,12 +308,17 @@ export function NoticesView({
       // 結果はフォーカスの移動だけで伝える（状態の文が読まれる。§3.4・§6）
       setFocusRequest({ id: n.id });
       if (isConnected(done)) onConnected();
+      if (changesMyRelation(done, selfId)) onRelationChanged();
       // 誘いを承認した時は、加わったグループの返事待ちの接続の申請のお知らせが届くので一覧を静かに取り直す（PG-7-36）
       if (done.api === 'invitation' && done.res.status === 'accepted') load(true);
       // 件数は GET /me で取り直す（手元で数え直さない）。一覧の取り直しより後に始めて、こちらの件数を使う
       refreshCount();
     } catch (err) {
       if (isUnauthorized(err)) return;
+      // 409・404 は関係がもう変わっていたので、探した結果も今の状態にそろえる。お知らせを閉じた後でも呼ぶ（search.md §5）
+      if (isMyRelationReply(n, target.api, selfId) && shouldRefreshSearchAfterError(err)) onRelationChanged();
+      // 閉じた後は、項目のエラーも一覧の取り直しも要らない
+      if (!mountedRef.current) return;
       const { code } = errorCode(err);
       if (
         code === ERROR_CODE.INVITATION_NOT_PENDING ||
@@ -393,6 +406,20 @@ export function NoticesView({
       )}
     </div>
   );
+}
+
+/** 自分（ピア）の関係が変わる返事か（探し直す。グループのメンバーとしての賛否では false） */
+function changesMyRelation(reply: Reply, selfId: string): boolean {
+  return reply.api !== 'group-request' || involvesMeAsPeer(reply.res, selfId);
+}
+
+/**
+ * 失敗した返事が、自分（ピア）の関係の操作だったか。失敗には応答が無いので、押す前のお知らせの申請の向きで分ける
+ * （接続の申請の approve・reject は、本人としての承認・辞退とメンバーとしての賛否の両方に使うため。search.md §5）
+ */
+function isMyRelationReply(n: Notification, api: Reply['api'], selfId: string): boolean {
+  if (api !== 'group-request') return true;
+  return 'groupRequest' in n && involvesMeAsPeer(n.groupRequest, selfId);
 }
 
 /** つながり・接続・参加ができた返事か（図を静かに取り直す） */

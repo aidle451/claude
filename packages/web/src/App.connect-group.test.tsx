@@ -441,7 +441,11 @@ describe('「接続の申請」の一覧（connections.md §6.1。PG-7-33・PG-7
     );
     expect(requestCards()).toHaveLength(3);
     expect(requestListHeading()).toBe('接続の申請（返事待ち 2件）');
-    expect(text(cardOf(NAME.sato, GROUP_NAME.bousai))).not.toMatch(/賛成 \d・反対 \d/);
+    // Sprint 4 で FB3-3-20（notifications.md §9.1。グループの詳細の終わった申請も同じ2行）に合わせて読み替えた:
+    // 終わった申請は「決まった時: 賛成 N・反対 M」を出し、返事待ちの時の数え方（賛成 N・反対 M（メンバー N人））は出さない
+    const done = text(cardOf(NAME.sato, GROUP_NAME.bousai));
+    expect(done).toContain('決まった時: 賛成 2・反対 0');
+    expect(done).not.toContain('（メンバー');
     await waitFor(() => expect(api.callsOf(PATH.network('self')).length).toBe(netBefore + 1));
     expect(api.callsOf(PATH2.group(GROUP_ID.bousai))).toHaveLength(1);
   });

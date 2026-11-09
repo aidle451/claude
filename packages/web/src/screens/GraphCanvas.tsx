@@ -1,24 +1,33 @@
-// 同心円のキャンバス（graph.md §2.3、graph-style.md §4・§9）。
+// 同心円のキャンバス（graph.md §2.3、graph-style.md §4・§9・§12〜§15）。
 // Cytoscape.js は入れ物ごとに1回だけ作り、network が変わるたびに要素を差し替える（React の再描画で作り直さない）。
-// 入れ物の中には Cytoscape.js が作る要素以外を置かない（React の子を入れない）
+// 入れ物の中には Cytoscape.js が作る要素以外を置かない（React の子を入れない）。
+// 探した候補の印・名前の間引き・選択の枠はクラスの付け外しだけで替え、図を作り直さない（拡大・位置・脈打ちを保つ）。
+// 注目の線の脈打ちは useFocusPulse に分けた: 注目の点が変わった時のほか、自分の操作による取り直しで注目の線が増えた時も始める
+// （graph-style.md §15.1）。待ちの間に別のきっかけが来たら、待ちを捨てて後のきっかけで決める（§15.2）
 import type { Network } from '@scb/shared';
 import type { Core, CytoscapeOptions, ElementDefinition, StylesheetJson } from 'cytoscape';
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { createCy } from '../graph/createCy';
-import { applyFocus, FOCUS_EDGE_CLASS, focusEdgesGrew, startFocusPulse } from '../graph/focus';
 import { toGraphElements } from '../graph/elements';
 import { toGroupElements } from '../graph/group-elements';
-import { type LabelVisibility, applyLabelVisibility, labelVisibility } from '../graph/labels';
+import { applyLabelPlacement, applyLabelScale } from '../graph/labels';
 import { ringGuideElements } from '../graph/layout';
-import { graphScale, viewportFor } from '../graph/scale';
+import { applyMatch } from '../graph/match';
+import { type GraphScale, closeScale, graphScale, sameScale, viewportFor } from '../graph/scale';
 import { applySelection } from '../graph/selection';
 import { buildGraphStyle } from '../graph/style';
 import { GRAPH_TOKENS } from '../graph/tokens';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { PulseHold } from './GraphPane';
+import { useFocusPulse } from './useFocusPulse';
 
 /** キャンバスの大きさが変わってから描き直すまでの待ち（止まってから1回だけ描き直す。graph.md §5） */
 const RESIZE_SETTLE_MS = 200;
+/**
+ * 拡大・縮小の後に名前を当て直すまでの待ち（1フレーム。graph-style.md §13.2）。
+ * ピンチの間に何度も当て直さないため。requestAnimationFrame でなく時計を使うのは、テストの偽の時計で進められるようにするため
+ */
+const FRAME_MS = 16;
 
 // 選択はアプリが持つ（autounselectify）。ノードのドラッグはリングの位置の意味を崩すので禁止する（graph.md §2.3）
 const CY_SETTINGS: CytoscapeOptions = {
@@ -33,6 +42,15 @@ const CY_SETTINGS: CytoscapeOptions = {
 
 export type GraphCanvasControl = { resetView: () => void };
 
+/** 探した候補（graph-style.md §12・search.md §9）。order は探した結果の並び（名前の間引きの段3 の順） */
+export type MatchSets = {
+  peerIds: ReadonlySet<string>;
+  groupIds: ReadonlySet<string>;
+  order: readonly string[];
+};
+
+export const NO_MATCH: MatchSets = { peerIds: new Set(), groupIds: new Set(), order: [] };
+
 type Props = {
   /** 描く図。読み込み中・エラーの時は null（前の図を消す） */
   network: Network | null;
@@ -40,8 +58,10 @@ type Props = {
   selectedId: string | null;
   /** 注目の点（線を目立たせる点。graph-style.md §11.1）。図が無ければ null */
   focusId: string | null;
-  /** 脈打ちを取り直しの成功まで待つ印（成立のお知らせの「見る」。graph-style.md §11.3） */
+  /** 脈打ちを取り直しの成功まで待つ印（graph-style.md §15.1） */
   pulseHold: PulseHold;
+  /** 探した候補（無ければ空の集合） */
+  match: MatchSets;
   label: string;
   /** 人またはピアグループのノードを押した */
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
@@ -49,101 +69,57 @@ type Props = {
   controlRef: RefObject<GraphCanvasControl | null>;
 };
 
-export function GraphCanvas({ network, selfId, selectedId, focusId, pulseHold, label, onSelect, controlRef }: Props) {
+export function GraphCanvas({
+  network,
+  selfId,
+  selectedId,
+  focusId,
+  pulseHold,
+  match,
+  label,
+  onSelect,
+  controlRef,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
   // Cytoscape.js のイベントから最新の値を読むため ref に写す（イベントを付け直さずに済ませる）
   const reducedMotion = useReducedMotion();
-  const latest = useRef({ network, selfId, selectedId, focusId, pulseHold, onSelect, reducedMotion });
+  const latest = useRef({ network, selfId, selectedId, focusId, pulseHold, match, onSelect, reducedMotion });
   useEffect(() => {
-    latest.current = { network, selfId, selectedId, focusId, pulseHold, onSelect, reducedMotion };
+    latest.current = { network, selfId, selectedId, focusId, pulseHold, match, onSelect, reducedMotion };
   });
-  // 前の注目の点と、動いている脈打ちを止める関数（graph-style.md §11.3。注目の点が変わった時だけ始める）
-  const prevFocus = useRef<string | null>(null);
-  // 前の注目の線の id の組（「見る」の取り直しで同じ注目の点のまま線が増えたかを比べる。graph-style.md §11.3・§11.4）
-  const prevFocusEdges = useRef<ReadonlySet<string>>(new Set());
-  const stopPulse = useRef<(() => void) | null>(null);
+  const pulse = useFocusPulse(cyRef, latest);
+  const { syncFocus, noteHold, haltPulse } = pulse;
+  const resetPulse = pulse.reset;
 
-  // 待っている脈打ち: どの「見る」か（token）と、その「見る」を押す前の注目の点・注目の線の id の組（graph-style.md §11.4）
-  const heldPulse = useRef<{ token: number; before: string | null; beforeEdges: ReadonlySet<string> } | null>(null);
-
-  const haltPulse = useCallback(() => {
-    stopPulse.current?.();
-    stopPulse.current = null;
-  }, []);
-
-  /** 新しい「見る」の待ちが始まっていれば、押す前の注目の点と線の組を覚える（注目の点を書き換える前に呼ぶ） */
-  const noteHold = useCallback(() => {
-    const hold = latest.current.pulseHold;
-    if (hold.mode === 'hold' && heldPulse.current?.token !== hold.token) {
-      heldPulse.current = { token: hold.token, before: prevFocus.current, beforeEdges: prevFocusEdges.current };
-    }
-  }, []);
-
-  /** 注目の印を付け、付けた注目の線の id の組を覚える（次の「見る」で押す前の組として使う） */
-  const markFocus = useCallback((cy: Core, id: string | null) => {
-    applyFocus(cy, id);
-    prevFocus.current = id;
-    prevFocusEdges.current = new Set(cy.edges(`.${FOCUS_EDGE_CLASS}`).map((edge) => edge.id()));
-  }, []);
-
-  /**
-   * 注目の線の印を付け直す。注目の点が前と変わった時だけ脈打ちを始める（同じ点のままの静かな取り直し・作り直しでは始めない）。
-   * 図を作り直した時（redrawn）は、同じ点のままでも前の動きを止める（+2 のまま残る）
-   */
-  const syncFocus = useCallback(
-    (redrawn: boolean) => {
-      const cy = cyRef.current;
-      if (!cy) return;
-      const { focusId: id, reducedMotion: reduced, pulseHold: hold } = latest.current;
-      noteHold();
-      if (hold.mode === 'hold') {
-        // 成立のお知らせの「見る」の取り直しを待つ間は、注目の印だけ付け直して脈打ちは始めない
-        // （始めると古い図の線が一瞬動いて、取り直しの作り直しで止まる。graph-style.md §11.3）
-        if (redrawn || id !== prevFocus.current) haltPulse();
-        markFocus(cy, id);
-        return;
-      }
-      // 待ちは、その「見る」の取り直しの成功で作り直した時に1回だけ使う。捨てられた待ち（ほかの選択・中心の切り替え・失敗）も
-      // ここで片付ける
-      const held = heldPulse.current;
-      heldPulse.current = null;
-      const released = held !== null && hold.mode === 'release' && redrawn && held.token === hold.token;
-      // 作り直した図では、押す前の注目の点と比べる（待つ間に注目の点を書き換えているため）
-      const changed = released ? id !== held.before : id !== prevFocus.current;
-      if (redrawn || changed) haltPulse();
-      markFocus(cy, id);
-      // 「見る」の取り直しに限り、同じ注目の点でも注目の線の組が増えたら脈打つ（新しい線を見せる。ユーザー決定 2026-10-29）。
-      // 減っただけ・変わらない時と、ほかのきっかけの取り直しでは脈打たない（§11.3・§11.6）
-      const grew = released && !changed && focusEdgesGrew(held.beforeEdges, prevFocusEdges.current);
-      if (!(changed || grew) || id === null) return;
-      stopPulse.current = startFocusPulse(
-        cy,
-        { reducedMotion: reduced, cycleMs: GRAPH_TOKENS.highlightPulseMs, count: GRAPH_TOKENS.highlightPulseCount },
-        // テストの偽の時計で数えられるよう、呼ぶ時点の setTimeout を使う
-        { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) },
-      );
-    },
-    [haltPulse, noteHold, markFocus],
-  );
-  // 最後に描いた時のキャンバスの大きさ。ResizeObserver は見始めた直後に必ず1回知らせるので、
-  // 大きさが変わっていない知らせで作り直して最初の脈打ちを止めないために覚えておく（graph-style.md §11.3）
+  // 最後に描いた時のキャンバスの大きさと、その時の縮尺。ResizeObserver は見始めた直後に必ず1回知らせるので、
+  // 大きさが変わっていない知らせで作り直さないために覚えておく。縮尺は大きさが少し変わった時に作り直すかを決めるのに使う（§15.3）
   const drawnSize = useRef<{ width: number; height: number } | null>(null);
-  // 名前の出し分けに使う縦の縮尺（今の図を作った時の値）と、前回付けた出し分け（ピンチ中の無駄な付け直しを省く）
-  const labelState = useRef<{ ringScale: number; vis: LabelVisibility | null }>({
-    ringScale: graphScale(0, 0).ringY,
-    vis: null,
-  });
+  const drawnScale = useRef<GraphScale | null>(null);
 
-  /** 今の拡大率で名前の出し分けのクラスを付ける。要素を作り直した時は前回の値によらず必ず付ける */
-  const refreshLabels = useCallback((force: boolean) => {
+  /** 名前の間引きを今の拡大率・選択・候補でやり直す（graph-style.md §13.5） */
+  const relabel = useCallback(() => {
     const cy = cyRef.current;
     if (!cy) return;
-    const state = labelState.current;
-    const next = labelVisibility(state.ringScale, cy.zoom());
-    if (!force && state.vis && state.vis.main === next.main && state.vis.sub === next.sub) return;
-    state.vis = applyLabelVisibility(cy, state.ringScale);
+    const { network: net, selfId: self, selectedId: selected, match: m } = latest.current;
+    applyLabelPlacement(cy, {
+      selectedId: selected,
+      selfId: self,
+      centerId: net?.center ?? self,
+      peerMatch: m.peerIds,
+      groupMatch: m.groupIds,
+      matchOrder: m.order,
+    });
   }, []);
+
+  /** 候補の印を付け直し、名前の間引きをやり直す（graph-style.md §12.3） */
+  const rematch = useCallback(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const { selfId: self, match: m } = latest.current;
+    applyMatch(cy, m.peerIds, m.groupIds, self);
+    relabel();
+  }, [relabel]);
 
   /** 今の大きさで縮尺を求め、要素・スタイル・表示を作り直す（最初の表示に戻す） */
   const draw = useCallback(() => {
@@ -155,11 +131,12 @@ export function GraphCanvas({ network, selfId, selectedId, focusId, pulseHold, l
     const height = container.clientHeight;
     const scale = graphScale(width, height);
     drawnSize.current = { width, height };
+    drawnScale.current = scale;
     cy.batch(() => {
       cy.elements().remove();
       if (net) {
         const el = toGraphElements(net, self, scale);
-        // ピアグループは人の位置と名前を避けて置くので、人の要素を作った後に作る（graph-style.md §2.1・§4.6）
+        // ピアグループは人の位置と名前を避けて置くので、人の要素を作った後に作る（graph-style.md §2.1・§14）
         const groups = toGroupElements(net, el.nodes, scale, { width, height });
         cy.add([
           ...ringGuideElements(scale),
@@ -170,14 +147,39 @@ export function GraphCanvas({ network, selfId, selectedId, focusId, pulseHold, l
         ] as ElementDefinition[]);
       }
     });
-    // viewport() が zoom イベントを起こすので、その前に新しい縮尺に切り替えておく
-    labelState.current.ringScale = scale.ringY;
     cy.layout({ name: 'preset', fit: false, animate: false }).run();
     cy.viewport(viewportFor(width, height, scale));
-    refreshLabels(true);
+    // 名前の大きさ（拡大率の関数）を新しい拡大率で当てる
+    cy.style().update();
     applySelection(cy, selected);
+    rematch();
     syncFocus(true);
-  }, [refreshLabels, syncFocus]);
+  }, [rematch, syncFocus]);
+
+  /**
+   * キャンバスの大きさが変わった（止まってから 200ms 後）。縮尺の差が小さければ作り直さず、大きさだけ合わせて
+   * 見えていた真ん中を新しい真ん中へずらす（拡大・位置・選択・注目の線・脈打ち・候補の印を保つ。graph-style.md §15.3）
+   */
+  const resized = useCallback(() => {
+    const cy = cyRef.current;
+    const container = containerRef.current;
+    if (!cy || !container) return;
+    const last = drawnSize.current;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (last && last.width === width && last.height === height) return;
+    const before = drawnScale.current;
+    cy.resize();
+    // 大きさが取れずに仮の縮尺で描いていた時（幅か高さが 0）は、差によらず作り直す
+    const measured = last !== null && last.width > 0 && last.height > 0;
+    if (measured && before && closeScale(before, graphScale(width, height))) {
+      const pan = cy.pan();
+      cy.pan({ x: pan.x + (width - last!.width) / 2, y: pan.y + (height - last!.height) / 2 });
+      drawnSize.current = { width, height };
+      return;
+    }
+    draw();
+  }, [draw]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -198,15 +200,31 @@ export function GraphCanvas({ network, selfId, selectedId, focusId, pulseHold, l
       const kind = node.data('isGroup') === true ? 'group' : 'peer';
       latest.current.onSelect(kind, node.id(), String(node.data('name')));
     });
-    // ピンチ・ホイール・ボタンでの拡大縮小のたびに、名前の出し分けを決め直す（§6.1）
-    cy.on('zoom', () => refreshLabels(false));
+    // ピンチ・ホイール・ボタンでの拡大縮小のたびに、次のフレームで名前の大きさと出方を当て直す（§13.2）。
+    // 移動（pan）では当て直さない（結果が変わらない）
+    // 続けて起きた時は待ちを置き直す（止まってから1回。待ちが残ったまま次の zoom を捨てることが無いように）
+    let frame: ReturnType<typeof setTimeout> | undefined;
+    cy.on('zoom', () => {
+      clearTimeout(frame);
+      frame = setTimeout(() => {
+        frame = undefined;
+        if (!cy.destroyed()) applyLabelScale(cy);
+      }, FRAME_MS);
+    });
     cyRef.current = cy;
     controlRef.current = {
       resetView: () => {
         const c = containerRef.current;
         if (!c) return;
-        cy.viewport(viewportFor(c.clientWidth, c.clientHeight, graphScale(c.clientWidth, c.clientHeight)));
-        refreshLabels(false);
+        const now = graphScale(c.clientWidth, c.clientHeight);
+        // 今の図を作った時の縮尺と違えば作り直して最初の表示にする。同じなら表示だけ戻す（脈打ちも止めない。§15.3）
+        if (drawnScale.current && !sameScale(drawnScale.current, now)) {
+          cy.resize();
+          draw();
+          return;
+        }
+        cy.viewport(viewportFor(c.clientWidth, c.clientHeight, now));
+        applyLabelScale(cy);
       },
     };
 
@@ -216,47 +234,47 @@ export function GraphCanvas({ network, selfId, selectedId, focusId, pulseHold, l
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
         clearTimeout(timer);
-        timer = setTimeout(() => {
-          // 止まった時の大きさが最後に描いた時と同じなら作り直さない（拡大・位置・脈打ちをそのまま保つ）
-          const last = drawnSize.current;
-          if (last && last.width === container.clientWidth && last.height === container.clientHeight) return;
-          cy.resize();
-          draw();
-        }, RESIZE_SETTLE_MS);
+        timer = setTimeout(resized, RESIZE_SETTLE_MS);
       });
       observer.observe(container);
     }
     return () => {
       observer?.disconnect();
       clearTimeout(timer);
+      clearTimeout(frame);
       // 部品を外す時は脈打ちの時計を止める（壊した Cytoscape.js にクラスを付け外ししない）
-      haltPulse();
-      prevFocus.current = null;
-      prevFocusEdges.current = new Set();
-      heldPulse.current = null;
+      resetPulse();
       drawnSize.current = null;
+      drawnScale.current = null;
       controlRef.current = null;
       cy.destroy();
       cyRef.current = null;
     };
-  }, [controlRef, draw, refreshLabels, haltPulse]);
+  }, [controlRef, draw, resized, resetPulse]);
 
   // 図が変わった時（初回・中心の切り替え・再読み込み）は作り直し、選択の枠も付け直す
   useEffect(() => {
     draw();
   }, [network, selfId, draw]);
 
-  // 「見る」の待ちが始まった時は、注目の点が変わらなくても押す前の注目の点を覚える（今の図にいない人を選んだ時など）。
+  // 取り直しの待ちが始まった時は、注目の点が変わらなくても押す前の注目の点を覚える（今の図にいない人を選んだ時など）。
   // 注目の点が同じ描画で変わる時は syncFocus の中で先に覚えるので、どちらが先に走っても押す前の点になる
   useEffect(() => {
     noteHold();
   }, [pulseHold, noteHold]);
 
-  // 選択だけが変わった時は枠の付け外しだけ行う（拡大・移動の状態を保つ）
+  // 選択だけが変わった時は枠の付け外しと名前の間引き（段0 が替わる）だけ行う（拡大・移動の状態を保つ）
   useEffect(() => {
     const cy = cyRef.current;
-    if (cy) applySelection(cy, selectedId);
-  }, [selectedId]);
+    if (!cy) return;
+    applySelection(cy, selectedId);
+    relabel();
+  }, [selectedId, relabel]);
+
+  // 候補が替わった時は印の付け外しと名前の間引きだけ行う（作り直さない。graph-style.md §12.3）
+  useEffect(() => {
+    rematch();
+  }, [match, rematch]);
 
   // 注目の点だけが変わった時は線の印を付け直し、脈打ちを始め直す（図は作り直さない）
   useEffect(() => {

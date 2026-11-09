@@ -8,6 +8,7 @@ import { errorCode, isUnreachable, plainError, retryLaterError } from '../../con
 import { messageError, normalizeMessage } from '../../connections/message';
 import { peerConnectState } from '../../connections/view';
 import { formatJpDateTime } from '../../format/date';
+import { shouldRefreshSearchAfterError } from '../../search/refresh-on-error';
 import type { ApiGuard } from '../api-guard';
 import { MessageField } from '../MessageField';
 import { GroupAsForm } from './GroupAsForm';
@@ -31,6 +32,11 @@ type Props = {
   onConnected: () => void;
   /** 件数を取り直す（GET /me） */
   refreshCount: () => void;
+  /**
+   * 自分との関係が変わった（申請・取り消し・承認・辞退の成功）、または 409・404 で失敗した（探した結果を探し直す。search.md §5）。
+   * 失敗の時も呼ぶので、応答の中身を前提にしない
+   */
+  onRelationChanged: () => void;
   onOpenGroup: (group: { id: string; name: string }) => void;
 };
 
@@ -42,6 +48,7 @@ export function PeerConnectSection({
   refresh,
   onConnected,
   refreshCount,
+  onRelationChanged,
   onOpenGroup,
 }: Props) {
   const { sectionRef, feedback } = useSectionFeedback();
@@ -126,22 +133,29 @@ export function PeerConnectSection({
     if (!begin('send')) return;
     try {
       const res = await guard(createConnectionRequest(peer.id, normalizeMessage(draft)));
+      // 探し直し・図と件数の取り直しは、応答の前に詳細を離れていても呼ぶ（左の一覧と図のため。search.md §5・§9）
+      onRelationChanged();
+      if (res.status === 'accepted') {
+        onConnected();
+        refreshCount();
+      }
       if (!feedback.isMounted()) return;
       setDraft('');
       setOpenForm(null);
       if (res.status === 'accepted') {
-        // 相互の申請の自動成立。手元をつながった状態にしてから、詳細・図・件数を取り直す（§2.3）
+        // 相互の申請の自動成立。手元をつながった状態にしてから、詳細を取り直す（§2.3）
         setConnected();
         feedback.succeed({ text: `${name}さんからも申請が届いていたので、すぐにつながりました。` });
-        onConnected();
-        refreshCount();
         void refreshQuietly();
         return;
       }
       setPending(res);
       feedback.succeed({ text: `つながりを申請しました。${name}さんの返事を待っています。` });
     } catch (e) {
-      if (isUnauthorized(e) || !feedback.isMounted()) return;
+      if (isUnauthorized(e)) return;
+      // 409・404 は関係がもう変わっていたので、一覧も今の状態にそろえる（search.md §5）
+      if (shouldRefreshSearchAfterError(e)) onRelationChanged();
+      if (!feedback.isMounted()) return;
       const { code, status } = errorCode(e);
       if (code === ERROR_CODE.REQUEST_ALREADY_PENDING || code === ERROR_CODE.ALREADY_CONNECTED) {
         // 打ち切りの後の送り直しなど。最新の状態にして申請中・つながっているの見た目にする（ADR 0010 の 6）
@@ -162,6 +176,10 @@ export function PeerConnectSection({
     if (pending === null || !begin(action)) return;
     try {
       await guard(respondToConnectionRequest(pending.id, action));
+      // 画面に出ていなくても探し直す（結果は左のペインに出る）。図と件数の取り直しも同じ（search.md §9）
+      onRelationChanged();
+      if (action === 'accept') onConnected();
+      if (action !== 'cancel') refreshCount();
       if (!feedback.isMounted()) return;
       if (action === 'cancel') {
         setPending(null);
@@ -169,16 +187,15 @@ export function PeerConnectSection({
       } else if (action === 'decline') {
         setPending(null);
         feedback.succeed({ text: `${name}さんの申請を辞退しました。` });
-        refreshCount();
       } else {
         setConnected();
         feedback.succeed({ text: `${name}さんとつながりました。` });
-        onConnected();
-        refreshCount();
         void refreshQuietly();
       }
     } catch (e) {
-      if (isUnauthorized(e) || !feedback.isMounted()) return;
+      if (isUnauthorized(e)) return;
+      if (shouldRefreshSearchAfterError(e)) onRelationChanged();
+      if (!feedback.isMounted()) return;
       if (errorCode(e).code === ERROR_CODE.REQUEST_NOT_PENDING) {
         feedback.fail(plainError(e));
         void refreshQuietly();

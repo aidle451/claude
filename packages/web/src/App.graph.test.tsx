@@ -15,6 +15,7 @@ import {
   installLoggedOut,
 } from './test/fixtures';
 import { created, latestCy, personNodes, resetCreated, selectedIds } from './test/cy-registry';
+import { overlapsOf, pointsOfCy } from './test/label-boxes';
 import {
   centerOn,
   centerTitle,
@@ -486,22 +487,16 @@ describe('選択中の枠（T1-5-02 (3)）', () => {
   });
 });
 
-describe('名前の出し分け（T1-5-07 (3)。サイクル1 動作確認の不具合1の回帰）', () => {
-  // jsdom ではキャンバスの大きさが 0×0 なので、縮尺は 横・縦 0.39、最初の拡大率 1（graph-style.md §4.4・§9）。
-  // 2次・3次の名前が出る拡大率は 0.44 ÷ 0.39 = 1.128、中心・1次が消えるのは 0.5 未満
+// Sprint 4 で読み替え（sprint-4.md の読み替えの表「S1・PG・PG-7 の名前の出方のテスト」。graph-style.md §13）:
+// 2次・3次をまとめて隠す（labelVisibility）のをやめ、優先の順に置いて重なる名前だけを隠す。期待を次の形に替えた:
+//   自分・中心・選んでいる点は拡大率 0.5 以上で出る／0.5 未満は選んでいる点だけ／出ている名前は重ならない／輪の目安は隠さない
+describe('名前の出し分け（T1-5-07 (3) を S2-4 で読み替え）', () => {
   const FIT_ALL = '全体を表示';
 
   function hiddenIds(): string[] {
     return personNodes(latestCy())
       .filter((n) => n.hasClass('label-hidden'))
       .map((n) => n.id())
-      .sort();
-  }
-
-  function idsOfHop(net: typeof NETWORK_SELF | typeof NETWORK_SATO, pred: (hop: number) => boolean): string[] {
-    return net.nodes
-      .filter((n) => pred(n.hop))
-      .map((n) => n.id)
       .sort();
   }
 
@@ -513,70 +508,61 @@ describe('名前の出し分け（T1-5-07 (3)。サイクル1 動作確認の不
     );
   }
 
+  function noOverlap() {
+    expect(overlapsOf(pointsOfCy(latestCy()), latestCy().zoom(), { dots: false })).toEqual([]);
+  }
+
   async function openAndWaitNodes() {
     installLoggedIn();
     await openMain();
     await waitFor(() => expect(personNodes(latestCy()).length).toBe(NETWORK_SELF.nodes.length));
   }
 
-  it('T1-5: 最初の表示では hop 2・3 の人だけが label-hidden を持ち、輪の目安は持たない（T1-5-07 (3)）', async () => {
+  it('T1-5: 最初の表示では自分（中心）の名前が出て、出ている名前は重ならず、輪の目安は label-hidden を持たない（T1-5-07 (3)・S2-4-20）', async () => {
     await openAndWaitNodes();
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
+    await waitFor(() => expect(hiddenIds()).not.toContain(ID.self));
+    noOverlap();
     expect(guidesHidden()).toBe(false);
   });
 
-  it('T1-5: 拡大率を変えて zoom イベントを起こすとクラスが付け外しされ、「全体を表示」で最初の表示の状態に戻る（T1-5-07 (3)）', async () => {
+  it('T1-5: 拡大率を 0.49 にして zoom のできごとを起こすと人の名前はすべて隠れ、0.6 で自分の名前が戻り、「全体を表示」で最初の表示の状態に戻る（T1-5-07 (3)・S2-4-20）', async () => {
     await openAndWaitNodes();
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
-
-    act(() => {
-      latestCy().zoom(1.14);
-    });
-    await waitFor(() => expect(hiddenIds()).toEqual([]));
-
+    await waitFor(() => expect(hiddenIds()).not.toContain(ID.self));
+    const initial = hiddenIds();
     act(() => {
       latestCy().zoom(0.49);
+      latestCy().emit('zoom');
     });
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, () => true)));
+    await waitFor(() => expect(hiddenIds()).toEqual(NETWORK_SELF.nodes.map((n) => n.id).sort()));
     expect(guidesHidden()).toBe(false);
-
     act(() => {
       latestCy().zoom(0.6);
+      latestCy().emit('zoom');
     });
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
-
-    act(() => {
-      latestCy().zoom(0.49);
-    });
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, () => true)));
+    await waitFor(() => expect(hiddenIds()).not.toContain(ID.self));
+    noOverlap();
     fireEvent.click(within(graphPane()).getByRole('button', { name: FIT_ALL }));
     await waitFor(() => expect(latestCy().zoom()).toBeCloseTo(1, 9));
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
+    await waitFor(() => expect(hiddenIds()).toEqual(initial));
   });
 
-  it('T1-5: 中心を変えて図を作り直すと、新しい要素にもすぐクラスが付く（拡大した後に変えても最初の表示の状態）（T1-5-07 (3)）', async () => {
+  it('T1-5: 中心を変えて図を作り直すと、新しい要素にもすぐ間引きが当たる（中心の佐藤 花子・自分の名前が出て、重ならない）（T1-5-07 (3)・S2-4-20）', async () => {
     await openAndWaitNodes();
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
-    // 拡大率を変えずに中心を変える（前回と同じ出し分けでも、新しい要素には付け直す）
     await centerOn('sato');
     await waitFor(() => expect(personNodes(latestCy()).length).toBe(NETWORK_SATO.nodes.length));
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SATO, (h) => h >= 2)));
-    // 拡大してから中心を戻す
-    act(() => {
-      latestCy().zoom(1.14);
-    });
-    await waitFor(() => expect(hiddenIds()).toEqual([]));
-    fireEvent.click(within(graphPane()).getByRole('button', { name: BACK_TO_SELF }));
-    await waitForCenter('self');
-    await waitFor(() => expect(personNodes(latestCy()).length).toBe(NETWORK_SELF.nodes.length));
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
+    await waitFor(() => expect(hiddenIds()).not.toContain(ID.sato));
+    expect(hiddenIds()).not.toContain(ID.self);
+    noOverlap();
   });
 
-  it('T1-5: 選択の付け外しは名前の出し分けのクラスを変えない（選択中の名前はスタイルの並びで戻す。graph-style.md §6.1）（T1-5-07 (3)）', async () => {
+  it('T1-5: 選んだ人（段0）は名前がいつも出る（label-hidden を持たないか、is-selected の規則で名前が出る）（T1-5-07 (3)・S2-4-20）', async () => {
     await openAndWaitNodes();
-    await waitFor(() => expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2)));
-    await selectFromList('sato');
-    await waitFor(() => expect(selectedIds(latestCy())).toEqual([ID.sato]));
-    expect(hiddenIds()).toEqual(idsOfHop(NETWORK_SELF, (h) => h >= 2));
+    await selectFromList('takahashi');
+    await waitFor(() => expect(selectedIds(latestCy())).toEqual([ID.takahashi]));
+    act(() => {
+      latestCy().zoom(0.3);
+      latestCy().emit('zoom');
+    });
+    await waitFor(() => expect(String(latestCy().$id(ID.takahashi).style('label'))).toBe(NAME.takahashi));
   });
 });

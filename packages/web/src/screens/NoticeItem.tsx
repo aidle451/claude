@@ -1,6 +1,7 @@
 // お知らせの1件（notifications.md §8.2）。見出しの行（開閉のボタン）・状態の文・開いた中身（人数・メッセージ・いま・賛否・
 // 結果・返事・「見る」）。文言は noticeView（純関数）が決め、ここでは種類で分岐しない
 import type { Notification } from '@scb/shared';
+import { Fragment } from 'react';
 import { type NoticeReplyTarget, noticeView } from '../notifications/view';
 import type { NoticeItemState } from './NoticesView';
 
@@ -39,11 +40,6 @@ function isPositive(notice: Notification): boolean {
     groupRequest?: { status: string };
   };
   return [loose.invitation, loose.request, loose.groupRequest].some((x) => x?.status === 'accepted');
-}
-
-/** 「見る」のボタンの文言から名前を取り出す（選んだ後の選択中の行・見出しに使う） */
-function nameFromLabel(kind: 'peer' | 'group', label: string): string {
-  return kind === 'group' ? label.replace(/^「/, '').replace(/」を見る$/, '') : label.replace(/さんの詳細を見る$/, '');
 }
 
 export function NoticeItem({
@@ -111,10 +107,12 @@ export function NoticeItem({
         {v.stage !== null && <p className="votes__stage">{v.stage}</p>}
         {v.votes.length > 0 && (
           <div className="votes">
+            {/* 行の間に空白を置き、文字として続けて読んだ時に行がつながらないようにする */}
             {v.votes.map((line, i) => (
-              <p key={i} className="votes__line">
-                {line}
-              </p>
+              <Fragment key={i}>
+                {i > 0 && ' '}
+                <p className="votes__line">{line}</p>
+              </Fragment>
             ))}
           </div>
         )}
@@ -165,8 +163,8 @@ export function NoticeItem({
                 className="button-sub notice__open"
                 onClick={() =>
                   b.kind === 'group'
-                    ? onOpenGroup({ id: b.id, name: nameFromLabel('group', b.label), redrawGraph: v.redrawGraph })
-                    : onOpenPeer({ id: b.id, name: nameFromLabel('peer', b.label), redrawGraph: v.redrawGraph })
+                    ? onOpenGroup({ id: b.id, name: b.name, redrawGraph: v.redrawGraph })
+                    : onOpenPeer({ id: b.id, name: b.name, redrawGraph: v.redrawGraph })
                 }
               >
                 {b.label}
