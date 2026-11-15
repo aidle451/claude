@@ -10,9 +10,19 @@ type Session = {
 };
 
 type Props = {
-  /** ログイン中なら名前と操作。ログイン前は渡さない（右側は空） */
+  /** ログイン中（PC の配置）なら名前と操作。ログイン前・スマホの配置では渡さない（右側を描かない） */
   session?: Session;
 };
+
+/**
+ * 「お知らせ」のボタンの読み上げの名前（未読が無ければ文言のまま）。隠した文（visually-hidden）は位置を外した箱なので、
+ * ブラウザは名前を組み立てる時に前に空白を入れる（「お知らせ （未読 3件）」）。名前を決まった形にするため aria-label で渡し、
+ * 隠した文は置かない（名前の元を1つにする。Sprint 5 の E2E で分かり、サイクル2 で隠した文を消した。
+ * app-shell.md §5.1・mobile.md §3.2 の「お知らせ（未読 3件）」）
+ */
+export function noticeLabel(unread: number): string | undefined {
+  return unread > 0 ? `お知らせ（未読 ${unread}件）` : undefined;
+}
 
 /** 件数のバッジの数字（100件以上は「99+」。読み上げは実際の件数） */
 export function badgeText(count: number): string {
@@ -26,25 +36,24 @@ export function AppHeader({ session }: Props) {
         <h1 className="app-header__title">SCB つながりマップ</h1>
         <span className="demo-badge">デモモード</span>
       </div>
-      <div className="app-header__actions">
-        {session && (
+      {/* ログイン前とスマホの配置では右側を描かない（スマホは下のタブと「自分」のタブ。mobile.md §2） */}
+      {session && (
+        <div className="app-header__actions">
           <>
             <button
               type="button"
               className="header-button header-button--notice"
               aria-controls="detail"
+              aria-label={noticeLabel(session.unread)}
               onClick={session.onOpenNotices}
             >
               <BellIcon />
               <span>お知らせ</span>
-              {/* 0件の時はバッジも隠した文も出さない。件数が変わっても読み上げない（aria-live にしない） */}
+              {/* 0件の時はバッジを出さない。件数は名前（aria-label）で読む。件数が変わっても読み上げない（aria-live にしない） */}
               {session.unread > 0 && (
-                <>
-                  <span className="count-badge" aria-hidden="true">
-                    {badgeText(session.unread)}
-                  </span>
-                  <span className="visually-hidden">（未読 {session.unread}件）</span>
-                </>
+                <span className="count-badge" aria-hidden="true">
+                  {badgeText(session.unread)}
+                </span>
               )}
             </button>
             <button type="button" className="header-button" onClick={session.onOpenCreate}>
@@ -65,8 +74,8 @@ export function AppHeader({ session }: Props) {
               {session.loggingOut ? 'ログアウト中…' : 'ログアウト'}
             </button>
           </>
-        )}
-      </div>
+        </div>
+      )}
     </header>
   );
 }

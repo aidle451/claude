@@ -39,7 +39,7 @@
 | 整形（書き換え） | `docker compose exec -T api npm run format` / `docker compose exec -T web npm run format` / `docker compose exec -T api npm run format -w @scb/shared` |
 | 全パッケージをまとめて | `docker compose exec -w //app api npm test`（`lint`・`typecheck` も同様に `npm run lint` などで全パッケージを実行。`//app` と斜線を2つ重ねるのは、Windows の Git Bash が `/app` を Windows のパスに書き換えて失敗するのを防ぐため。PowerShell・macOS・Linux でもこのまま動く） |
 
-- E2E（Playwright）は Sprint 5 で追加する
+- E2E（Playwright。ADR 0012）: 起動の後に `docker compose run --rm e2e`（PC 1280 とスマホ 375 の両方。片方だけは `--project=pc` か `--project=sp` を足す）。開発用の DB にシードを入れ直すので、手で作ったデータは消える。型チェックは `docker compose exec -T -w //app api npm run typecheck:e2e`
 - db・api・web のポートは、ホスト側では 127.0.0.1 にだけ公開する（同じネットワークの他の端末からは届かない）
 - api と web はソースをマウントしているので、ファイルを保存すると自動で反映される（api は再起動、web はホットリロード）
 
@@ -49,6 +49,24 @@
 - `packages/shared` … `spec/openapi.yaml` から生成した共通の型
 - `db/migrations` … drizzle-kit が生成したマイグレーション（api の起動時に適用）
 - `docs/` … 設計・画面仕様・ADR・スプリントの記録
+
+## 機能レビュー会でスマホから開く（会の間だけ。ADR 0006 の例外）
+会の間だけ、画面（web の 5173）を閉じたネットワークに公開する。api・db は公開しない。終わったら必ず戻す。
+1. PC のモバイルホットスポットを入れ、会の端末だけをつなぐ（できれば PC を社内 LAN から外す）。`ipconfig` でホットスポットの PC 側の IP を確かめる（既定 192.168.137.1）。ホットスポットの「省電力（接続が無い時にオフ）」は切っておく（切れると公開先の IP が消える）
+   - IP が既定と違った時は、手順 2〜4 の `192.168.137.1` と `192.168.137.0/24` をその値に置き換える
+2. ファイアウォールの受信の許可を作る（管理者の PowerShell）
+   `New-NetFirewallRule -DisplayName "SCB 会 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -RemoteAddress 192.168.137.0/24 -Action Allow`
+3. 公開して起動する
+   - PowerShell: `$env:DEMO_LAN_IP = "192.168.137.1"`（Git Bash は `export DEMO_LAN_IP=192.168.137.1`）
+   - `docker compose -f docker-compose.yml -f docker/compose.demo-lan.yml up -d --wait web`
+   - `docker compose ps` で web が `192.168.137.1:5173`、api・db が `127.0.0.1` のままであることを確かめる
+   - 会の間に compose のコマンドを使う時も同じ `-f` を2つ付ける
+4. スマホで `http://192.168.137.1:5173` を開く（PC の名前では開かない）
+5. 戻す: `docker compose up -d --wait web`（`-f` 無し）→ `docker compose ps web` が `127.0.0.1:5173` → `Remove-NetFirewallRule -DisplayName "SCB 会 5173"` → `Remove-Item Env:DEMO_LAN_IP`（または窓を閉じる）→ ホットスポットを切る
+- 変数を入れ忘れると「DEMO_LAN_IP … 未設定です」で止まる（全部のアドレスには公開されない）
+- `DEMO_LAN_IP` に `0.0.0.0` や `::` を入れない（全部のアドレスに公開されてしまう）
+- 会の途中でスマホから開けなくなった（ホットスポットが切れた等）→ ホットスポットを入れ直し、手順 3 の起動をやり直す
+- デモのログインにはパスワードが無いので、同じネットワークの誰でも誰にでもなれる。閉じたネットワークに限る
 
 ## 困った時
 - `up` が「未設定です。scripts/init-env.sh を実行してください」で止まる → 起動手順 1 を実行する

@@ -45,6 +45,8 @@ import {
   waitForCenter,
 } from './test/screen';
 
+import { openNoticesTab } from './test/mobile-screen';
+
 vi.mock('./graph/createCy', async () => {
   const m = await import('./test/cy-registry');
   return { createCy: await m.loadFakeCreateCy() };
@@ -441,7 +443,8 @@ describe('成立のお知らせの「見る」で図を静かに取り直す（n
     const netBefore = api.callsOf(PATH.network('self')).length;
     const hold = deferred();
     api.on(PATH.network('self'), () => hold.promise);
-    await openNotices();
+    // Sprint 5 の読み替え: スマホのお知らせは下のタブ（S4-1-23。ヘッダーには無い）
+    await openNoticesTab();
     fireEvent.click(await openItemAndFindView(noticeId(1), `${NAME.sato}さんの詳細を見る`));
     await findDetailName('sato');
     await waitFor(() => expect(api.callsOf(PATH.network('self')).length).toBe(netBefore + 1));

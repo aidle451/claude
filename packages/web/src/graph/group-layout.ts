@@ -110,6 +110,8 @@ type TierPicks = {
   /** 段1〜段4（目標に一番近いもの） */
   t1: Point | null;
   t2: Point | null;
+  /** 段2.5（目標から R2 以内で段2 と同じ条件。Sprint 5。graph-style.md §17.3） */
+  t25: Point | null;
   t3: Point | null;
   t4: Point | null;
   /** 段5（3周目の内側で中心と1次の箱と重ならない、重なる物の一番少ないもの）・段6（どこでも） */
@@ -153,7 +155,7 @@ function priorityNameBoxes(
 
 /**
  * 各グループの位置（graph-style.md §14.2）。groups の順に置き、置いたグループの箱は次のグループのぶつかる物に足す。
- * 段1 → 段2 → 段3 → 段4（3周目の内側。段1〜段3 は目標から R 以内）の順に、その段に当たる候補のうち目標に一番近いものを、
+ * 段1 → 段2 → 段2.5 → 段3 → 段4（3周目の内側。段1〜段3 は目標から R 以内、段2.5 は R2 以内）の順に、その段に当たる候補のうち目標に一番近いものを、
  * どれも無ければ段5（中心と1次の箱と重ならない、重なる物の一番少ないもの）、段6（3周目の外も含めて）を選ぶ。
  *
  * 描画のたびに呼ぶので、目標に一番近い格子の点から1周ずつ外へ調べ、選ぶ段が決まったら「それより近い点が残っていない周」で止める
@@ -171,6 +173,8 @@ export function groupPositions(
   const t = GRAPH_TOKENS;
   const grid = t.groupGrid;
   const reach = t.groupReach;
+  // 段2.5 の距離の上限（Sprint 5。FB4-1。段2 と同じ条件の所を、R の 1.5倍まで探す。graph-style.md §17.3）
+  const reachWide = t.groupReachWide;
   const z = scale.zoom;
   const { X, Y } = drawableArea(scale, canvas);
   const ring3X = t.ring3 * scale.ringX;
@@ -221,7 +225,7 @@ export function groupPositions(
     const members = [...peerIds].map((id) => byId.get(id)).filter((p): p is LayoutPerson => p !== undefined);
     const target = memberCenter(members);
     const nameW = labelWidth(g.name);
-    const picks: TierPicks = { t1: null, t2: null, t3: null, t4: null, t5: null, t6: null };
+    const picks: TierPicks = { t1: null, t2: null, t25: null, t3: null, t4: null, t5: null, t6: null };
     /** 段5・段6 も調べるか（段1〜段4 が無い時だけの、全候補の2回目の調べ） */
     let countAll = false;
 
@@ -245,21 +249,29 @@ export function groupPositions(
       if (!inRing) return;
       // 段1 の一番より後に並ぶ候補は、どの段でも選ばれない
       if (picks.t1 !== null && !before(c, picks.t1)) return;
-      // 段4 の一番が見つかった後は、それより後に並ぶ候補は段4 にならない（段1〜段3 は R 以内だけ見る）
+      // 段4 の一番が見つかった後は、それより後に並ぶ候補は段4 にならない（段1〜段3 は R 以内、段2.5 は R2 以内だけ見る）
       const near = dist <= reach;
-      if (!near && picks.t4 !== null && !before(c, picks.t4)) return;
+      const nearWide = dist <= reachWide;
+      if (!nearWide && picks.t4 !== null && !before(c, picks.t4)) return;
       if (hits(x, y, size, 0) > 0) return;
       if (before(c, picks.t4)) picks.t4 = c;
-      if (!near) return;
-      if (before(c, picks.t3)) picks.t3 = c;
+      if (!nearWide) return;
       const below = nameBox(x, y, size, nameW, 'below', z);
-      if (before(c, picks.t1) && insideArea(below, X, Y) && hard.countOverlaps([below], 0) === 0) picks.t1 = c;
-      if (before(c, picks.t2)) {
+      if (near) {
+        if (before(c, picks.t3)) picks.t3 = c;
+        if (before(c, picks.t1) && insideArea(below, X, Y) && hard.countOverlaps([below], 0) === 0) picks.t1 = c;
+      }
+      // 段2 と段2.5 は同じ条件（選んだ時の名前の箱が下か上のどちらかで、描ける範囲に入り中心と1次の箱と重ならない）で、距離の上限だけが違う
+      const wantT2 = near && before(c, picks.t2);
+      if (wantT2 || before(c, picks.t25)) {
         const ok = (['below', 'above'] as const).some((side) => {
           const box = side === 'below' ? below : nameBox(x, y, size, nameW, side, z);
           return insideArea(box, X, Y) && !hitsAny(box, nearBoxes);
         });
-        if (ok) picks.t2 = c;
+        if (ok) {
+          if (wantT2) picks.t2 = c;
+          if (before(c, picks.t25)) picks.t25 = c;
+        }
       }
     };
 
@@ -274,11 +286,16 @@ export function groupPositions(
         const beyond = (d: number) => r > 0 && Math.round(ringMin * 1e6) > d + 1;
         // 段1 が見つかっていて、この周がそれより遠ければ止める
         if (picks.t1 !== null && beyond(picks.t1.d)) break;
-        // R の外の周では段1〜段3 は増えない。段2・段3 が見つかっていれば止める。
-        // 段4 だけなら、この周がその段4 より遠ければ止める（R の内は段4 より遠くても段1〜段3 があり得るので調べ切る）
+        // R の外の周では段1〜段3 は増えない。段2 が見つかっていれば止める。段2.5 が見つかっていて、この周がそれより遠ければ止める。
+        // R2 の外の周では段2.5 も増えない。段2.5・段3 が見つかっていれば止め、段4 だけなら、この周がその段4 より遠ければ止める
+        // （R2 の内は段4 より遠くても段1〜段2.5 があり得るので調べ切る）
         if (r > 0 && ringMin > reach + 1) {
-          if ((picks.t2 ?? picks.t3) !== null) break;
-          if (picks.t4 !== null && beyond(picks.t4.d)) break;
+          if (picks.t2 !== null) break;
+          if (picks.t25 !== null && beyond(picks.t25.d)) break;
+          if (ringMin > reachWide + 1) {
+            if ((picks.t25 ?? picks.t3) !== null) break;
+            if (picks.t4 !== null && beyond(picks.t4.d)) break;
+          }
         }
         forEachRingPoint(ci, cj, r, range, visit);
       }
@@ -288,8 +305,8 @@ export function groupPositions(
       }
     }
 
-    // 段の順に選ぶ（§14.2 の 5）。名前の場所を取るのは段1 だけ
-    const chosen = picks.t1 ?? picks.t2 ?? picks.t3 ?? picks.t4 ?? picks.t5 ?? picks.t6;
+    // 段の順に選ぶ（§14.2 の 5・§17.3）。名前の場所を取るのは段1 だけ
+    const chosen = picks.t1 ?? picks.t2 ?? picks.t25 ?? picks.t3 ?? picks.t4 ?? picks.t5 ?? picks.t6;
     const labelRoom = chosen !== null && chosen === picks.t1;
     // 候補が1つも無い（キャンバスが極端に小さい）時は、格子に合わせた目標の位置に置く
     const pos = chosen

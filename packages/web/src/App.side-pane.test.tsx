@@ -8,7 +8,7 @@ import { json, stubMatchMedia, stubSwitchableMatchMedia } from './test/fake-api'
 import { PATH, installLoggedInWithGroups } from './test/fixtures';
 import { created, latestCy, personNodes, resetCreated } from './test/cy-registry';
 import { settle } from './test/groups-screen';
-import { graphPane, openMain, peopleList } from './test/screen';
+import { accessibleName, graphPane, openMain, peopleList } from './test/screen';
 import {
   RESULT_A,
   SEARCH,
@@ -267,6 +267,9 @@ describe('左のペインをたたむ・開く（search.md §1.4。FB3-2-21）',
     expect(toggle!.getAttribute('aria-expanded')).toBe('true');
     expect(toggle!.getAttribute('aria-controls')).toBe('side-body');
     expect(text(toggle)).toContain('探す・一覧をたたむ');
+    // 読み上げの名前は完全一致で見る（名前の元は隠した文の全文1つ。見える「« たたむ」は aria-hidden。
+    // 見える文字と隠した文をつないで「たたむ 探す・一覧を」のようになる崩れを見逃さない。変更レビュー C2 の提案）
+    expect(accessibleName(toggle!)).toBe('探す・一覧をたたむ');
     const netBefore = api.callsOf(PATH.network('self')).length;
     toggle!.focus();
     fireEvent.click(toggle!);
@@ -274,6 +277,7 @@ describe('左のペインをたたむ・開く（search.md §1.4。FB3-2-21）',
     expect(sideBody().hidden).toBe(true);
     expect(document.activeElement).toBe(toggle);
     expect(toggle!.getAttribute('title')).toBe('探す・一覧を開く');
+    expect(accessibleName(toggle!)).toBe('探す・一覧を開く');
     await settle();
     expect(api.callsOf(PATH.network('self'))).toHaveLength(netBefore);
   });
@@ -332,7 +336,7 @@ describe('左のペインをたたむ・開く（search.md §1.4。FB3-2-21）',
 
   // サイクル2（総合レビュー C1 P3・サイクル2 デザインレビュー 要修正1。graph.md §2.3。sprint-4.md「Sprint 0〜3 の受入条件の読み替え」）
   it(
-    'S2-1: キャンバスの読み上げ名は、たたむ・開くで替わらず、どちらも「…この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。」。スマホの配置でも同じ文（読み替え・FB3-2-21）',
+    'S2-1: キャンバスの読み上げ名は、たたむ・開くで替わらず、どちらも「…この図より前の「探す・一覧」にある「図の人とピアグループを一覧で選ぶ」からも選べます。」。スマホの配置では「下のタブの「探す・一覧」にある…」（Sprint 5 の読み替え。S4-1-28）（読み替え・FB3-2-21）',
     { timeout: 15_000 },
     async () => {
       const expected =
@@ -356,7 +360,14 @@ describe('左のペインをたたむ・開く（search.md §1.4。FB3-2-21）',
       expect(label()).toBe(expected);
       act(() => mm.setPc(false));
       await waitFor(() => expect(sideBody().hidden).toBe(false));
-      expect(label()).toBe(expected);
+      // Sprint 5 の読み替え（sprint-5.md の読み替えの表のキャンバスの読み上げ名の行。S4-1-28 (2)。graph.md §10.5）:
+      // スマホでは「下のタブの「探す・一覧」にある…」。PC は今の文のまま
+      await waitFor(() =>
+        expect(label()).toBe(expected.replace('この図より前の「探す・一覧」', '下のタブの「探す・一覧」')),
+      );
+      act(() => mm.setPc(true));
+      await waitFor(() => expect(label()).toBe(expected));
+      act(() => mm.setPc(false));
       // 「探す・一覧」の見出し（領域の名前）が図より前にある（文の言う入口が実際にある）
       const aside = sidePane();
       expect(text(aside)).toContain('探す・一覧');
@@ -364,14 +375,24 @@ describe('左のペインをたたむ・開く（search.md §1.4。FB3-2-21）',
     },
   );
 
-  it('FB3-2: スマホの配置になった時にたたむボタンにフォーカスがあれば、フォーカスを「相手を探す」の <summary> へ移す（search.md §1.4）（FB3-2-21）', async () => {
+  // Sprint 5 の読み替え: スマホでは「相手を探す」は「探す・一覧」のタブ（mobile.md §6）にあり、幅を 1023px にした時は「つながり」のタブになる
+  // （mobile.md §9 の末尾）ので、<summary> は inert のパネルの中になる。たたむボタンはスマホでは消える部品で、行き先は
+  // 「出すタブの §3.1 の見出し」（mobile.md §9「PC → スマホのフォーカス」。テスト設計 C1 の疑問 1 の回答）。何も選んでいないので
+  // 出すタブはつながりで、行き先は中心の見出し #graph-center-title。「探す・一覧」のタブには替えない
+  it('FB3-2: スマホの配置になった時にたたむボタンにフォーカスがあれば、フォーカスはつながりのタブの中心の見出しへ移り、inert の中にも body にも残らない（Sprint 5 の読み替え）（FB3-2-21・S4-1-05）', async () => {
     const mm = stubSwitchableMatchMedia(true);
     install();
     await openMain();
     const toggle = sidePane().querySelector<HTMLButtonElement>('.side-pane__toggle')!;
     toggle.focus();
+    expect(document.activeElement).toBe(toggle);
     act(() => mm.setPc(false));
-    await waitFor(() => expect(document.activeElement).toBe(searchDetails().querySelector('summary')));
+    await waitFor(() => expect(document.querySelector('nav[aria-label="画面の切り替え"]')).not.toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe('graph-center-title'));
+    expect(document.activeElement?.closest('[inert]')).toBeNull();
+    // タブは「探す・一覧」に替えない（出すタブは PaneView だけで決める）
+    const current = document.querySelector('nav[aria-label="画面の切り替え"] button[aria-current="page"]');
+    expect(text(current)).toMatch(/^つながり/);
   });
 });
 

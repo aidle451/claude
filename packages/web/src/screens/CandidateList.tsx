@@ -23,10 +23,12 @@ type Props = {
   /** 今の図にいない候補の id（図が出ていない時は null で、「図にいません」を出さない） */
   outside: ReadonlySet<string> | null;
   selectedId: string | null;
+  /** 選んだ行の「詳細へ移動」を出すか（PC だけ。スマホは行を押すとシートが開きフォーカスも移るので出さない。mobile.md §6） */
+  showJump: boolean;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
 };
 
-export function CandidateList({ result, subnet, outside, selectedId, onSelect }: Props) {
+export function CandidateList({ result, subnet, outside, selectedId, showJump, onSelect }: Props) {
   const peerNote = totalNote('peer', result.peers.length, result.peerTotal);
   const groupNote = totalNote('group', result.groups.length, result.groupTotal);
   return (
@@ -46,6 +48,7 @@ export function CandidateList({ result, subnet, outside, selectedId, onSelect }:
               c={c}
               notInGraph={outside?.has(c.id) ?? false}
               selected={selectedId === c.id}
+              showJump={showJump}
               onSelect={onSelect}
             />
           ))}
@@ -68,6 +71,7 @@ export function CandidateList({ result, subnet, outside, selectedId, onSelect }:
               c={c}
               notInGraph={outside?.has(c.id) ?? false}
               selected={selectedId === c.id}
+              showJump={showJump}
               onSelect={onSelect}
             />
           ))}
@@ -89,7 +93,7 @@ function Badges({ badges }: { badges: Badge[] }) {
   );
 }
 
-/** 選んでいる行の「詳細へ移動」（図の一覧と同じ。PC・スマホとも） */
+/** 選んでいる行の「詳細へ移動」（図の一覧と同じ。PC だけ。mobile.md §0） */
 function DetailJump() {
   return (
     <a href={`#${DETAIL_TITLE_ID}`} className="person-option__jump">
@@ -102,10 +106,11 @@ type RowProps<C> = {
   c: C;
   notInGraph: boolean;
   selected: boolean;
+  showJump: boolean;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
 };
 
-function PeerRow({ c, notInGraph, selected, onSelect }: RowProps<SearchPeerCandidate>) {
+function PeerRow({ c, notInGraph, selected, showJump, onSelect }: RowProps<SearchPeerCandidate>) {
   return (
     <li className="candidate-list__item">
       <button
@@ -126,12 +131,12 @@ function PeerRow({ c, notInGraph, selected, onSelect }: RowProps<SearchPeerCandi
           {notInGraph && <span className="candidate-option__outside"> {NOT_IN_GRAPH}</span>}
         </span>
       </button>
-      {selected && <DetailJump />}
+      {selected && showJump && <DetailJump />}
     </li>
   );
 }
 
-function GroupRow({ c, notInGraph, selected, onSelect }: RowProps<SearchGroupCandidate>) {
+function GroupRow({ c, notInGraph, selected, showJump, onSelect }: RowProps<SearchGroupCandidate>) {
   const purposeId = `cand-purpose-${c.id}`;
   return (
     <li className="candidate-list__item">
@@ -158,7 +163,7 @@ function GroupRow({ c, notInGraph, selected, onSelect }: RowProps<SearchGroupCan
           {notInGraph && <span className="candidate-option__outside"> {NOT_IN_GRAPH}</span>}
         </span>
       </button>
-      {selected && <DetailJump />}
+      {selected && showJump && <DetailJump />}
     </li>
   );
 }

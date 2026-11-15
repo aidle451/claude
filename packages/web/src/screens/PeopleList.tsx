@@ -17,6 +17,8 @@ type Props = {
   hasConnections: boolean;
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** 選んだ行の「詳細へ移動」を出すか（PC だけ。スマホは行を押すとシートが開きフォーカスも移る。mobile.md §0） */
+  showJump: boolean;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
 };
 
@@ -30,6 +32,7 @@ export function PeopleList({
   hasConnections,
   open,
   onToggle,
+  showJump,
   onSelect,
 }: Props) {
   const others = nodes.filter((n) => n.hop !== 0);
@@ -48,7 +51,7 @@ export function PeopleList({
             <HopGroup
               title="中心（1人）"
               nodes={nodes.filter((n) => n.hop === 0)}
-              {...{ selfId, selectedId }}
+              {...{ selfId, selectedId, showJump }}
               onSelect={selectPeer}
             />
             {([1, 2, 3] as const).map((hop) => {
@@ -58,7 +61,7 @@ export function PeopleList({
                   key={hop}
                   title={hopHeading(hop, group.length, center, selfId)}
                   nodes={group}
-                  {...{ selfId, selectedId }}
+                  {...{ selfId, selectedId, showJump }}
                   onSelect={selectPeer}
                 />
               );
@@ -67,6 +70,7 @@ export function PeopleList({
               <GroupSection
                 groups={groups}
                 selectedId={selectedId}
+                showJump={showJump}
                 hasConnections={hasConnections}
                 onSelect={(id, name) => onSelect('group', id, name)}
               />
@@ -83,10 +87,11 @@ type GroupProps = {
   nodes: readonly NetworkNode[];
   selfId: string;
   selectedId: string | null;
+  showJump: boolean;
   onSelect: (id: string, name: string) => void;
 };
 
-function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
+function HopGroup({ title, nodes, selfId, selectedId, showJump, onSelect }: GroupProps) {
   return (
     <section className="graph-people__group">
       <h3 className="graph-people__title">{title}</h3>
@@ -109,7 +114,7 @@ function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
                   <span className="person-option__sub">つながり {degreeLabel(n.degree)}</span>
                 </button>
                 {/* 選んだ行から Tab 1回で詳細へ移れるようにする（一覧が長くても残りの行を送らずに済む） */}
-                {selected && (
+                {selected && showJump && (
                   <a href={`#${DETAIL_TITLE_ID}`} className="person-option__jump">
                     詳細へ移動
                   </a>
@@ -126,12 +131,13 @@ function HopGroup({ title, nodes, selfId, selectedId, onSelect }: GroupProps) {
 type GroupSectionProps = {
   groups: readonly NetworkGroup[];
   selectedId: string | null;
+  showJump: boolean;
   hasConnections: boolean;
   onSelect: (id: string, name: string) => void;
 };
 
 /** 一覧のピアグループの段（graph.md §2.6.1）。人の段の後に置き、行の文字でも人と見分けられるようにする */
-function GroupSection({ groups, selectedId, hasConnections, onSelect }: GroupSectionProps) {
+function GroupSection({ groups, selectedId, showJump, hasConnections, onSelect }: GroupSectionProps) {
   return (
     <section className="graph-people__group">
       <h3 className="graph-people__title">ピアグループ（{groups.length}個）</h3>
@@ -158,7 +164,7 @@ function GroupSection({ groups, selectedId, hasConnections, onSelect }: GroupSec
                   ピアグループ・メンバー {g.memberCount}人・接続 {g.degree}
                 </span>
               </button>
-              {selected && (
+              {selected && showJump && (
                 <a href={`#${DETAIL_TITLE_ID}`} className="person-option__jump">
                   詳細へ移動
                 </a>

@@ -42,8 +42,17 @@ export function summaryTitle(center: Center, selfId: string): string {
   return `${whoOf(center, selfId)}から見た人数`;
 }
 
-/** キャンバスの読み上げ名。図にピアグループがいる時だけ最後の文を替える（graph.md §2.3） */
-export function canvasLabel(center: Center, selfId: string, groupCount = 0, withMatch = false): string {
+/**
+ * キャンバスの読み上げ名。図にピアグループがいる時だけ最後の文を替える（graph.md §2.3）。
+ * スマホでは一覧が下のタブ「探す・一覧」にあるので、その言い方にする（graph.md §10.5・mobile.md §4.1）
+ */
+export function canvasLabel(
+  center: Center,
+  selfId: string,
+  groupCount = 0,
+  withMatch = false,
+  layout: PaneLayout = 'pc',
+): string {
   const who = center.id === selfId ? `あなた（${center.name}）` : `${center.name}さん`;
   // 一覧は PC では左・スマホでは図の上にあり、PC では左をたたむこともあるので、向きの言葉を使わず、
   // 読み上げの順の「この図より前」と、たたんでも残る領域の名前「探す・一覧」と一覧の名前で言う（graph.md §2.3）
@@ -53,7 +62,8 @@ export function canvasLabel(center: Center, selfId: string, groupCount = 0, with
       : ['図の人', '図の人を一覧で選ぶ'];
   // 探した結果がある時だけ候補の見せ方を足す（数は凡例と一覧で読める。graph.md §9.6）
   const matchNote = withMatch ? '探した候補は黄色の輪で示しています。' : '';
-  return `つながりの図。中心は${who}。${shown}は、この図より前の「探す・一覧」にある「${summary}」からも選べます。${matchNote}`;
+  const where = layout === 'pc' ? 'この図より前の「探す・一覧」' : '下のタブの「探す・一覧」';
+  return `つながりの図。中心は${who}。${shown}は、${where}にある「${summary}」からも選べます。${matchNote}`;
 }
 
 /**

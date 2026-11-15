@@ -22,6 +22,8 @@ type Props = {
   onReply: (choice: ReplyChoice, target: NoticeReplyTarget) => void;
   onOpenGroup: (group: NoticeOpenTarget) => void;
   onOpenPeer: (peer: NoticeOpenTarget) => void;
+  /** 状態の文の下の「図で見る」（スマホで、返事で図を取り直した項目だけ。無ければ null。mobile.md §10） */
+  onViewGraph: (() => void) | null;
 };
 
 /** 返事の操作がありうる種類（結果・エラーの入れ物を状態によらず常に置く。§8.2） */
@@ -53,6 +55,7 @@ export function NoticeItem({
   onReply,
   onOpenGroup,
   onOpenPeer,
+  onViewGraph,
 }: Props) {
   const v = noticeView(notice, now, selfId);
   const kind: string = notice.kind;
@@ -95,6 +98,13 @@ export function NoticeItem({
           </span>
           {v.status}
         </p>
+      )}
+      {onViewGraph !== null && (
+        <div className="notice__graph-jump">
+          <button type="button" className="button-sub" onClick={onViewGraph}>
+            図で見る
+          </button>
+        </div>
       )}
       <div id={bodyId} className="notice__body" hidden={!open}>
         {v.sub !== null && <p className="notice__sub">{v.sub}</p>}

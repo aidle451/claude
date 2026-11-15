@@ -13,6 +13,16 @@
 // このテストの中で数え直し、実装の位置・labelRoom と照らす（H5。名前の箱は §14.2 の 7 のとおり最初の表示の拡大率 z で割るので、
 // 拡大率が 1 でないキャンバスでも位置まで比べる。テスト設計 C1 の気づき2 の決定で広げた）。名前の間引きは placeLabels
 // （label-place.test.ts で確かめる純関数）を使う。期待値に位置は直書きしない
+// Sprint 5 サイクル1 のテスト設計（FB4-1-01・FB4-1-20。graph-style.md §17.3・§17.6・§17.7。sprint-5.md の読み替えの表の FB2-7-20 (3) の行）:
+//   - 段2 と段3 の間に段2.5 を足した（目標から R2 = 144 以内で、段2 と同じ条件）。数え直し（recount）にも足し、H5 の位置の一致で H5' を確かめる
+//   - recount に { wide: false } を渡すと段2.5 を見ない（Sprint 4 の置き方）。FB4-1-01 (3) の「段3 の数は Sprint 4 以下」の基準に使う
+//   - キャンバスにスマホの全画面のグラフの見込み 375×517・390×549（mobile.md §4.4）を足した。条件はそれぞれ 375×373・390×388 と同じ（§17.5 の 3）
+//   - サイクル2: 入力に「デモの流れの後の形」（E2E のデモの流れ「探す → 佐藤 花子に申請 → 承認」の後。佐藤 花子が1次。
+//     sprint-5-C2-dev-debug.md §4 の 1）を足し、キャンバスに実測の全画面 375×513・390×545（graph-style.md §17.5 の実測）を足した。
+//     375×513・390×545 は、それぞれ 375×373・390×388 の条件で見る（375×517・390×549 と同じ）
+//   - 選んだ時の名前を守る範囲は段1・段2・段2.5（§17.7）。名前の箱が中心・自分・1次の点と、選んだ時の間引きで置かれた
+//     中心・自分・1次の名前の箱に重ならない。段3〜段6 は重なったグループの数を段ごとに記録する（落とさない）
+//
 // FB2-7-20 (3) は §14.2 の 5 の注（段3 は選んだ時の名前の重なりを守らない。ユーザー決定 2026-11-02「近さを優先」）に合わせ、
 // 選んだ時の名前は段1・段2 のグループだけで確かめ、段3 のグループの数は記録する（console.info）
 //
@@ -38,6 +48,8 @@ import { nodeSize } from './size';
 import { GRAPH_TOKENS } from './tokens';
 import { LARGE_COUNTS, largeGroups, personsByCounts } from '../test/group-layout-input';
 import {
+  SEED_YAMADA_FLOW_MEMBERSHIPS,
+  SEED_YAMADA_FLOW_NODES,
   SEED_YAMADA_GROUPS,
   SEED_YAMADA_MEMBERSHIPS,
   SEED_YAMADA_NODES,
@@ -50,10 +62,11 @@ type Group = { id: string; name: string; degree: number };
 type Line = { group: string; peer: string };
 type Box = { x: number; y: number; w: number; h: number };
 type Placed = { x: number; y: number; labelRoom: boolean };
-type Tier = 1 | 2 | 3 | 4 | 5 | 6;
+type Tier = 1 | 2 | 2.5 | 3 | 4 | 5 | 6;
 type Input = { label: string; persons: Person[]; groups: Group[]; lines: Line[]; selfId: string; centerId: string };
 
 const R = 96; // --graph-group-reach
+const R2 = 144; // --graph-group-reach-wide（段2.5。graph-style.md §17.3）
 const CLEAR = 4; // --graph-group-clearance
 const BODY_GAP = 2; // --graph-group-body-gap（外側の人の円の本体と四角の本体の間。§14.2 の 3）
 const GRID = 8;
@@ -174,15 +187,15 @@ function priorityNames(input: Input, scale: GraphScale): Map<string, Box> {
 
 /**
  * グループ r を選んだ時（段0）に placeLabels が選ぶ名前の側（§13.4 の (a)〜(e)）。人は inner（自分・中心・1次）を付け、
- * ほかのグループは段5 で入れる（最初の表示の拡大率 z）
+ * ほかのグループは段5 で入れる（最初の表示の拡大率 z）。結果全体（人とグループの名前の側）を返す（FB4-1-01 (1) で 1次の名前の箱も見る）
  */
-function selectedSide(
+function selectedResult(
   input: Input,
   scale: GraphScale,
   actual: Map<string, Placed>,
   results: { group: Group; size: number }[],
   selected: string,
-): 'below' | 'above' | 'hidden' {
+): Map<string, 'below' | 'above' | 'hidden'> {
   const order = personOrder(input);
   const items = [
     ...input.persons.map((p) => {
@@ -211,21 +224,44 @@ function selectedSide(
       inner: false,
     })),
   ];
-  const res = (placeLabels as unknown as (i: unknown[], z: number) => Map<string, 'below' | 'above' | 'hidden'>)(
+  return (placeLabels as unknown as (i: unknown[], z: number) => Map<string, 'below' | 'above' | 'hidden'>)(
     items,
     scale.zoom,
   );
-  return res.get(selected)!;
 }
 
-/** 内側の点（自分・中心・1次）の点の箱 */
-function innerDots(input: Input): Box[] {
-  return input.persons
-    .filter((p) => {
-      const t = personTier(p, input);
-      return t === 1 || t === 2 || t === 4;
-    })
-    .map((p) => dot(p.x, p.y, p.size));
+/**
+ * 段1・段2・段2.5 のグループを選んだ時に名前を守るか（graph-style.md §17.7）。選んだ名前の箱（実際に出る側）が
+ * 中心・自分・1次の点の箱（間 2 ÷ z）と、同じ間引きで置かれた中心・自分・1次の名前の箱（hidden を除く）に重ならないか。
+ * 重なった物の名前を返す（空なら守れている）
+ */
+function selectedOverlaps(
+  input: Input,
+  scale: GraphScale,
+  actual: Map<string, Placed>,
+  results: { group: Group; size: number }[],
+  r: { group: Group; size: number },
+): { side: 'below' | 'above' | 'hidden'; hits: string[] } {
+  const z = scale.zoom;
+  const res = selectedResult(input, scale, actual, results, r.group.id);
+  const side = res.get(r.group.id)!;
+  const p = actual.get(r.group.id)!;
+  const shown = nameBox(p.x, p.y, r.size, r.group.name, side === 'above' ? 'above' : 'below', z);
+  const hits: string[] = [];
+  for (const q of input.persons) {
+    const t = personTier(q, input);
+    if (t !== 1 && t !== 2 && t !== 4) continue;
+    if (overlaps(shown, dot(q.x, q.y, q.size), 2 / z)) hits.push(`${q.label}の点`);
+    const qs = res.get(q.id);
+    if ((qs === 'below' || qs === 'above') && overlaps(shown, nameBox(q.x, q.y, q.size, q.label, qs, z), 0))
+      hits.push(`${q.label}の名前`);
+  }
+  return { side, hits };
+}
+
+/** 段ごとの目標からの距離の上限（段1〜段3 は R、段2.5 は R2、段4 は問わない） */
+function reachOf(tier: Tier): number {
+  return tier === 2.5 ? R2 : tier <= 3 ? R : Number.POSITIVE_INFINITY;
 }
 
 type Recounted = { group: Group; x: number; y: number; tier: Tier; target: { x: number; y: number }; size: number };
@@ -243,7 +279,9 @@ function hitCount(o: Obstacles, x: number, y: number, s: number): number {
 }
 
 /** §14.2 の手順で、groups の順に置き直す */
-function recount(input: Input, scale: GraphScale, w: number, h: number) {
+function recount(input: Input, scale: GraphScale, w: number, h: number, options: { wide?: boolean } = {}) {
+  // wide: false で段2.5 を見ない（Sprint 4 の置き方。FB4-1-01 (3) の基準）
+  const tiers: readonly (1 | 2 | 2.5 | 3 | 4)[] = options.wide === false ? [1, 2, 3, 4] : [1, 2, 2.5, 3, 4];
   const z = scale.zoom;
   const { X, Y } = drawable(scale, w, h);
   const names = priorityNames(input, scale);
@@ -290,18 +328,18 @@ function recount(input: Input, scale: GraphScale, w: number, h: number) {
     }
     cands.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
     let pick: { x: number; y: number; tier: Tier } | null = null;
-    // 段1〜段4（3周目の内側）
-    for (const tier of [1, 2, 3, 4] as const) {
+    // 段1〜段4（3周目の内側）。段2.5 は目標から R2 以内（graph-style.md §17.3）
+    for (const tier of tiers) {
       for (const c of cands) {
         if (!insideRing3(c.x, c.y, scale)) continue;
-        if (tier <= 3 && c.dist > R) continue;
+        if (c.dist > reachOf(tier)) continue;
         if (hitCount(obstacles, c.x, c.y, s) > 0) continue;
         if (tier === 1) {
           // 名前の箱（下）は外側の人の点を除くぶつかる物と比べる
           const nb = nameBox(c.x, c.y, s, g.name, 'below', z);
           if (!inside(nb, X, Y) || obstacles.hard.some((o) => overlaps(nb, o, CLEAR))) continue;
         }
-        if (tier === 2) {
+        if (tier === 2 || tier === 2.5) {
           const ok = (['below', 'above'] as const).some((side) => {
             const nb = nameBox(c.x, c.y, s, g.name, side, z);
             return inside(nb, X, Y) && !nearBoxes.some((o) => overlaps(nb, o, CLEAR));
@@ -416,12 +454,17 @@ function seedLikeInput(label: string, list: { group: Group; members: string[] }[
   };
 }
 
-/** 実シード（山田 太郎 中心）。centerOnly で中心だけがメンバーのグループを足す。demo でデモの後の形（§10.6.1 の2） */
-function seedInput(scale: GraphScale, kind: 'seed' | 'centerOnly' | 'demo'): Input {
-  const satoIndex = SEED_YAMADA_NODES.findIndex(([name]) => name === '佐藤 花子');
+/**
+ * 実シード（山田 太郎 中心）。centerOnly で中心だけがメンバーのグループを足す。demo でデモの後の形（§10.6.1 の2。Sprint 3 の D-3・D-4）。
+ * flow で Sprint 5 のデモの流れの後の形（E2E の「探す → 佐藤 花子に申請 → 承認」の後。佐藤 花子が1次、グループの多さは 0）
+ */
+function seedInput(scale: GraphScale, kind: 'seed' | 'centerOnly' | 'demo' | 'flow'): Input {
+  const sourceNodes = kind === 'flow' ? SEED_YAMADA_FLOW_NODES : SEED_YAMADA_NODES;
+  const sourceMemberships = kind === 'flow' ? SEED_YAMADA_FLOW_MEMBERSHIPS : SEED_YAMADA_MEMBERSHIPS;
+  const satoIndex = sourceNodes.findIndex(([name]) => name === '佐藤 花子');
   const network = {
     center: seedNodeId(0),
-    nodes: SEED_YAMADA_NODES.map(([name, hop, degree], i) => ({
+    nodes: sourceNodes.map(([name, hop, degree], i) => ({
       id: seedNodeId(i),
       name,
       hop,
@@ -444,14 +487,21 @@ function seedInput(scale: GraphScale, kind: 'seed' | 'centerOnly' | 'demo'): Inp
     name,
     degree: demoDegree[name] ?? 0,
   }));
-  const lines: Line[] = SEED_YAMADA_MEMBERSHIPS.map(([g, p]) => ({ group: seedGroupId(g), peer: seedNodeId(p) }));
+  const lines: Line[] = sourceMemberships.map(([g, p]) => ({ group: seedGroupId(g), peer: seedNodeId(p) }));
   if (kind === 'centerOnly') {
     groups.push({ id: 'seed-g9', name: '確認の会', degree: 0 });
     lines.push({ group: 'seed-g9', peer: seedNodeId(0) });
   }
   if (kind === 'demo')
     lines.push({ group: groups.find((g) => g.name === '防災テックの会')!.id, peer: seedNodeId(satoIndex) });
-  const label = kind === 'seed' ? '実シード' : kind === 'centerOnly' ? '実シード＋中心だけのグループ' : 'デモの後の形';
+  const label =
+    kind === 'seed'
+      ? '実シード'
+      : kind === 'centerOnly'
+        ? '実シード＋中心だけのグループ'
+        : kind === 'demo'
+          ? 'デモの後の形'
+          : 'デモの流れの後の形';
   return { label, persons, groups, lines, selfId: seedNodeId(0), centerId: seedNodeId(0) };
 }
 
@@ -463,6 +513,7 @@ function inputs(scale: GraphScale): Input[] {
     seedInput(scale, 'seed'),
     seedInput(scale, 'centerOnly'),
     seedInput(scale, 'demo'),
+    seedInput(scale, 'flow'),
   ];
 }
 
@@ -476,6 +527,12 @@ const CANVASES: { label: string; w: number; h: number; kind: 'pc-wide' | 'narrow
   { label: 'PC 1024 左を開く 398×370', w: 398, h: 370, kind: 'narrow' },
   { label: 'スマホ 390×388', w: 390, h: 388, kind: 'narrow' },
   { label: 'スマホ 375×373', w: 375, h: 373, kind: 'narrow' },
+  // Sprint 5: スマホの全画面のグラフのキャンバスの見込み（mobile.md §4.4。実測の後は graph.md §10.2 の値に読み替える）
+  { label: 'スマホ全画面 375×517', w: 375, h: 517, kind: 'narrow' },
+  { label: 'スマホ全画面 390×549', w: 390, h: 549, kind: 'narrow' },
+  // Sprint 5 サイクル2: 全画面のキャンバスの実測（Playwright の Chromium のスマホのまね。graph-style.md §17.5 の実測・graph.md §10.2）
+  { label: 'スマホ全画面 実測 375×513', w: 375, h: 513, kind: 'narrow' },
+  { label: 'スマホ全画面 実測 390×545', w: 390, h: 545, kind: 'narrow' },
   { label: 'スマホ 320×318', w: 320, h: 318, kind: 'small' },
 ];
 
@@ -581,18 +638,37 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
         }
       });
 
-      it(`FB2-7: ${title} — H8: 段2 のグループは、選んだ時の名前の箱（下か上）が描ける範囲に入り、中心・自分・1次の点と名前の箱と重ならない（FB2-7-20）`, () => {
+      it(`FB4-1: ${title} — H8・H8': 段2・段2.5 のグループは、選んだ時の名前の箱（下か上）が描ける範囲に入り、中心・自分・1次の点と名前の箱と重ならない（FB2-7-20・FB4-1-20 (2)）`, () => {
         const actual = positions(input, scale, c.w, c.h);
         const { results, nearBoxes } = recount(input, scale, c.w, c.h);
         const { X, Y } = drawable(scale, c.w, c.h);
-        for (const r of results.filter((x) => x.tier === 2)) {
+        for (const r of results.filter((x) => x.tier === 2 || x.tier === 2.5)) {
           const p = actual.get(r.group.id)!;
           const ok = (['below', 'above'] as const).some((side) => {
             const nb = nameBox(p.x, p.y, r.size, r.group.name, side, scale.zoom);
             return inside(nb, X, Y) && !nearBoxes.some((o) => overlaps(nb, o, CLEAR));
           });
-          expect(ok, r.group.name).toBe(true);
+          expect(ok, `${r.group.name}（段${r.tier}）`).toBe(true);
         }
+      });
+
+      it(`FB4-1: ${title} — H5': 段2.5 のグループは目標から R2（144）以内で、R（96）より遠い所にしか段1・段2 に当たる候補が無い（数え直しの段と一致。位置の一致は H5）（FB4-1-20 (1)）`, () => {
+        const actual = positions(input, scale, c.w, c.h);
+        const { results } = recount(input, scale, c.w, c.h);
+        const narrow = recount(input, scale, c.w, c.h, { wide: false });
+        results.forEach((r, i) => {
+          if (r.tier !== 2.5) return;
+          const p = actual.get(r.group.id)!;
+          expect(Math.hypot(p.x - r.target.x, p.y - r.target.y), r.group.name).toBeLessThanOrEqual(R2);
+          // 段2.5 に当たるのは、Sprint 4 の置き方でそのグループが段3 以降だった時だけ（R 以内に段1・段2 が無い）。
+          // 前に置いたグループの位置が同じ時に限って比べる（前のグループが段2.5 で動くと、ぶつかる物が変わるため）
+          const samePrefix = results
+            .slice(0, i)
+            .every((x, j) => x.x === narrow.results[j]!.x && x.y === narrow.results[j]!.y);
+          if (samePrefix) expect(narrow.results[i]!.tier, `${r.group.name} の Sprint 4 の段`).toBeGreaterThanOrEqual(3);
+        });
+        const wide = results.filter((r) => r.tier === 2.5).map((r) => r.group.name);
+        if (wide.length > 0) console.info(`FB4-1-20 (1) ${title}: 段2.5 ${wide.join('・')}`);
       });
 
       if (c.kind === 'pc-wide' && INPUT1.includes(input.label)) {
@@ -603,7 +679,8 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
             for (const r of results) {
               const p = actual.get(r.group.id)!;
               expect(r.tier, `${r.group.name} の段`).toBeLessThanOrEqual(3);
-              expect(Math.hypot(p.x - r.target.x, p.y - r.target.y), r.group.name).toBeLessThanOrEqual(R);
+              // 段2.5 は R2 まで（Sprint 5。graph-style.md §17.3）
+              expect(Math.hypot(p.x - r.target.x, p.y - r.target.y), r.group.name).toBeLessThanOrEqual(reachOf(r.tier));
             }
             const first = results.filter((r) => actual.get(r.group.id)!.labelRoom).length;
             expect(first * 2, `段1 ${first}/${results.length}`).toBeGreaterThanOrEqual(results.length);
@@ -641,14 +718,13 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
       });
 
       if (c.kind === 'narrow') {
-        it(`FB2-7: ${title} — (3) 段4・段5 のグループが1つ以下（375×373 は2つ以下・段5 は1つ以下）（どれも3周目の内側）。段1・段2 のグループは、選んだ時の名前（下か上）が中心・自分・1次の点と名前の箱と重ならず、実際に選ばれる側（§13.4 の段0）も内側の点に重ならない。段3 の数と、段1・段2 が半分以上かは記録する（FB2-7-20）`, () => {
+        it(`FB4-1: ${title} — (3) 段4・段5 のグループが1つ以下（375 は2つ以下・段5 は1つ以下）（どれも3周目の内側）、段6 が無く、段3 の数が Sprint 4 の置き方以下。段1・段2・段2.5 のグループは、選んだ時の名前（下か上）が中心・自分・1次の点と名前の箱と重ならず、実際に選ばれる側（§13.4 の段0）も中心・自分・1次の点と、その時の名前に重ならない。段3〜段6 は重なった数を段ごとに記録する（FB2-7-20・FB4-1-01）`, () => {
           const actual = positions(input, scale, c.w, c.h);
           const { results, nearBoxes } = recount(input, scale, c.w, c.h);
+          const sprint4 = recount(input, scale, c.w, c.h, { wide: false }).results;
           const { X, Y } = drawable(scale, c.w, c.h);
-          const inner = innerDots(input);
-          const z = scale.zoom;
           const late = results.filter((r) => r.tier === 4 || r.tier === 5);
-          // スマホ 375×373 だけ段4・段5 を2つまで許す（段5 は1つまで）。§14.5 の合格の条件 (3)
+          // スマホ 375 だけ段4・段5 を2つまで許す（段5 は1つまで）。§14.5 の合格の条件 (3)。375×517・375×513 も 375×373 の条件（§17.5 の 3）
           const limit = c.w === 375 ? 2 : 1;
           expect(
             late.length,
@@ -656,6 +732,14 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
           ).toBeLessThanOrEqual(limit);
           const tier5 = late.filter((r) => r.tier === 5);
           expect(tier5.length, `段5: ${tier5.map((r) => r.group.name).join('・')}`).toBeLessThanOrEqual(1);
+          expect(
+            results.filter((r) => r.tier === 6).map((r) => r.group.name),
+            '段6',
+          ).toEqual([]);
+          // FB4-1-01 (3): 段3 の数は Sprint 4 の置き方（段2.5 なし）以下（§17.5 の合格の条件 2）
+          const t3 = results.filter((r) => r.tier === 3).length;
+          const t3Before = sprint4.filter((r) => r.tier === 3).length;
+          expect(t3, `段3 の数（Sprint 4 の置き方では ${t3Before}）`).toBeLessThanOrEqual(t3Before);
           const tier4 = results.filter((r) => r.tier === 4);
           if (tier4.length > 0) {
             // 段4 のグループの名前と目標からの距離を記録する（§14.5。合否にはしない）
@@ -668,38 +752,47 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
                 .join('・')}`,
             );
           }
-          const tier3: string[] = [];
-          const tier3Overlap: string[] = [];
+          // 段3〜段6 のうち、選んだ時の名前が中心・自分・1次の点か名前に重なったもの（段ごと。§17.7。落とさない）
+          const overlapByTier = new Map<Tier, string[]>();
           for (const r of results) {
             const p = actual.get(r.group.id)!;
             expect(insideRing3(p.x, p.y, scale), `${r.group.name} は3周目の内側`).toBe(true);
-            if (r.tier > 3) continue;
-            expect(Math.hypot(p.x - r.target.x, p.y - r.target.y), r.group.name).toBeLessThanOrEqual(R);
-            const side = selectedSide(input, scale, actual, results, r.group.id);
+            const { side, hits } = selectedOverlaps(input, scale, actual, results, r);
             expect(side, `${r.group.name} を選んだ時の名前`).not.toBe('hidden');
-            const shownBox = nameBox(p.x, p.y, r.size, r.group.name, side === 'above' ? 'above' : 'below', z);
-            const shownOverlaps = inner.some((o) => overlaps(shownBox, o, 2 / z));
-            if (r.tier === 3) {
-              // 段3 は選んだ時の名前の重なりを問わない（§14.2 の 5 の注）。数と、内側の点に重なる数を記録する（§14.5）
-              tier3.push(r.group.name);
-              if (shownOverlaps) tier3Overlap.push(r.group.name);
+            if (r.tier >= 3) {
+              if (hits.length > 0)
+                overlapByTier.set(r.tier, [
+                  ...(overlapByTier.get(r.tier) ?? []),
+                  `${r.group.name}（${hits.join('・')}）`,
+                ]);
               continue;
             }
-            const ok = (['below', 'above'] as const).some((s) => {
-              const nb = nameBox(p.x, p.y, r.size, r.group.name, s, z);
-              return inside(nb, X, Y) && !nearBoxes.some((o) => overlaps(nb, o, CLEAR));
-            });
-            expect(ok, `${r.group.name}（段${r.tier}）の選んだ時の名前 H8`).toBe(true);
-            expect(shownOverlaps, `${r.group.name}（段${r.tier}）を選んだ時に出る側（${side}）が内側の点に重なる`).toBe(
-              false,
-            );
+            expect(Math.hypot(p.x - r.target.x, p.y - r.target.y), r.group.name).toBeLessThanOrEqual(reachOf(r.tier));
+            if (r.tier !== 1) {
+              const ok = (['below', 'above'] as const).some((sd) => {
+                const nb = nameBox(p.x, p.y, r.size, r.group.name, sd, scale.zoom);
+                return inside(nb, X, Y) && !nearBoxes.some((o) => overlaps(nb, o, CLEAR));
+              });
+              expect(ok, `${r.group.name}（段${r.tier}）の選んだ時の名前 H8`).toBe(true);
+            }
+            expect(
+              hits,
+              `${r.group.name}（段${r.tier}）を選んだ時に出る側（${side}）が中心・自分・1次の点か名前に重なる`,
+            ).toEqual([]);
           }
           const t12 = results.filter((r) => r.tier <= 2).length;
-          const counts = [1, 2, 3, 4, 5, 6].map((t) => results.filter((r) => r.tier === t).length).join('/');
+          const counts = ([1, 2, 2.5, 3, 4, 5, 6] as const)
+            .map((t) => `段${t} ${results.filter((r) => r.tier === t).length}`)
+            .join('・');
+          const overlapText = ([3, 4, 5, 6] as const)
+            .map(
+              (t) =>
+                `段${t} ${(overlapByTier.get(t) ?? []).length}個（${(overlapByTier.get(t) ?? []).join('・') || 'なし'}）`,
+            )
+            .join('、');
           console.info(
-            `FB2-7-20 (3) ${title}: 段1〜6 ${counts}、段1・段2 ${t12}/${results.length}（半分以上か: ${t12 * 2 >= results.length ? 'はい' : 'いいえ'}）、` +
-              `段3 ${tier3.length}個（${tier3.join('・') || 'なし'}）、` +
-              `うち選んだ時の名前が内側の点に重なる ${tier3Overlap.length}個（${tier3Overlap.join('・') || 'なし'}）`,
+            `FB4-1-01 (3) ${title}: ${counts}（Sprint 4 の置き方の段3 ${t3Before}）、段1・段2 ${t12}/${results.length}、` +
+              `選んだ時の名前が中心・自分・1次に重なる: ${overlapText}`,
           );
         });
       }
@@ -712,6 +805,178 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
     const bousai = input.groups.find((g) => g.name === '防災テックの会')!;
     expect(positions(input, scale, 626, 441).get(bousai.id)!.labelRoom).toBe(true);
   });
+
+  // Sprint 5（FB4-1-20 (3)(4)・FB4-1-01 (2)。graph-style.md §17.5 の合格の条件 1・§17.6）
+  for (const [w, h] of [
+    [390, 388],
+    [398, 370],
+    [375, 517],
+    [390, 549],
+  ] as const) {
+    it(`FB4-1: 実シード（山田 太郎 中心）の ${w}×${h} で「防災テックの会」が段3 でなく（段1・段2・段2.5）、選んだ時の名前が自分・中心・1次の点と名前の箱に重ならない（FB4-1-20 (3)(4)・FB4-1-01 (2)）`, () => {
+      const scale = graphScale(w, h);
+      const input = seedInput(scale, 'seed');
+      const actual = positions(input, scale, w, h);
+      const { results } = recount(input, scale, w, h);
+      const r = results.find((x) => x.group.name === '防災テックの会')!;
+      const p = actual.get(r.group.id)!;
+      const dist = Math.round(Math.hypot(p.x - r.target.x, p.y - r.target.y));
+      const { side, hits } = selectedOverlaps(input, scale, actual, results, r);
+      console.info(
+        `FB4-1-20 (3) ${w}×${h}: 防災テックの会は段${r.tier}（目標から ${dist}）、選んだ時の名前は${side}、重なり ${hits.join('・') || 'なし'}`,
+      );
+      expect([1, 2, 2.5], `防災テックの会の段（目標から ${dist}）`).toContain(r.tier);
+      expect(dist).toBeLessThanOrEqual(reachOf(r.tier));
+      expect(side).not.toBe('hidden');
+      expect(hits).toEqual([]);
+    });
+  }
+
+  // 記録だけ（§17.5 の合格の条件 1 の「あわせて記録する」。デモの後の形と実機の iPhone の見込み。落とさない）
+  // ここの「デモの後の形」は Sprint 3 の D-3・D-4 の形（グループの接続を作った後）。Sprint 5 の会の流れ（D-2 の後）の形は
+  // 下の「デモの流れの後の形」（'flow'）で、別の図（sprint-5-C2-review.md 要修正2・提案1）
+  it('FB4-1: デモの後の形（Sprint 3 の D-3・D-4 の形。山田 太郎 中心）の 375×517・390×549・398×370 と、実機の見込み 390×380・375×365 の「防災テックの会」の段と選んだ時の名前の重なりを記録する（FB4-1-31 の照らし合わせ用）', () => {
+    const lines: string[] = [];
+    for (const [w, h, kind] of [
+      [375, 517, 'demo'],
+      [390, 549, 'demo'],
+      [398, 370, 'demo'],
+      [390, 380, 'seed'],
+      [375, 365, 'seed'],
+      [390, 380, 'demo'],
+      [375, 365, 'demo'],
+    ] as const) {
+      const scale = graphScale(w, h);
+      const input = seedInput(scale, kind);
+      const actual = positions(input, scale, w, h);
+      const { results } = recount(input, scale, w, h);
+      const r = results.find((x) => x.group.name === '防災テックの会')!;
+      const p = actual.get(r.group.id)!;
+      const { hits } = selectedOverlaps(input, scale, actual, results, r);
+      lines.push(
+        `${input.label} ${w}×${h}: 段${r.tier}（目標から ${Math.round(Math.hypot(p.x - r.target.x, p.y - r.target.y))}）・重なり ${hits.join('・') || 'なし'}`,
+      );
+    }
+    expect(lines).toHaveLength(7);
+    console.info(`FB4-1-20 記録: ${lines.join(' / ')}`);
+  });
+
+  // Sprint 5 サイクル2（sprint-5-C2-dev-debug.md §4 の 1）: デモの流れの後の形（佐藤 花子が1次）を、実測の全画面のキャンバスと
+  // 今までのスマホ・PC 1024 開のキャンバスで見る。§17.7 のとおり、段1・段2・段2.5 のグループは選んだ時の名前が中心・自分・1次の
+  // 点と名前に重ならないこと（落とす）、段3〜段6 は重なった数を段ごとに記録の出力に残す（落とさない。段3 で重なるのは仕様の範囲）
+  for (const [w, h] of [
+    [375, 513],
+    [390, 545],
+    [375, 517],
+    [390, 549],
+    [375, 373],
+    [390, 388],
+    [398, 370],
+    // サイクル3（sprint-5-C2-review.md 提案1）: PC 1024 開の実測（コンテナの Chromium 398×355・Windows の Chromium 398×377）、
+    // 探した後の PC 1024 開（398×328）、実機の iPhone の見込み（390×380・375×365）。375×365 は「試合の日をもっと楽しく」が段3 で
+    // 重なり、398×355 は「防災テックの会」が段4（重ならない）になることを記録の出力に残す
+    [398, 355],
+    [398, 377],
+    [398, 328],
+    [390, 380],
+    [375, 365],
+  ] as const) {
+    it(`FB4-1: デモの流れの後の形（佐藤 花子が1次）の ${w}×${h} で、段1・段2・段2.5 のグループは選んだ時の名前が中心・自分・1次の点と名前に重ならない。段3〜段6 は重なった数を段ごとに記録する（graph-style.md §17.6・§17.7。FB4-1-01・FB4-1-20）`, () => {
+      const scale = graphScale(w, h);
+      const input = seedInput(scale, 'flow');
+      // 入力の形の確かめ（佐藤 花子が1次で、1次が8人。グループの接続は無い）
+      const sato = input.persons.find((p) => p.label === '佐藤 花子')!;
+      expect(sato.hop).toBe(1);
+      expect(input.persons.filter((p) => p.hop === 1)).toHaveLength(8);
+      expect(input.groups.map((g) => g.degree)).toEqual([0, 0, 0, 0]);
+      const actual = positions(input, scale, w, h);
+      const { results } = recount(input, scale, w, h);
+      // 位置は §14.2 の手順の数え直しと同じ（H5。段の数え方が実装と食い違っていないことの前提）
+      expect(results.map((r) => ({ name: r.group.name, ...actual.get(r.group.id) }))).toEqual(
+        results.map((r) => ({ name: r.group.name, x: r.x, y: r.y, labelRoom: r.tier === 1 })),
+      );
+      const rows: string[] = [];
+      const overlapByTier = new Map<Tier, string[]>();
+      for (const r of results) {
+        const p = actual.get(r.group.id)!;
+        const dist = Math.round(Math.hypot(p.x - r.target.x, p.y - r.target.y));
+        const { side, hits } = selectedOverlaps(input, scale, actual, results, r);
+        rows.push(`${r.group.name} 段${r.tier}（目標から ${dist}・${side}・重なり ${hits.join('・') || 'なし'}）`);
+        expect(side, `${r.group.name} を選んだ時の名前`).not.toBe('hidden');
+        if (r.tier >= 3) {
+          if (hits.length > 0) overlapByTier.set(r.tier, [...(overlapByTier.get(r.tier) ?? []), r.group.name]);
+          continue;
+        }
+        expect(dist, `${r.group.name}（段${r.tier}）の目標からの距離`).toBeLessThanOrEqual(reachOf(r.tier));
+        expect(
+          hits,
+          `${r.group.name}（段${r.tier}）を選んだ時に出る側（${side}）が中心・自分・1次の点か名前に重なる`,
+        ).toEqual([]);
+      }
+      const counts = ([1, 2, 2.5, 3, 4, 5, 6] as const)
+        .map((t) => `段${t} ${results.filter((r) => r.tier === t).length}`)
+        .join('・');
+      const overlapText = ([3, 4, 5, 6] as const)
+        .map((t) => `段${t} ${(overlapByTier.get(t) ?? []).length}個`)
+        .join('・');
+      console.info(
+        `FB4-1-20 デモの流れの後 ${w}×${h}: ${counts}、選んだ時の名前が重なる: ${overlapText} / ${rows.join(' / ')}`,
+      );
+    });
+  }
+
+  // Sprint 5 サイクル3（sprint-5-C3-review.md 提案「シードの直後の4つのグループ」）: シードの直後（山田 太郎 中心）の実機の
+  // iPhone の見込み（375×365・390×380）と PC 1024 開の Windows の実測（398×377）で、「防災テックの会」だけでなく4つのグループ
+  // すべてを選んだ時の名前の重なりを見る。上の「デモの流れの後の形」のループと同じ形で、段1・段2・段2.5 は重ならないこと（落とす）、
+  // 段3〜段6 は重なった数を段ごとに記録の出力に残す（落とさない。§17.7 の範囲。graph-style.md §17.5 の文との照らし合わせ用）
+  for (const [w, h] of [
+    [375, 365],
+    [390, 380],
+    [398, 377],
+  ] as const) {
+    it(`FB4-1: シードの直後（山田 太郎 中心）の ${w}×${h} で、4つのグループすべてについて、段1・段2・段2.5 は選んだ時の名前が中心・自分・1次の点と名前に重ならない。段3〜段6 は重なった数を段ごとに記録する（graph-style.md §17.5・§17.7。FB4-1-01・FB4-1-20）`, () => {
+      const scale = graphScale(w, h);
+      const input = seedInput(scale, 'seed');
+      // 入力の形の確かめ（シードの直後は 1次が7人、グループが4つ）
+      expect(input.persons.filter((p) => p.hop === 1)).toHaveLength(7);
+      expect(input.groups).toHaveLength(4);
+      const actual = positions(input, scale, w, h);
+      const { results } = recount(input, scale, w, h);
+      expect(results.map((r) => ({ name: r.group.name, ...actual.get(r.group.id) }))).toEqual(
+        results.map((r) => ({ name: r.group.name, x: r.x, y: r.y, labelRoom: r.tier === 1 })),
+      );
+      const rows: string[] = [];
+      const overlapByTier = new Map<Tier, string[]>();
+      for (const r of results) {
+        const p = actual.get(r.group.id)!;
+        const dist = Math.round(Math.hypot(p.x - r.target.x, p.y - r.target.y));
+        const { side, hits } = selectedOverlaps(input, scale, actual, results, r);
+        rows.push(`${r.group.name} 段${r.tier}（目標から ${dist}・${side}・重なり ${hits.join('・') || 'なし'}）`);
+        expect(side, `${r.group.name} を選んだ時の名前`).not.toBe('hidden');
+        if (r.tier >= 3) {
+          if (hits.length > 0) overlapByTier.set(r.tier, [...(overlapByTier.get(r.tier) ?? []), r.group.name]);
+          continue;
+        }
+        expect(dist, `${r.group.name}（段${r.tier}）の目標からの距離`).toBeLessThanOrEqual(reachOf(r.tier));
+        expect(
+          hits,
+          `${r.group.name}（段${r.tier}）を選んだ時に出る側（${side}）が中心・自分・1次の点か名前に重なる`,
+        ).toEqual([]);
+      }
+      const counts = ([1, 2, 2.5, 3, 4, 5, 6] as const)
+        .map((t) => `段${t} ${results.filter((r) => r.tier === t).length}`)
+        .join('・');
+      const overlapText = ([3, 4, 5, 6] as const)
+        .map(
+          (t) =>
+            `段${t} ${(overlapByTier.get(t) ?? []).length}個（${(overlapByTier.get(t) ?? []).join('・') || 'なし'}）`,
+        )
+        .join('、');
+      console.info(
+        `FB4-1-20 シードの直後 ${w}×${h}: ${counts}、選んだ時の名前が重なる: ${overlapText} / ${rows.join(' / ')}`,
+      );
+    });
+  }
 
   // §14.5 の合格の条件 (6)（Sprint 4 の図の見直しで足した）。groupPositions の結果のグループを入れた最初の表示の間引きで数える
   for (const c of CANVASES.filter((x) => x.kind !== 'pc-wide')) {

@@ -3,7 +3,9 @@
 // 入れ物の中には Cytoscape.js が作る要素以外を置かない（React の子を入れない）。
 // 探した候補の印・名前の間引き・選択の枠はクラスの付け外しだけで替え、図を作り直さない（拡大・位置・脈打ちを保つ）。
 // 注目の線の脈打ちは useFocusPulse に分けた: 注目の点が変わった時のほか、自分の操作による取り直しで注目の線が増えた時も始める
-// （graph-style.md §15.1）。待ちの間に別のきっかけが来たら、待ちを捨てて後のきっかけで決める（§15.2）
+// （graph-style.md §15.1）。待ちの間に別のきっかけが来たら、待ちを捨てて後のきっかけで決める（§15.2）。
+// スマホでは、図が見えていない間は脈打たず見えた時に脈打つ（§15.5）。詳細シートに隠れた選んだ点と中心は、
+// シートを開いた時などに見える所へずらす（§15.6。量は純関数 revealPan が決める）
 import type { Network } from '@scb/shared';
 import type { Core, CytoscapeOptions, ElementDefinition, StylesheetJson } from 'cytoscape';
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
@@ -13,12 +15,14 @@ import { toGroupElements } from '../graph/group-elements';
 import { applyLabelPlacement, applyLabelScale } from '../graph/labels';
 import { ringGuideElements } from '../graph/layout';
 import { applyMatch } from '../graph/match';
+import { revealPan } from '../graph/reveal';
 import { type GraphScale, closeScale, graphScale, sameScale, viewportFor } from '../graph/scale';
 import { applySelection } from '../graph/selection';
 import { buildGraphStyle } from '../graph/style';
 import { GRAPH_TOKENS } from '../graph/tokens';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { PulseHold } from './GraphPane';
+import type { SheetSize } from './mobile-nav';
 import { useFocusPulse } from './useFocusPulse';
 
 /** キャンバスの大きさが変わってから描き直すまでの待ち（止まってから1回だけ描き直す。graph.md §5） */
@@ -67,7 +71,18 @@ type Props = {
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
   /** 「全体を表示」の操作をツールバーから呼ぶための口 */
   controlRef: RefObject<GraphCanvasControl | null>;
+  /** 図が見えているか（PC か、スマホで「つながり」のタブ。見えていない間は脈打たない。graph-style.md §15.5） */
+  visible?: boolean;
+  /** スマホの詳細シートの高さ（PC・閉じている時は closed。graph-style.md §15.6） */
+  sheet?: SheetSize;
+  /** 詳細シートの画面での位置を測る（見えている所はキャンバスのうちシートより上。測れなければ null） */
+  measureSheet?: () => DOMRect | null;
+  /** シートの上端が動くたびに1つ増える数（読み込み中の短いシートに詳細が届いて伸びた時など。§15.6 の表の最後の行） */
+  sheetMoved?: number;
 };
+
+/** 見えている所（キャンバスの左上を 0 にした画面の px） */
+type Area = { top: number; bottom: number; left: number; right: number };
 
 export function GraphCanvas({
   network,
@@ -79,18 +94,87 @@ export function GraphCanvas({
   label,
   onSelect,
   controlRef,
+  visible = true,
+  sheet = 'closed',
+  measureSheet,
+  sheetMoved = 0,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
   // Cytoscape.js のイベントから最新の値を読むため ref に写す（イベントを付け直さずに済ませる）
   const reducedMotion = useReducedMotion();
-  const latest = useRef({ network, selfId, selectedId, focusId, pulseHold, match, onSelect, reducedMotion });
+  const latest = useRef({
+    network,
+    selfId,
+    selectedId,
+    focusId,
+    pulseHold,
+    match,
+    onSelect,
+    reducedMotion,
+    visible,
+    sheet,
+    measureSheet,
+  });
   useEffect(() => {
-    latest.current = { network, selfId, selectedId, focusId, pulseHold, match, onSelect, reducedMotion };
+    latest.current = {
+      network,
+      selfId,
+      selectedId,
+      focusId,
+      pulseHold,
+      match,
+      onSelect,
+      reducedMotion,
+      visible,
+      sheet,
+      measureSheet,
+    };
   });
   const pulse = useFocusPulse(cyRef, latest);
-  const { syncFocus, noteHold, haltPulse } = pulse;
+  const { syncFocus, becameVisible, noteHold, haltPulse } = pulse;
   const resetPulse = pulse.reset;
+  // 最後に描いた図の中心（中心の切り替えの作り直しかを見分ける。見えていない間の脈打ちの印を捨てるため。§15.5）
+  const drawnCenter = useRef<string | null>(null);
+  // シートに隠れた点をずらせなかった（見えている所が狭すぎた）印。利用者が図を動かした・別の点を選んだ・閉じた時に呼んだで消す（§15.6）
+  const revealSkipped = useRef(false);
+  // 前にずらした後に利用者が図を動かした印。シートの上端が動いただけの時は、これが立っていればずらさない
+  // （利用者が見ている所を中身の伸び縮みで動かさない。§15.6 の表の最後の行）。表のほかの行で呼んだ時に下ろす
+  const userMoved = useRef(false);
+
+  /**
+   * 選んだ点と中心を、見えている所に入るまでずらす（graph-style.md §15.6）。withSheet が false なら、キャンバス全体を見えている所にする
+   * （閉じた時）。拡大率は変えず、図も作り直さない。選んだ点が図にいない時は何もしない
+   */
+  const reveal = useCallback((withSheet: boolean) => {
+    const cy = cyRef.current;
+    const container = containerRef.current;
+    const { selectedId: sel, network: net, measureSheet: measure } = latest.current;
+    userMoved.current = false;
+    if (!cy || !container || sel === null) return;
+    const node = cy.$id(sel);
+    if (node.empty()) return;
+    const area: Area = { top: 0, left: 0, right: container.clientWidth, bottom: container.clientHeight };
+    if (withSheet) {
+      const sheetBox = measure?.() ?? null;
+      if (sheetBox !== null) {
+        const canvasBox = container.getBoundingClientRect();
+        area.bottom = Math.min(area.bottom, sheetBox.top - canvasBox.top);
+      }
+    }
+    const centerId = net?.center ?? null;
+    const center = centerId !== null && centerId !== sel ? cy.$id(centerId) : null;
+    const second = center !== null && center.nonempty() ? center.renderedPosition() : null;
+    const d = revealPan(node.renderedPosition(), second, area, GRAPH_TOKENS.revealMargin);
+    revealSkipped.current = d === null;
+    if (d !== null && (d.dx !== 0 || d.dy !== 0)) cy.panBy({ x: d.dx, y: d.dy });
+  }, []);
+
+  /** シートが開いて見えている時だけ、シートより上へずらす */
+  const revealIfSheet = useCallback(() => {
+    const { visible: shown, sheet: size } = latest.current;
+    if (shown && size !== 'closed') reveal(true);
+  }, [reveal]);
 
   // 最後に描いた時のキャンバスの大きさと、その時の縮尺。ResizeObserver は見始めた直後に必ず1回知らせるので、
   // 大きさが変わっていない知らせで作り直さないために覚えておく。縮尺は大きさが少し変わった時に作り直すかを決めるのに使う（§15.3）
@@ -153,8 +237,14 @@ export function GraphCanvas({
     cy.style().update();
     applySelection(cy, selected);
     rematch();
-    syncFocus(true);
-  }, [rematch, syncFocus]);
+    // 中心の切り替えの作り直しか（読み込み中の空の図をはさんでも、前に描いた中心と比べる）
+    const center = net?.center ?? null;
+    const centerChanged = center !== null && drawnCenter.current !== null && drawnCenter.current !== center;
+    if (center !== null) drawnCenter.current = center;
+    syncFocus(true, { centerChanged });
+    // シートが開いたまま図を作り直した時は、作り直した後の位置でずらす（§15.6 の「呼ぶ時」）
+    revealIfSheet();
+  }, [rematch, syncFocus, revealIfSheet]);
 
   /**
    * キャンバスの大きさが変わった（止まってから 200ms 後）。縮尺の差が小さければ作り直さず、大きさだけ合わせて
@@ -204,6 +294,11 @@ export function GraphCanvas({
     // 移動（pan）では当て直さない（結果が変わらない）
     // 続けて起きた時は待ちを置き直す（止まってから1回。待ちが残ったまま次の zoom を捨てることが無いように）
     let frame: ReturnType<typeof setTimeout> | undefined;
+    // 利用者が図を動かした（指・マウスで送る・拡大する）。プログラムからの pan・zoom ではこれらは出ない（§15.6）
+    cy.on('dragpan pinchzoom scrollzoom', () => {
+      revealSkipped.current = false;
+      userMoved.current = true;
+    });
     cy.on('zoom', () => {
       clearTimeout(frame);
       frame = setTimeout(() => {
@@ -225,6 +320,7 @@ export function GraphCanvas({
         }
         cy.viewport(viewportFor(c.clientWidth, c.clientHeight, now));
         applyLabelScale(cy);
+        revealIfSheet();
       },
     };
 
@@ -246,11 +342,14 @@ export function GraphCanvas({
       resetPulse();
       drawnSize.current = null;
       drawnScale.current = null;
+      drawnCenter.current = null;
+      revealSkipped.current = false;
+      userMoved.current = false;
       controlRef.current = null;
       cy.destroy();
       cyRef.current = null;
     };
-  }, [controlRef, draw, resized, resetPulse]);
+  }, [controlRef, draw, resized, resetPulse, revealIfSheet]);
 
   // 図が変わった時（初回・中心の切り替え・再読み込み）は作り直し、選択の枠も付け直す
   useEffect(() => {
@@ -280,6 +379,40 @@ export function GraphCanvas({
   useEffect(() => {
     syncFocus(false);
   }, [focusId, syncFocus]);
+
+  // 図が見えるようになった時、見えたら脈打つ印があれば脈打つ（§15.5）。注目の点の替わり目の後に置き、同じ描画で
+  // 別の点を選んでいた時は、その選択の決まりの脈打ちを先に始めて印を捨てさせる
+  useEffect(() => {
+    if (visible) becameVisible();
+  }, [visible, becameVisible]);
+
+  // 詳細シートを開いた・高さを替えた・閉じた時（§15.6 の「呼ぶ時」）。閉じた時は、前にずらせなかった時だけキャンバス全体で入れる
+  const lastSheet = useRef<SheetSize>(sheet);
+  useEffect(() => {
+    const before = lastSheet.current;
+    lastSheet.current = sheet;
+    if (before === sheet || !latest.current.visible) return;
+    if (sheet !== 'closed') {
+      reveal(true);
+      return;
+    }
+    if (revealSkipped.current) reveal(false);
+    revealSkipped.current = false;
+  }, [sheet, reveal]);
+
+  // シートが開いたまま別の点を選んだ時も入れる（§15.6）
+  useEffect(() => {
+    revealIfSheet();
+  }, [selectedId, revealIfSheet]);
+
+  // シートが開いたまま上端が動いた時（詳細が届いて伸びた・欄が増えた減った・窓の大きさが変わった）は、
+  // 前に呼んだ後に利用者が図を動かしていなければ、動いた後の見えている所で入れ直す（§15.6 の表の最後の行）
+  const lastSheetMoved = useRef(sheetMoved);
+  useEffect(() => {
+    if (lastSheetMoved.current === sheetMoved) return;
+    lastSheetMoved.current = sheetMoved;
+    if (!userMoved.current) revealIfSheet();
+  }, [sheetMoved, revealIfSheet]);
 
   // 動きを減らす設定が変わったら、スタイル（太さの移り変わりの長さ）を入れ直す。減らす時は動いている途中でも止める
   const firstMotion = useRef(true);

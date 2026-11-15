@@ -1,5 +1,7 @@
 // グラフのペイン（graph.md §2・§3・§9）。中心の行・指標のまとめ・キャンバス・選択中の行・凡例。
-// 図の人の一覧は Sprint 4 で左のペイン（SidePane）へ移した（一覧を開いてもキャンバスの大きさが変わらないように。FB3-2）
+// 図の人の一覧は Sprint 4 で左のペイン（SidePane）へ移した（一覧を開いてもキャンバスの大きさが変わらないように。FB3-2）。
+// スマホでは下のタブ「つながり」のパネル（全画面のグラフ）になり、凡例は図の左上の「図の見方」に重ね、選択中の行の右に
+// 「詳細を開く」を出す（mobile.md §4）
 import type { Network } from '@scb/shared';
 import { useRef, useState } from 'react';
 import { focusHint, focusTarget } from '../graph/focus';
@@ -21,7 +23,8 @@ import {
 } from '../graph/view-text';
 import { type LoadState, RETRY_HINT, RETRY_LABEL, isPeerNotFound } from '../load-state';
 import { GraphCanvas, type GraphCanvasControl, type MatchSets } from './GraphCanvas';
-import { GRAPH_CENTER_TITLE_ID, DETAIL_TITLE_ID } from './focus-targets';
+import { GRAPH_CENTER_TITLE_ID } from './focus-targets';
+import { type SheetSize, type TabPanel, tabPanelAttrs } from './mobile-nav';
 
 /**
  * 脈打ちを取り直しの成功まで待つ印（成立のお知らせの「見る」。graph-style.md §11.3・§11.4）。
@@ -55,11 +58,25 @@ type Props = {
   match: MatchSets;
   /** 図にいる探した候補の数（探した結果が無い時は null。凡例。graph.md §9.6） */
   matchCounts: { peers: number; groups: number } | null;
-  /** 詳細のペインが選んでいるものの詳細を出しているか（「（詳細は右に出ています）」を付けるか。graph.md §2.4） */
+  /**
+   * 詳細のペインが選んでいるものの詳細を出しているか（「（詳細は右に出ています）」を付けるか。graph.md §2.4）。
+   * スマホでは詳細シートが開いている時だけ（mobile.md §4.3）
+   */
   detailShown: boolean;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
   onBackToSelf: () => void;
   onRetry: () => void;
+  /** スマホの下のタブのパネルとしての状態（PC は null） */
+  tabPanel: TabPanel | null;
+  /** 図が見えているか（PC か、スマホで「つながり」のタブ。graph-style.md §15.5） */
+  visible: boolean;
+  /** スマホの詳細シートの高さ（PC は closed）と、その位置を測る関数（graph-style.md §15.6） */
+  sheet: SheetSize;
+  measureSheet: () => DOMRect | null;
+  /** シートの上端が動くたびに1つ増える数（GraphCanvas へそのまま渡す） */
+  sheetMoved?: number;
+  /** スマホの「詳細を開く」（選んでいてシートが閉じている時だけ。PC は null。mobile.md §4.3） */
+  onOpenDetail: (() => void) | null;
 };
 
 const MISSING_PEER_HINT = 'この人は見つかりませんでした。「自分を中心に戻す」を押してください';
@@ -76,6 +93,12 @@ export function GraphPane({
   onSelect,
   onBackToSelf,
   onRetry,
+  tabPanel,
+  visible,
+  sheet,
+  measureSheet,
+  sheetMoved,
+  onOpenDetail,
 }: Props) {
   const canvasControl = useRef<GraphCanvasControl | null>(null);
 
@@ -122,9 +145,28 @@ export function GraphPane({
   if (freshHint !== null && freshHint !== keptHint) setKeptHint(freshHint);
   const hint = freshHint ?? keptHint;
   const fullLine = `${line}${line !== '' && hint !== '' ? '。' : ''}${hint}`;
+  const mobile = layout === 'mobile';
+
+  const legend = (
+    <ul className="graph-legend" aria-label="図の見方">
+      {legendItems(
+        phase,
+        nodes,
+        center.id,
+        selfId,
+        groups.length,
+        connectionCount,
+        matchCounts ? matchLegendText(matchCounts.peers, matchCounts.groups) : null,
+      ).map((item) => (
+        <li key={item.key} className={`graph-legend__item graph-legend__item--${item.key}`}>
+          {item.text}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
-    <section className="graph-pane" aria-labelledby={GRAPH_CENTER_TITLE_ID}>
+    <section className="graph-pane" aria-labelledby={GRAPH_CENTER_TITLE_ID} {...tabPanelAttrs(tabPanel)}>
       <div className="graph-toolbar">
         <h2 id={GRAPH_CENTER_TITLE_ID} className="graph-center" tabIndex={-1}>
           中心: <span className="graph-center__name">{center.name}</span>
@@ -180,10 +222,25 @@ export function GraphPane({
           focusId={focusId}
           pulseHold={graph.pulseHold}
           match={match}
-          label={canvasLabel(center, selfId, groups.length, matchCounts !== null)}
+          label={canvasLabel(center, selfId, groups.length, matchCounts !== null, layout)}
           onSelect={onSelect}
           controlRef={canvasControl}
+          visible={visible}
+          sheet={sheet}
+          measureSheet={measureSheet}
+          sheetMoved={sheetMoved}
         />
+        {/* スマホの凡例は図の左上の折りたたみに重ねる（キャンバスの大きさを変えない。最初は閉じる。mobile.md §4.2）。
+            開閉は <details> のまま持つ（この部品は中心を替えても作り直さないので、開閉が保たれる）。
+            状態の重ね場所より前に置くのは、見た目の上から下の順（図の見方の下から状態の文）と Tab の順
+            （図の見方 → もう一度読み込む）をそろえるため。PC では描かないが、条件付きの位置は残るので
+            PC/スマホの切り替えで状態の重ね場所（読み上げ領域）は作り直されない */}
+        {mobile && (
+          <details className="graph-legend-toggle">
+            <summary className="graph-legend-toggle__summary">図の見方</summary>
+            <div className="graph-legend-toggle__card">{legend}</div>
+          </details>
+        )}
         {/* 状態の重ね場所はキャンバス（role="img"）の兄弟に置く。子にすると読み上げ・操作ができなくなる */}
         <div className="graph-state">
           {/* 読み上げ領域を作り直さないよう、状態表示は1か所に置いて中身だけ替える */}
@@ -206,40 +263,25 @@ export function GraphPane({
         </div>
       </div>
 
-      {/* PC は2行に固定し、入り切らない時は「…」で切るので、全文を title に入れる（graph.md §9.4） */}
-      <p className="graph-selection" title={layout === 'pc' && (line !== '' || hint !== '') ? fullLine : undefined}>
-        {line !== '' && <span>{line}</span>}
-        {hint !== '' && (
-          <span className="graph-selection__hint">
-            {line !== '' ? '。' : ''}
-            {hint}
-          </span>
+      {/* 2行に固定し、入り切らない時は「…」で切るので、全文を title に入れる（graph.md §9.4・mobile.md §4.3） */}
+      <div className="graph-selection-row">
+        <p className="graph-selection" title={line !== '' || hint !== '' ? fullLine : undefined}>
+          {line !== '' && <span>{line}</span>}
+          {hint !== '' && (
+            <span className="graph-selection__hint">
+              {line !== '' ? '。' : ''}
+              {hint}
+            </span>
+          )}
+        </p>
+        {mobile && onOpenDetail !== null && (
+          <button type="button" className="button-sub graph-open-detail" onClick={onOpenDetail}>
+            詳細を開く
+          </button>
         )}
-        {line !== '' && layout === 'mobile' && (
-          <>
-            {' '}
-            <a href={`#${DETAIL_TITLE_ID}`} className="graph-selection__jump">
-              詳細へ移動
-            </a>
-          </>
-        )}
-      </p>
+      </div>
 
-      <ul className="graph-legend" aria-label="図の見方">
-        {legendItems(
-          phase,
-          nodes,
-          center.id,
-          selfId,
-          groups.length,
-          connectionCount,
-          matchCounts ? matchLegendText(matchCounts.peers, matchCounts.groups) : null,
-        ).map((item) => (
-          <li key={item.key} className={`graph-legend__item graph-legend__item--${item.key}`}>
-            {item.text}
-          </li>
-        ))}
-      </ul>
+      {!mobile && legend}
     </section>
   );
 }

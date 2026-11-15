@@ -1,5 +1,6 @@
 // 画面のテストの共通の操作（画面仕様 docs/design/ui/ の要素・文言に合わせる）
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { computeAccessibleName } from 'dom-accessibility-api';
 import { createElement } from 'react';
 import { expect } from 'vitest';
 import App from '../App';
@@ -119,6 +120,14 @@ export async function centerOn(who: 'sato' | 'kimura') {
 /** 文字の空白をまとめる */
 export function text(el: Element | null | undefined): string {
   return (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 読み上げの名前（getByRole の name と同じ計算。aria-label が文字に勝ち、aria-hidden の中は数えない）。
+ * 文字（textContent）で見ると、名前の元が aria-label と隠した文の2つあっても気づけないので、名前で見る（Sprint 5 C2。動作確認 C1 の L1）
+ */
+export function accessibleName(el: Element): string {
+  return computeAccessibleName(el);
 }
 
 export { screen, within };

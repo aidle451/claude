@@ -1,0 +1,23 @@
+# 機能レビュー会の間だけ、web の 5173 をデモの PC が作る閉じたネットワーク（モバイルホットスポット）に公開する上書き。
+# ADR 0006「開発用ポートの公開範囲」の「例外」に基づく。会（と前日の通し）以外では使わない。
+#
+# compose が自動で読む名前（docker-compose.override.yml など）にしないのは、置いただけで常に公開になるのを防ぐため。
+# このファイルは -f で明示した時だけ読まれる。-f 無しで起動し直せば 127.0.0.1 に戻る。
+#
+# 起動（公開先の IP は当日 ipconfig で確かめたホットスポットの PC 側の IP。既定は 192.168.137.1）
+#   PowerShell: $env:DEMO_LAN_IP = "<ホットスポットの PC 側の IP>"
+#   Git Bash  : export DEMO_LAN_IP=<ホットスポットの PC 側の IP>
+#   docker compose -f docker-compose.yml -f docker/compose.demo-lan.yml up -d --wait web
+#   会の間に compose のコマンド（run --rm e2e など）を使う時も同じ -f を2つ付ける
+# 確かめ: docker compose ps で web がその IP の 5173、api・db が 127.0.0.1 のままであること
+# 戻し方: docker compose up -d --wait web（-f 無し）→ docker compose ps web で 127.0.0.1:5173 を確かめる
+#         → ファイアウォールの規則を消す → ホットスポットを切る
+#
+# 公開先は 0.0.0.0（すべてのアドレス）にしない。DEMO_LAN_IP にも 0.0.0.0 を入れない（社内 LAN からも届くため）
+
+services:
+  web:
+    # compose の上書きは ports を足し合わせ、元の 127.0.0.1:5173 とぶつかるため、!override で丸ごと置き換える
+    # （Docker Compose 2.24.4 以降）。IP は直書きせず、未設定・空なら起動を止める必須の書式で受け取る
+    ports: !override
+      - "${DEMO_LAN_IP:? 未設定です。ホットスポットの IP を入れてください}:5173:5173"

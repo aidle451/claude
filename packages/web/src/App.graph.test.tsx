@@ -339,6 +339,7 @@ describe('中心が自分以外の時の詳細（S1-4-13・S1-4-14）', () => {
     await waitFor(() => expect(selectedIds(latestCy())).toEqual([]));
   });
 
+  // Sprint 5: 一覧から木村 五郎を選ぶと詳細シートが開き、「自分を中心に戻す」ではシートを閉じないので、括弧は付いたまま（S4-1-28 (1)。mobile.md §4.3）
   it('S1-4: スマホ幅（min-width: 1024px に当たらない）では「今の図には入っていません（詳細は下に出ています）」を出す（graph.md §2.4・§8。S1-4-14 の補足）', async () => {
     stubMatchMedia(false);
     installLoggedIn();
@@ -392,7 +393,9 @@ describe('選択中の行で自分を選んだ時（graph.md §2.4。サイク�
     await waitFor(() => expect(selectionText()).toBe(`あなた（${NAME.self}）を選んでいます`));
   });
 
-  it('S1-3: スマホ幅でも「あなた（山田 太郎）を選んでいます」と「詳細へ移動」（S1-3-20）', async () => {
+  // Sprint 5 の読み替え（sprint-5.md「Sprint 0〜4 の受入条件の読み替え」の「詳細へ移動」の行。S4-1-24）: スマホの選択中の行に
+  // 「詳細へ移動」（ページ内リンク）は出ない。一覧から選ぶと詳細シートが開くので、その間は「詳細を開く」も出ない（mobile.md §4.3）
+  it('S1-3: スマホ幅でも「あなた（山田 太郎）を選んでいます」。選択中の行に「詳細へ移動」のリンクは出ない（Sprint 5 の読み替え）（S1-3-20）', async () => {
     stubMatchMedia(false);
     installLoggedIn();
     await openMain();
@@ -401,8 +404,8 @@ describe('選択中の行で自分を選んだ時（graph.md §2.4。サイク�
     await waitFor(() => expect(selectionText()).toContain(`あなた（${NAME.self}）を選んでいます`));
     expect(selectionText()).not.toContain(`${NAME.self}さん`);
     expect(
-      within(graphPane().querySelector('.graph-selection') as HTMLElement).getByRole('link', { name: '詳細へ移動' }),
-    ).toBeTruthy();
+      within(graphPane().querySelector('.graph-selection') as HTMLElement).queryByRole('link', { name: '詳細へ移動' }),
+    ).toBeNull();
   });
 
   it('S1-3: 中心が自分以外で自分を選んでも「あなた（山田 太郎）を選んでいます」（自分は 佐藤 花子 の図に入っている）（S1-3-20）', async () => {

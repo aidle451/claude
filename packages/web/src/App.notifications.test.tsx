@@ -40,7 +40,7 @@ import {
   settle,
   waitForDetailTitle,
 } from './test/groups-screen';
-import { detailPane, graphStatus, openMain, text, waitForScreen } from './test/screen';
+import { accessibleName, detailPane, graphStatus, openMain, text, waitForScreen } from './test/screen';
 
 vi.mock('./graph/createCy', async () => {
   const m = await import('./test/cy-registry');
@@ -86,8 +86,9 @@ describe('未読の件数（PG-3-20）', () => {
     await openMain();
     const btn = await findNoticeButton();
     await waitFor(() => expect(badgeText()).toBe('3'));
-    expect(btn.textContent?.replace(/\s+/g, '')).toContain('未読3件');
-    // 件数のバッジ自体は読み上げから隠し、隠した文で件数を読ませる（app-shell.md §5.1）
+    expect(accessibleName(btn)).toBe('お知らせ（未読 3件）');
+    // 件数のバッジ自体は読み上げから隠し、名前（aria-label）で件数を読ませる。名前の元を1つにするため隠した文は置かない（Sprint 5 C2）
+    expect(btn.querySelector('.visually-hidden')).toBeNull();
     expect(header().querySelector('.count-badge')?.getAttribute('aria-hidden')).toBe('true');
   });
 
@@ -97,6 +98,9 @@ describe('未読の件数（PG-3-20）', () => {
     const btn = await findNoticeButton();
     expect(badgeText()).toBeNull();
     expect(text(btn)).toBe('お知らせ');
+    // 読み上げの名前も「お知らせ」だけ（「（未読 0件）」を付けない）。名前の元は1つ（Sprint 5 C2）
+    expect(accessibleName(btn)).toBe('お知らせ');
+    expect(btn.querySelector('.visually-hidden')).toBeNull();
   });
 
   it('PG-3: 100件以上はバッジが「99+」、読み上げは実際の件数（未読 120件）（PG-3-20）', async () => {
@@ -104,7 +108,11 @@ describe('未読の件数（PG-3-20）', () => {
     await openMain();
     const btn = await findNoticeButton();
     await waitFor(() => expect(badgeText()).toBe('99+'));
-    expect(btn.textContent?.replace(/\s+/g, '')).toContain('未読120件');
+    expect(accessibleName(btn)).toBe('お知らせ（未読 120件）');
+    expect(btn.querySelector('.visually-hidden')).toBeNull();
+    // 見える文字（「お知らせ」）は名前の始めにある。バッジの「99+」は読み上げから隠したまま
+    expect(accessibleName(btn).startsWith('お知らせ')).toBe(true);
+    expect(header().querySelector('.count-badge')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('PG-3: ログインの応答（POST /session）の件数でも出る（PG-3-20）', async () => {

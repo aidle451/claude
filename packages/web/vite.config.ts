@@ -11,6 +11,9 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
+    // E2E のコンテナ（compose の e2e サービス）から http://web:5173 で開くため、ホスト名 web だけを許す
+    // （ほかのホスト名は既定どおり断る。ポートはホストの 127.0.0.1 にだけ公開したまま。ADR 0012 の 2・ADR 0006）
+    allowedHosts: ['web'],
     // Windows のフォルダをコンテナにバインドマウントすると変更の通知が届かず、ホットリロードと
     // public への追加ファイルの配信が効かない。compose の web だけ WATCH_POLLING=true にしてポーリングで監視する。
     // バインドマウントの stat は1件 20〜35ms かかるため、開発サーバーが読まないテストのファイルは監視から外し、

@@ -239,13 +239,16 @@
   cursor: pointer;
 }
 
-.notice__toggle:hover {
-  background: var(--color-surface-muted);
-}
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .notice__toggle:hover {
+    background: var(--color-surface-muted);
+  }
 
-.notice[data-unread='true'] .notice__toggle:hover {
-  background: var(--color-unread-bg);
-  text-decoration: underline;
+  .notice[data-unread='true'] .notice__toggle:hover {
+    background: var(--color-unread-bg);
+    text-decoration: underline;
+  }
 }
 
 .notice__toggle:focus-visible {

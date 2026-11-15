@@ -30,11 +30,12 @@
 - 型生成: `docker compose exec api npm run gen:types`
 - テスト: `docker compose exec -T api npm test` / `docker compose exec -T web npm test` / `docker compose exec -T api npm test -w @scb/shared`
 - 型チェック: `docker compose exec -T api npm run typecheck` / `docker compose exec -T web npm run typecheck` / `docker compose exec -T api npm run typecheck -w @scb/shared`
-- E2E: Sprint 5 で追加予定（まだ無い。スプリントの順番の入れ替えで Sprint 4 から変更）
+- E2E（Playwright。ADR 0012）: 起動の後に `docker compose run --rm e2e`（PC 1280 とスマホ 375 の両方。片方だけは `docker compose run --rm e2e --project=sp` か `--project=pc`）。各テストの始めと終わりに開発 DB へシードを入れ直すので、手で作ったデータは消える。初回は Playwright のイメージを取得するので時間がかかる
+- E2E の型チェック: `docker compose exec -T -w //app api npm run typecheck:e2e`。E2E のテストの整形はルートの `format:check`（`docker compose exec -T -w //app api npm run format:check`）で確かめる
 - Lint: `docker compose exec -T api npm run lint` / `docker compose exec -T web npm run lint` / `docker compose exec -T api npm run lint -w @scb/shared`
 - 整形（書き換え）: `docker compose exec -T api npm run format` / `docker compose exec -T web npm run format` / `docker compose exec -T api npm run format -w @scb/shared`
 - 整形の確かめ: `docker compose exec -T api npm run format:check` / `docker compose exec -T web npm run format:check` / `docker compose exec -T api npm run format:check -w @scb/shared`
-- 整形の設定はルートの `.prettierrc.json`、対象外は `.prettierignore`（生成物・マイグレーション・tokens.css・YAML・文書）。コミットの前に整形の確かめを通す
+- 整形の設定はルートの `.prettierrc.json`、対象外は `.prettierignore`（生成物・マイグレーション・tokens.css・YAML・文書・`e2e/manual/`）。コミットの前に整形の確かめを通す
 - 画面: http://localhost:5173 ／ API: http://localhost:3000/api/v1
 
 ## 仕様ファースト（最重要ルール）

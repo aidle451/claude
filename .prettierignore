@@ -16,5 +16,5 @@ docs/
 spec/
 .claude/
 *.md
-# 手動の確かめ用スクリプト（tester の担当）
-e2e/
+# 手動の確かめ用スクリプト（tester の担当）。E2E のテスト（e2e/ の残り）は整形の対象にする（ADR 0012 の 4）
+e2e/manual/

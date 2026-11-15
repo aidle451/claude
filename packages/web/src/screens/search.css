@@ -93,13 +93,9 @@
   margin-left: auto;
 }
 
+/* スマホの結果の見出しの右の「図で見る」（Sprint 5 からボタン。見た目は副ボタン。mobile.md §6） */
 .search-jump {
-  display: inline-flex;
-  align-items: center;
   min-height: var(--tap-min);
-  padding: var(--space-0) var(--space-3);
-  color: var(--color-link);
-  font-size: var(--font-size-sm);
 }
 
 .search-condition,
@@ -147,8 +143,11 @@
   cursor: pointer;
 }
 
-.candidate-option:hover {
-  background: var(--color-surface-muted);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .candidate-option:hover {
+    background: var(--color-surface-muted);
+  }
 }
 
 .candidate-option[aria-current='true'] {

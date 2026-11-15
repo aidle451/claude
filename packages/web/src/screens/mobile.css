@@ -1,0 +1,343 @@
+/* Sprint 5 のスマホの画面（docs/design/ui/mobile.md）。全画面のグラフ・下のタブ・詳細シート・自分のパネル。
+   値は tokens.css の CSS 変数だけを使う（例外は @media の 1023px、env() の安全領域、CSS のキーワード、-webkit-line-clamp の 2）。
+   PC（1024px 以上）は変えない（mobile.md §12）。部品の出し分けは JS で行い（下のタブ・自分のパネル・シートの帯は PC で描かない）、
+   ここでは置き方と見た目だけを書く */
+
+/* 選択中の行と「詳細を開く」を横に並べる（PC は行だけ） */
+.graph-selection-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.graph-selection {
+  flex: 1 1 auto;
+  min-width: var(--space-0);
+}
+
+/* hidden の詳細は出さない（下の flex の display が UA の [hidden] より強いため。mobile.md §3.3 の表の「出さない」） */
+.detail-pane[hidden] {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  /* ===== 全体（mobile.md §1.3）: ヘッダー・帯・本文・下のタブを画面の高さに収め、ページはスクロールしない ===== */
+  .app[data-screen='main'] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: var(--space-0);
+    overflow: hidden;
+  }
+
+  .app[data-screen='main'] > .app-header,
+  .app[data-screen='main'] > .alert-band,
+  .app[data-screen='main'] > .bottom-tabs {
+    flex: none;
+  }
+
+  /* 本文: パネルとシートを重ねる台 */
+  .main-layout {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: var(--space-0);
+    overflow: hidden;
+  }
+
+  /* ===== 本文の中のパネル（mobile.md §3.3）: どれも本文いっぱいに重ね、自分の中でスクロールする ===== */
+  .main-layout > .side-pane,
+  .main-layout > .graph-pane,
+  .main-layout > .me-pane {
+    position: absolute;
+    inset: var(--space-0);
+    overflow-y: auto;
+    background: var(--color-surface);
+  }
+
+  /* 今のタブのパネル（探す・一覧、自分）はグラフのペインの上 */
+  .main-layout > .side-pane,
+  .main-layout > .me-pane {
+    z-index: var(--z-tab-panel);
+  }
+
+  /* 今のタブでないパネル。display: none にしない（キャンバスの大きさを残し、図を作り直さない。入力・開閉・送り位置も残す） */
+  .main-layout > [data-active='false'] {
+    visibility: hidden;
+  }
+
+  /* ===== 探す・一覧のタブ（mobile.md §6） ===== */
+  .side-pane {
+    padding: var(--space-4);
+  }
+
+  .side-pane__title {
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+  }
+
+  /* ===== つながりのタブ（全画面のグラフ。mobile.md §4） ===== */
+  .graph-pane {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .graph-center {
+    font-size: var(--font-size-md);
+  }
+
+  .graph-summary-row {
+    font-size: var(--font-size-sm);
+  }
+
+  /* 選択中の行は2行の高さに固定（文が替わってもキャンバスの高さが変わらない。全文は title と読み上げ。mobile.md §4.3） */
+  .graph-selection {
+    display: -webkit-box;
+    height: calc(var(--font-size-md) * var(--line-height-body) * 2);
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .graph-open-detail {
+    flex: none;
+    min-height: var(--tap-min);
+  }
+
+  /* 図の見方（凡例）は図の左上に重ねる（キャンバスの大きさを変えない。mobile.md §4.2）。
+     台いっぱいに置いて押す操作は通し、ボタンとカードだけ押せるようにする */
+  .graph-legend-toggle {
+    position: absolute;
+    z-index: 1;
+    inset: var(--space-2);
+    pointer-events: none;
+  }
+
+  /* 状態の文（読み込み中・エラー・空の文）は「図の見方」のボタンの下から始める（重ならないように。mobile.md §4.2）。
+     開いたカードは上の z-index: 1 で状態の文の上に描き、閉じれば下の文とボタンが見える */
+  .graph-state {
+    padding-top: var(--legend-toggle-clearance);
+  }
+
+  .graph-legend-toggle__summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+    padding: var(--space-0) var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .graph-legend-toggle__card {
+    width: min(100%, var(--legend-overlay-max-width));
+    max-height: var(--legend-overlay-max-height);
+    margin-top: var(--space-1);
+    padding: var(--space-3);
+    overflow-y: auto;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-md);
+    pointer-events: auto;
+  }
+
+  /* ===== 詳細（mobile.md §5・§7・§8）: 帯（見出し・広げる・閉じる）と中身の入れ物。中身だけが送られる ===== */
+  .detail-pane {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-0);
+    border-top: none;
+    background: var(--color-surface);
+  }
+
+  .detail-pane__band {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap-min);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .detail-pane__band .detail-pane__title {
+    flex: 1 1 auto;
+    margin: var(--space-0);
+  }
+
+  .sheet__actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+  }
+
+  .sheet__actions .button-sub {
+    min-height: var(--tap-min);
+  }
+
+  .detail-pane__body {
+    flex: 1 1 auto;
+    min-height: var(--space-0);
+    padding: var(--space-4);
+    overflow-y: auto;
+  }
+
+  /* 詳細シート: 本文の下端に付け、高さは決めず最大の高さだけ（中身が短ければシートも短い。FB-11）。動きは付けない（M5） */
+  .detail-pane[data-presentation='sheet'] {
+    position: absolute;
+    inset-inline: var(--space-0);
+    bottom: var(--space-0);
+    z-index: var(--z-sheet);
+    border-radius: var(--radius-lg) var(--radius-lg) var(--space-0) var(--space-0);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .detail-pane[data-presentation='sheet'][data-sheet='low'] {
+    max-height: var(--sheet-low-max-height);
+  }
+
+  .detail-pane[data-presentation='sheet'][data-sheet='high'] {
+    max-height: var(--sheet-max-height);
+  }
+
+  /* お知らせ・作るのパネル: 本文いっぱい。作るは自分のパネルの上に出す（DOM の順は 詳細 → 自分 のため。mobile.md §3.3） */
+  .detail-pane[data-presentation='panel'] {
+    position: absolute;
+    inset: var(--space-0);
+    z-index: var(--z-tab-panel-over);
+  }
+
+  /* ===== 自分のタブ（mobile.md §8） ===== */
+  .me-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+  }
+
+  .me-pane__title {
+    margin: var(--space-0);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .me-pane__who {
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  .me-pane__label {
+    color: var(--color-text-sub);
+    font-size: var(--font-size-sm);
+  }
+
+  .me-pane__name {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .me-pane__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .me-pane__button {
+    width: 100%;
+    min-height: var(--tap-min);
+  }
+
+  .me-pane__logout {
+    margin-top: var(--space-5);
+  }
+
+  /* ===== お知らせの返事の後の「図で見る」（mobile.md §10） ===== */
+  .notice__graph-jump {
+    margin-top: var(--space-2);
+  }
+
+  /* ===== 下のタブ（mobile.md §3.4） ===== */
+  .bottom-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    min-height: calc(var(--bottom-tab-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: var(--border-width) solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .bottom-tabs__tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-width: var(--space-0);
+    min-height: var(--bottom-tab-height);
+    padding-inline: var(--bottom-tab-padding-inline);
+    border: none;
+    border-top: var(--tab-current-indicator) solid transparent;
+    background: none;
+    color: var(--color-text-sub);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+  }
+
+  /* 今のタブ: 色だけで伝えない（太字・上の線・aria-current） */
+  .bottom-tabs__tab[aria-current='page'] {
+    border-top-color: var(--color-tab-current);
+    color: var(--color-tab-current);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .bottom-tabs__tab:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-focus);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  .bottom-tabs__icon {
+    width: var(--icon-size-md);
+    height: var(--icon-size-md);
+  }
+
+  /* 件数のバッジは印の右上に重ねる（タブの幅を増やさない）。帯が白いので、ヘッダーのバッジとは色を逆にする */
+  .count-badge--tab {
+    position: absolute;
+    top: var(--space-1);
+    left: calc(50% + var(--space-2));
+    background: var(--color-tab-badge-bg);
+    color: var(--color-tab-badge-fg);
+  }
+}
+
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (max-width: 1023px) and (hover: hover) {
+  .bottom-tabs__tab:hover {
+    background: var(--color-surface-muted);
+  }
+}
+
+/* 横向き（mobile.md §4.4・§5.2）: キャンバスは今の横向きの決まりのまま（screens.css）。シートの高さは1つにし、「広げる」「縮める」は出さない */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .main-layout {
+    --sheet-low-max-height: var(--sheet-max-height);
+  }
+
+  .sheet__size {
+    display: none;
+  }
+}
+
+/* 縦向きのキャンバスは本文の残りの高さ（mobile.md §4.4。--graph-height-mobile は使わない） */
+@media (max-width: 1023px) and (orientation: portrait) {
+  .graph-stage {
+    flex: 1 1 auto;
+    height: auto;
+  }
+}

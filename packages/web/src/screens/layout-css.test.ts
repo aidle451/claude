@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Sprint 2 サイクル2 で足した CSS の規則が、決めた配置（スマホ／PC）に書かれていることを、CSS の文字列で照らすテスト
 // jsdom は CSS の配置を当てないので、ここでは「規則がその場所にあること」だけを確かめ、見え方は手動の確認（PG-3-31・PG-6-30・PG-6-22 の手動の部分）で行う
-// 画面仕様:
+// 画面仕様（Sprint 5 で detail-pane.md §0.1 の 2つは読み替えた。下の describe の注）:
 //   detail-pane.md §0.1・§8: スマホの配置（既定の規則）の .detail-pane に min-height: var(--detail-min-height-mobile)、
 //                            PC（@media (min-width: 1024px)）の .detail-pane で min-height: var(--space-0) に戻す。#detail-title に scroll-margin-top: var(--space-3)
 //   peer-group.md §4.5・§4.6: .invite[open] に min-height: var(--invite-open-min-height)（PC・スマホとも）
@@ -95,21 +95,27 @@ function valueOf(target: string, prop: string, where: 'mobile' | 'pc'): string |
   return found;
 }
 
-describe('スマホで見出しへ送る時の CSS（detail-pane.md §0.1。PG-3-31 の自動の部分）', () => {
-  it('PG-3: スマホの配置（既定の規則）の .detail-pane に min-height: var(--detail-min-height-mobile)（PG-3-31）', () => {
-    expect(valueOf('.detail-pane', 'min-height', 'mobile')).toBe('var(--detail-min-height-mobile)');
+// Sprint 5 の読み替え（sprint-5.md「Sprint 0〜4 の受入条件の読み替え」の1行目。S4-1-21・S4-1-22）:
+// スマホの詳細は詳細シート（mobile.md §5）になり、最小の高さ 100vh（--detail-min-height-mobile）と #detail-title の scroll-margin-top を使わない
+// （detail-pane.md §10.2）。Sprint 2 の「スマホの .detail-pane に min-height: var(--detail-min-height-mobile)」「#detail-title に scroll-margin-top」
+// 「トークン --detail-min-height-mobile は 100vh」を、「無い」に読み替えた（新しい条件は layout-css-s5.test.ts）。
+// PC の .detail-pane の min-height は、スマホの値を打ち消す必要が無くなるので、無いか var(--space-0) のどちらでもよい
+describe('スマホで見出しへ送る時の CSS（detail-pane.md §0.1 を Sprint 5 で読み替え。PG-3-31・S4-1-21・S4-1-22）', () => {
+  it('PG-3: スマホの配置（既定の規則）の .detail-pane に min-height: var(--detail-min-height-mobile) が無い（Sprint 5 の読み替え。S4-1-21）（PG-3-31）', () => {
+    const v = valueOf('.detail-pane', 'min-height', 'mobile');
+    expect(v === undefined || !/--detail-min-height-mobile|100vh/.test(v), `min-height: ${v}`).toBe(true);
   });
 
-  it('PG-3: PC の配置（@media (min-width: 1024px)）の .detail-pane で min-height: var(--space-0) に戻す（PG-3-31）', () => {
-    expect(valueOf('.detail-pane', 'min-height', 'pc')).toBe('var(--space-0)');
+  it('PG-3: PC の配置（@media (min-width: 1024px)）の .detail-pane の min-height は、無いか var(--space-0)（Sprint 5 の読み替え）（PG-3-31）', () => {
+    const v = valueOf('.detail-pane', 'min-height', 'pc');
+    expect(v === undefined || v === 'var(--space-0)', `min-height: ${v}`).toBe(true);
   });
 
-  it('PG-3: #detail-title に scroll-margin-top: var(--space-3)（スマホの配置）（PG-3-31）', () => {
-    expect(valueOf('#detail-title', 'scroll-margin-top', 'mobile')).toBe('var(--space-3)');
+  it('PG-3: #detail-title に scroll-margin-top が無い（スマホの配置。Sprint 5 の読み替え。S4-1-22）（PG-3-31）', () => {
+    expect(valueOf('#detail-title', 'scroll-margin-top', 'mobile')).toBeUndefined();
   });
 
-  it('PG-3: トークン --detail-min-height-mobile は 100vh、--invite-open-min-height は 50vh（tokens.css）（PG-3-31）', () => {
-    expect(valueOf(':root', '--detail-min-height-mobile', 'mobile')).toBe('100vh');
+  it('PG-3: トークン --invite-open-min-height は 50vh のまま（tokens.css。--detail-min-height-mobile は Sprint 5 で使わなくなる）（PG-3-31）', () => {
     expect(valueOf(':root', '--invite-open-min-height', 'mobile')).toBe('50vh');
   });
 });

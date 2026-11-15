@@ -76,6 +76,9 @@ export const GRAPH_TOKENS = {
   groupBodyGap: 2,
   // Sprint 4 サイクル2: 名前を先に置く候補（段3）の数（§13.4。ユーザー決定 2026-11-02）
   labelMatchFirst: 5,
+  // Sprint 5: 近くに置き場所の無いグループの段2.5（graph-style.md §17.3）・シートに隠れた点をずらす余白（§15.6。画面の px）
+  groupReachWide: 144,
+  revealMargin: 48,
 } as const;
 
 export type GraphTokens = typeof GRAPH_TOKENS;
@@ -149,4 +152,6 @@ export const GRAPH_TOKEN_SOURCE = {
   rescaleThreshold: '--graph-rescale-threshold',
   groupBodyGap: '--graph-group-body-gap',
   labelMatchFirst: '--graph-label-match-first',
+  groupReachWide: '--graph-group-reach-wide',
+  revealMargin: '--graph-reveal-margin',
 } as const satisfies Record<GraphTokenName, string>;

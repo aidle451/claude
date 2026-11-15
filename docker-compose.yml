@@ -1,7 +1,16 @@
-# 開発用の構成（db / deps / api / web）。値は直書きせず、環境変数ファイルの ${...} 参照だけを書く（ADR 0006）
+# 開発用の構成（db / deps / api / web、E2E の e2e）。値は直書きせず、環境変数ファイルの ${...} 参照だけを書く（ADR 0006）
 # 必要な Docker Compose の版は README を参照（up --wait と一回限りのサービスを併用するため）
 
-# api / web / deps で共通の設定。node_modules は名前付きボリュームに分け、ホストのものを混ぜない（ADR 0002）
+# ソースと node_modules のマウント。node_modules は名前付きボリュームに分け、ホストのものを混ぜない（ADR 0002）。
+# x-node（api / web / deps）と e2e の両方がこの1つを参照する（ワークスペースを足した時の書き足し忘れを防ぐ。ADR 0012）
+x-node-volumes: &node-volumes
+  - .:/app
+  - node_modules:/app/node_modules
+  - api_node_modules:/app/packages/api/node_modules
+  - web_node_modules:/app/packages/web/node_modules
+  - shared_node_modules:/app/packages/shared/node_modules
+
+# api / web / deps で共通の設定
 x-node: &node
   build:
     context: .
@@ -9,12 +18,7 @@ x-node: &node
   # Docker の小さな init を PID 1 にする。tsx／Vite が PID 1 だと、テストや Lint のたびに残る esbuild の
   # 終了済みプロセス（ゾンビ）を回収しないため。SIGTERM も子へ中継される（コードレビュー R3）
   init: true
-  volumes:
-    - .:/app
-    - node_modules:/app/node_modules
-    - api_node_modules:/app/packages/api/node_modules
-    - web_node_modules:/app/packages/web/node_modules
-    - shared_node_modules:/app/packages/shared/node_modules
+  volumes: *node-volumes
 
 services:
   db:
@@ -100,6 +104,32 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:5173:5173"
+
+  # E2E（Playwright。ADR 0012）。`docker compose run --rm e2e` の時だけ動く（up では起動しない）。
+  # イメージは Playwright の公式イメージ（ブラウザと OS のライブラリ入り）で、版はルートの package.json の
+  # @playwright/test と同じにする（版を上げる時は2か所を同じ変更で直す）。依存は deps が入れたものを使う（npm ci しない）
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.0-noble
+    profiles: ["e2e"]
+    init: true
+    working_dir: /app
+    # run の後ろの引数（--project=sp・--repeat-each=2 など）をそのまま Playwright に渡す
+    entrypoint: ["/app/node_modules/.bin/playwright", "test", "--config", "e2e/playwright.config.ts"]
+    volumes: *node-volumes
+    # Chromium の共有メモリ不足を避ける（Playwright の文書の勧め）
+    ipc: host
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    # テストの始めと終わりにシードを入れ直す（npm run db:seed -w @scb/api）ため、api と同じ渡し方で DB の接続を渡す（ADR 0006・0012 の 3）
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}@db:5432/${POSTGRES_DB}
+      PGPASSWORD: ${POSTGRES_PASSWORD:? 未設定です。scripts/init-env.sh を実行してください}
 
 volumes:
   pgdata:

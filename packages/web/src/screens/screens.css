@@ -115,8 +115,11 @@
   cursor: pointer;
 }
 
-.peer-option:hover {
-  background: var(--color-surface-muted);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .peer-option:hover {
+    background: var(--color-surface-muted);
+  }
 }
 
 .peer-option__name {
@@ -137,8 +140,11 @@
   cursor: not-allowed;
 }
 
-.peer-option[aria-disabled='true']:hover {
-  background: var(--color-surface);
+/* 上の .peer-option:hover を送信中は打ち消す。打ち消す側も同じくホバーできる端末だけで、元の規則より後ろに置く（mobile.md §13） */
+@media (hover: hover) {
+  .peer-option[aria-disabled='true']:hover {
+    background: var(--color-surface);
+  }
 }
 
 .login-main .status-card {
@@ -222,7 +228,6 @@
 /* 重ねる台。大きさ・枠はここに付け、キャンバスは台いっぱい（graph.md §2.3） */
 .graph-stage {
   position: relative;
-  height: var(--graph-height-mobile);
   min-height: var(--graph-min-height);
   /* 縦向きは左右いっぱい（図は幅で大きさが決まるため、ペインの余白も図に回す） */
   margin-inline: calc(-1 * var(--space-4));
@@ -317,8 +322,11 @@
   cursor: pointer;
 }
 
-.person-option:hover {
-  background: var(--color-surface-muted);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .person-option:hover {
+    background: var(--color-surface-muted);
+  }
 }
 
 /* 選択中は背景と左の線（色だけに頼らない） */
@@ -332,8 +340,7 @@
   font-size: var(--font-size-sm);
 }
 
-.person-option__jump,
-.graph-selection__jump {
+.person-option__jump {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap-min);
@@ -344,17 +351,12 @@
 }
 
 /* ===== 詳細ペイン（detail-pane.md §7） ===== */
+/* Sprint 5: スマホは詳細シート・パネル（mobile.css）になり、最小の高さ 100vh と見出しの scroll-margin-top は使わない
+   （中身の高さに合わせ、ページを送らない。mobile.md §5・detail-pane.md §10.2） */
 .detail-pane {
   min-width: 0;
-  /* スマホではペインがページの最後なので、画面の高さ以上を持たせて見出しを上端まで送れるようにする（detail-pane.md §0.1） */
-  min-height: var(--detail-min-height-mobile);
   padding: var(--space-4);
   border-top: var(--border-width) solid var(--color-border);
-}
-
-/* 見出しへ送った時に、上に少し余白を残す（detail-pane.md §0.1） */
-#detail-title {
-  scroll-margin-top: var(--space-3);
 }
 
 .detail-pane__title {
@@ -500,8 +502,11 @@
   cursor: pointer;
 }
 
-.person-chip:hover {
-  background: var(--color-surface-muted);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .person-chip:hover {
+    background: var(--color-surface-muted);
+  }
 }
 
 .profile__item + .profile__item,

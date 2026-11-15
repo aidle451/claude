@@ -8,6 +8,7 @@ import { AlertBand } from './components/AlertBand';
 import { AppHeader } from './components/AppHeader';
 import { type ConnectionStatus, type ErrorStatus, statusFromError } from './connection-status';
 import { startHealthCheck } from './health-check';
+import { useIsPc } from './hooks/useIsPc';
 import { useRequestTracker } from './hooks/useRequestTracker';
 import { BootView } from './screens/BootView';
 import { BOOT_TITLE_ID, GRAPH_CENTER_TITLE_ID, LOGIN_TITLE_ID, focusById } from './screens/focus-targets';
@@ -18,6 +19,7 @@ import './screens/screens.css';
 import './screens/groups.css';
 import './screens/connect.css';
 import './screens/search.css';
+import './screens/mobile.css';
 
 type AppState =
   | { screen: 'boot' }
@@ -46,6 +48,8 @@ export default function App() {
   const sessionGen = useRef(0);
   // ヘッダーの「お知らせ」「ピアグループを作る」から、メイン画面の詳細のペインを切り替える口
   const mainControl = useRef<MainControl | null>(null);
+  // スマホの配置ではヘッダーの右側を描かない（お知らせは下のタブ、作る・ログイン中の人・ログアウトは「自分」のタブ。mobile.md §2）
+  const isPc = useIsPc();
 
   const enterMain = useCallback((me: Me) => {
     sessionGen.current++;
@@ -146,10 +150,10 @@ export default function App() {
 
   const screen = state.screen;
   return (
-    <div className="app" data-screen={screen}>
+    <div className="app" data-screen={screen} data-layout={isPc ? 'pc' : 'mobile'}>
       <AppHeader
         session={
-          state.screen === 'main'
+          state.screen === 'main' && isPc
             ? {
                 name: state.me.peer.name,
                 loggingOut: logout.sending,
@@ -179,6 +183,8 @@ export default function App() {
             guard={guard}
             onUnreadChange={(count) => setUnread(state.me.peer.id, count)}
             controlRef={mainControl}
+            unread={state.unread}
+            session={{ loggingOut: logout.sending, onLogout: () => void onLogout() }}
           />
         </>
       )}

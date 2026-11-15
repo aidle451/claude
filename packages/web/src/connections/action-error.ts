@@ -23,6 +23,15 @@ export function plainError(err: unknown): ActionError {
   return { message: statusFromError(err).message, hint: null };
 }
 
+/**
+ * 返事・取り消し・賛否の相手の申請・誘いがもう返事待ちでない（409 の NOT_PENDING・ALREADY_VOTED）か、もう無い（404）か。
+ * どちらも関係がもう変わっていたので、最新の状態を静かに取り直す（connections.md §10.1・notifications.md §10.3。T5-3）
+ */
+export function isAlreadySettled(err: unknown, codes: readonly string[]): boolean {
+  const { code, status } = errorCode(err);
+  return status === 404 || codes.includes(code);
+}
+
 export function isUnreachable(err: unknown): boolean {
   return errorCode(err).code === API_UNREACHABLE;
 }

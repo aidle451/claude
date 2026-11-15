@@ -4,7 +4,13 @@ import { ERROR_CODE, type GroupConnectionRequest, type PeerGroupDetail } from '@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isUnauthorized } from '../../api/client';
 import { respondToGroupConnectionRequest } from '../../api/connections';
-import { type ActionError, errorCode, plainError, retryLaterError } from '../../connections/action-error';
+import {
+  type ActionError,
+  errorCode,
+  isAlreadySettled,
+  plainError,
+  retryLaterError,
+} from '../../connections/action-error';
 import { endLabel, involvesMeAsPeer, stageLine, voteLines } from '../../connections/view';
 import { formatJpDateTime } from '../../format/date';
 import { shouldRefreshSearchAfterError } from '../../search/refresh-on-error';
@@ -17,6 +23,8 @@ type CardState = { busy: Action | null; error: ActionError | null; result: strin
 const NO_CARD: CardState = { busy: null, error: null, result: null };
 
 const ENDED_NOTE = 'この申請はすでに終わっています（成立・不成立・取り消しのどれか）。';
+// 404 は終わったのか消えたのかが分からないので、別の文にする（connections.md §10.1）
+const MISSING_NOTE = 'この申請は見つかりませんでした（もう終わっているか、無くなっています）。';
 const UNDECIDED = '全員が賛否を済ませましたが、賛成・反対のどちらも半数を超えなかったため、今は決まりません。';
 
 type Props = {
@@ -132,14 +140,14 @@ export function RequestList({
       // メンバーとしての賛否の両方があり、賛否はどの失敗でも探し直さない（search.md §5）
       if (involvesMeAsPeer(r, selfId) && shouldRefreshSearchAfterError(e)) onRelationChanged();
       if (!mounted.current) return;
-      const { code } = errorCode(e);
-      if (code === ERROR_CODE.ALREADY_VOTED || code === ERROR_CODE.REQUEST_NOT_PENDING) {
+      // 404（申請がもう無い）も 409 と同じく、グループの詳細を静かに取り直す（T5-3-20 (2)(3)）
+      if (isAlreadySettled(e, [ERROR_CODE.ALREADY_VOTED, ERROR_CODE.REQUEST_NOT_PENDING])) {
         setCard(r.id, { busy: null, error: plainError(e) });
         const d = await refresh();
         if (!mounted.current || d === null) return;
         // 終わっていて取り直しの一覧から消えた時は、足し戻さず、一覧の直後の文で伝える（PG-7-37）
         if (!d.connectionRequests.some((x) => x.id === r.id)) {
-          setNote(ENDED_NOTE);
+          setNote(errorCode(e).status === 404 ? MISSING_NOTE : ENDED_NOTE);
           setFocus((f) => ({ id: null, n: (f?.n ?? 0) + 1 }));
         }
         return;

@@ -32,6 +32,18 @@
  *       （--graph-group-body-gap）を追加（graph-style.md §14.1 の 6・§14.2 の 3）
  *       Sprint 4 サイクル2（総合レビュー C1 の R2。ユーザー決定 2026-11-02）で、名前を先に置く候補の数
  *       （--graph-label-match-first）を追加（graph-style.md §13.4）
+ *       Sprint 5 サイクル1 デザインで、スマホの下のタブ（--color-tab-*・--tab-current-indicator）、詳細シートの高さ
+ *       （--sheet-low-max-height を追加、--sheet-max-height を 85vh から 85% に）、図の見方の重ね（--legend-overlay-*）、
+ *       重ねたパネルの重なり順（--z-tab-panel）、グループの置き方の段2.5（--graph-group-reach-wide）、シートに隠れた点を
+ *       ずらす余白（--graph-reveal-margin）を追加（「Sprint 5 で追加」と書いた行。docs/design/ui/mobile.md、graph-style.md §15.6・§17）。
+ *       スマホの全画面化で使わなくなるトークン（--graph-height-mobile・--detail-min-height-mobile）は、テストと一緒に
+ *       developer が消す（値は変えていない）
+ *       Sprint 5 サイクル1 の開発の後（ui-designer）、どこからも参照されなくなった --detail-min-height-mobile を消した。
+ *       --graph-height-mobile は screens.css の既定の .graph-stage がまだ参照しているので、サイクル2 で消す
+ *       Sprint 5 サイクル2（総合レビュー C1 §6 の #6）で、developer が .graph-stage の参照の1行を消した後に、
+ *       --graph-height-mobile を消した（縦向きのキャンバスは本文の残りの高さ。mobile.md §4.4・§14）
+ *       Sprint 5 サイクル1 デザインレビューの修正で、詳細の panel の見せ方の重なり順（--z-tab-panel-over）と
+ *       下のタブの左右の内側（--bottom-tab-padding-inline）を追加（mobile.md §3.3・§3.4）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -156,6 +168,13 @@
   --color-badge-action-fg: #ffffff; /* 上の札の文字。--color-badge-action-bg に対して 10.4:1。
                                        待つだけの札（「申請中」など）は枠 --color-border-strong・文字 --color-text で描く */
 
+  /* ===== 色: スマホの下のタブ（Sprint 5 で追加。docs/design/ui/mobile.md §3.4） ===== */
+  --color-tab-current: #1e3a8a;     /* 今のタブの文字・印・上の端の線。白に対して 10.4:1。ほかのタブは --color-text-sub（7.6:1）。
+                                       色だけでなく太字・線・aria-current でも伝える */
+  --color-tab-badge-bg: #1e3a8a;    /* 下のタブの「お知らせ」の件数のバッジ（白い帯の上の図形。白に対して 10.4:1）。
+                                       ヘッダーのバッジ（主色の帯の上の白地）とは色を逆にする */
+  --color-tab-badge-fg: #ffffff;    /* 上のバッジの数字。--color-tab-badge-bg に対して 10.4:1 */
+
   /* ===== 色: グラフ（Sprint 1 以降。深さ=1次・2次・3次の濃淡、線） ===== */
   /* 色だけに頼らない: 何次かは詳細ペインと候補リストに文字でも出す */
   /* 図の点の塗りは、青=深さ・橙=自分・灰=中心・黄=検索候補（サイクル3で明記）。空いて見える色相も、緑・紫は
@@ -246,15 +265,25 @@
   --status-min-height: 56px;        /* 状態表示の最小の高さ（上下の余白を含む。--header-height とは別の意味。高さはそろえない） */
   --status-accent-width: 4px;       /* 状態表示の左の線の太さ */
   --icon-size-md: 24px;             /* 状態表示などのアイコン */
-  --sheet-max-height: 85vh;         /* スマホの詳細シートの最大の高さ */
+  /* Sprint 5 で値を変更: 85vh → 85%。シートは本文（.main-layout。ヘッダーと下のタブの間）の中に position: absolute で
+     置くので、% は本文の高さに対して効く（mobile.md §5.2）。ページはスクロールしない */
+  --sheet-max-height: 85%;          /* スマホの詳細シートの「広い」時の最大の高さ（中身が短ければ中身の高さ） */
+  --sheet-low-max-height: 50%;      /* Sprint 5 で追加: 詳細シートの「低い」時（開いた時）の最大の高さ。本文の半分まで。
+                                       中身が短ければ中身の高さ（下に空きを出さない。FB-11）。横向きでは使わず --sheet-max-height */
+  --tab-current-indicator: 3px;     /* Sprint 5 で追加: 下のタブの今のタブの上の端の線の太さ（--color-tab-current） */
+  --bottom-tab-padding-inline: 4px; /* Sprint 5 デザインレビュー C1 の提案 11 で追加: 下のタブ1つの左右の内側（--space-1 と同じ値）。
+                                       320px でタブ1つ 80px − 8 = 72px に「探す・一覧」（14px で約 70px）が1行で入る（mobile.md §3.4） */
+  --legend-overlay-max-width: 320px; /* Sprint 5 で追加: スマホの「図の見方」を開いた時のカードの最大の幅（図の上に重ねる） */
+  --legend-overlay-max-height: 60%; /* Sprint 5 で追加: 上のカードの最大の高さ（キャンバスの高さに対して。超える分は中で送る） */
+  --legend-toggle-clearance: calc(var(--space-2) + var(--tap-min) + var(--space-2));
+                                    /* Sprint 5 サイクル1 のコードレビュー 要修正1 で追加（60px）: スマホで図の状態の文（.graph-state。
+                                       読み込み中・エラー・空）の上の内側。左上の「図の見方」（上 8 + 高さ 44）の下に間 8 を空けて始める（mobile.md §4.2・§11） */
   /* Sprint 1 で追加 */
   --login-max-width: 640px;         /* PC のログインのカードの最大幅 */
   --graph-min-height: 320px;        /* グラフのキャンバスの最小の高さ（PC・スマホの縦向き・横向きとも）。
                                        これより下げると名前が読めなくなる（graph-style.md §4.5。不具合2の修正後は、この高さで
                                        拡大率 0.81・名前 9.7px。拡大率 1 になるのは内側の短い辺が 385px 以上）。スマホの横向きでは
                                        見える高さより高くなることがあるので、幅を抑えて左右に空きを残す（下の横向きの2つ） */
-  --graph-height-mobile: min(60vh, 100vw); /* スマホ縦向きのキャンバスの高さ。幅より高くしない（図は幅で決まるため）。
-                                       上下にページをスクロールできる場所を残す（R2 で 60vh から変更） */
   /* Sprint 1 デザイン R3 で追加: スマホの配置の横向き（@media (max-width: 1023px) and (orientation: landscape)）。
      スマホを横にした時と、PC で画面を大きく拡大した時（400% など）に当たる。graph.md §5 */
   --graph-height-landscape: max(320px, 60vh); /* 横向きのキャンバスの高さ（320px は --graph-min-height と同じ値）。
@@ -268,11 +297,8 @@
   --count-badge-size: 20px;         /* ヘッダーの件数のバッジの最小の幅・高さ（数字が2桁以上なら横に伸びる） */
   --textarea-min-height: 120px;     /* 複数行の入力欄（ピアグループの目的・志）の最小の高さ（16px の文字で約4行） */
   --shape-icon-size: 14px;          /* 凡例・一覧・詳細で、円と角の丸い四角の形を示す小さな印（飾り。aria-hidden） */
-  /* Sprint 2 サイクル2 デザインレビューの修正で追加 */
-  --detail-min-height-mobile: 100vh; /* スマホの配置の詳細のペインの最小の高さ。ペインはページの最後なので、これで見出しを
-                                       画面の上端まで送れる（detail-pane.md §0.1。375×812 で見出しは上から約 17px）。
-                                       100vh はアドレスバーが隠れた時の大きい方の高さで、見えている高さ以上になる（dvh は使わない）。
-                                       PC の規則では min-height: var(--space-0) に戻す */
+  /* Sprint 2 サイクル2 デザインレビューの修正で追加（スマホの詳細のペインの最小の高さ 100vh は、Sprint 5 サイクル1 の
+     開発の後に消した。スマホの詳細はシート・パネルになり中身の高さに合わせる。FB-11・detail-pane.md §10.2） */
   --invite-open-min-height: 50vh;   /* 開いた「仲間を誘う」の最小の高さ（PC・スマホ）。作った直後に一覧の応答を待つ間も、
                                        <summary> を画面（PC はペイン）の真ん中まで送れる（peer-group.md §4.5） */
 
@@ -366,8 +392,20 @@
                                          どうしが重なってよい（graph-style.md §14.1 の 6・§14.2 の 3）。足りない時は 0 にする（§14.5） */
   /* Sprint 4 で追加: キャンバスの大きさが変わった時（graph-style.md §15.3） */
   --graph-rescale-threshold: 0.05;    /* 横・縦の縮尺と拡大率の差がどれもこれ以下なら、図を作り直さず大きさだけ合わせる（単位なし） */
+  /* Sprint 5 で追加: 近くに置き場所の無いグループ（FB4-1。graph-style.md §17）。照合テストの対象（GRAPH_TOKENS.groupReachWide） */
+  --graph-group-reach-wide: 144px;    /* 段2.5: 選んだ時の名前が中心・1次に重ならない所を、目標からこの距離まで探す（グラフの座標。
+                                         縮尺をかけない。--graph-group-reach 96 の 1.5倍）。R 以内（段1・段2）が先で、無い時だけ使う */
+  /* Sprint 5 で追加: 詳細シートに隠れた点を見える所へずらす（graph-style.md §15.6）。照合テストの対象（GRAPH_TOKENS.revealMargin） */
+  --graph-reveal-margin: 48px;        /* 選んだ点と中心を、見えている所（キャンバスのうちシートに隠れていない所）の端からこれだけ内側に
+                                         入れる（画面の px）。点の半径（最大 16）＋選択の枠（6）＋名前の高さ（20）＋間 6。見えている所の
+                                         高さか幅がこの2倍以下ならずらさない（graph-style.md §15.6。デザインレビュー C1 の要修正 1） */
 
   /* ===== 重なり順 ===== */
+  --z-tab-panel: 50;                /* Sprint 5 で追加: スマホの本文の中で、今のタブのパネル（探す・一覧、自分）を
+                                       グラフのペインの上に重ねる。詳細シート（--z-sheet）より下 */
+  --z-tab-panel-over: 60;           /* Sprint 5 デザインレビュー C1 の要修正 2 で追加: スマホの詳細の panel の見せ方（お知らせ・
+                                       ピアグループを作る）。自分のパネル（--z-tab-panel）より上に出す（DOM の順は 詳細 → 自分 のため、
+                                       同じ重なり順だと後の自分のパネルが上に描かれる）。作るの間、自分のパネルは inert で隠す（mobile.md §3.3） */
   --z-header: 100;
   --z-bottom-tab: 100;
   --z-sheet: 200;

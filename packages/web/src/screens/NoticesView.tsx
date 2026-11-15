@@ -17,7 +17,13 @@ import { respondToInvitation } from '../api/groups';
 import { fetchNotifications, markNotificationsRead } from '../api/notifications';
 import { fetchMe } from '../api/session';
 import { StatusView } from '../components/StatusView';
-import { type ActionError, errorCode, plainError, retryLaterError } from '../connections/action-error';
+import {
+  type ActionError,
+  errorCode,
+  isAlreadySettled,
+  plainError,
+  retryLaterError,
+} from '../connections/action-error';
 import { involvesMeAsPeer } from '../connections/view';
 import { useRequestTracker } from '../hooks/useRequestTracker';
 import { LOADING, type LoadState, RETRY_HINT, RETRY_LABEL, toErrorLoad } from '../load-state';
@@ -56,6 +62,11 @@ type Props = {
   beginAnnounce: () => (text: string) => void;
   /** 30秒ごとの取り直しの口を差し込む所 */
   pollRef?: RefObject<NoticesPoll | null>;
+  /**
+   * スマホの返事の後の「図で見る」（つながりのタブに替える。mobile.md §10・notifications.md §10）。
+   * PC は null（出さない）
+   */
+  onViewGraph?: (() => void) | null;
 };
 
 const READ_FAILED_NOTE = 'お知らせを既読にできませんでした。閉じてからもう一度開くと、既読にし直します。';
@@ -109,6 +120,7 @@ export function NoticesView({
   onClose,
   beginAnnounce,
   pollRef,
+  onViewGraph = null,
 }: Props) {
   const [list, setList] = useState<LoadState<Notification[]>>(LOADING);
   // 一覧が届いた時刻（日時の「今年」の判定に使う。描画のたびに時計を読まない）
@@ -120,6 +132,8 @@ export function NoticesView({
   // 新しいお知らせの案内（§8.5）。一度出したら、押すか開き直すまで残す
   const [fresh, setFresh] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ id: string } | null>(null);
+  // 返事で図の静かな取り直しを始めた項目（スマホで「図で見る」を出す。一覧を読み直すと消える。mobile.md §10）
+  const [graphJumps, setGraphJumps] = useState<ReadonlySet<string>>(() => new Set());
   // 一覧の取得（開く・もう一度読み込む・409 の後・誘いの承認の後の取り直し）は最後に始めたものだけを使う
   const listRequests = useRequestTracker();
   // 送信中の2回目の操作を止める印（state は次の描画まで反映されないため ref でも持つ）
@@ -234,6 +248,7 @@ export function NoticesView({
   function retry() {
     setList(LOADING);
     setFresh(false);
+    setGraphJumps(new Set());
     beginAnnounce()('');
     // 押したボタンが読み込み中に消えるので、ペインの見出しへ移す（errors.md §2.2）
     focusDetailTitle();
@@ -307,7 +322,10 @@ export function NoticesView({
       setOpenState((m) => ({ ...m, [n.id]: true }));
       // 結果はフォーカスの移動だけで伝える（状態の文が読まれる。§3.4・§6）
       setFocusRequest({ id: n.id });
-      if (isConnected(done)) onConnected();
+      if (isConnected(done)) {
+        onConnected();
+        setGraphJumps((s) => new Set(s).add(n.id));
+      }
       if (changesMyRelation(done, selfId)) onRelationChanged();
       // 誘いを承認した時は、加わったグループの返事待ちの接続の申請のお知らせが届くので一覧を静かに取り直す（PG-7-36）
       if (done.api === 'invitation' && done.res.status === 'accepted') load(true);
@@ -320,10 +338,13 @@ export function NoticesView({
       // 閉じた後は、項目のエラーも一覧の取り直しも要らない
       if (!mountedRef.current) return;
       const { code } = errorCode(err);
+      // 404（申請・誘いがもう無い）も 409 と同じく一覧を静かに取り直す（notifications.md §10.3。T5-3-20 (4)）
       if (
-        code === ERROR_CODE.INVITATION_NOT_PENDING ||
-        code === ERROR_CODE.REQUEST_NOT_PENDING ||
-        code === ERROR_CODE.ALREADY_VOTED
+        isAlreadySettled(err, [
+          ERROR_CODE.INVITATION_NOT_PENDING,
+          ERROR_CODE.REQUEST_NOT_PENDING,
+          ERROR_CODE.ALREADY_VOTED,
+        ])
       ) {
         // すでに終わっている。一覧を取り直して最新の状態にし、その項目に message を残す（PG-4-23・S3-2-21）
         setItem(n.id, { busy: null, error: plainError(err) });
@@ -400,6 +421,7 @@ export function NoticesView({
               onReply={(choice, target) => void reply(n, choice, target)}
               onOpenGroup={onOpenGroup}
               onOpenPeer={onOpenPeer}
+              onViewGraph={onViewGraph !== null && graphJumps.has(n.id) ? onViewGraph : null}
             />
           ))}
         </ol>

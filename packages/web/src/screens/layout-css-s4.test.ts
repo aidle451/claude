@@ -26,9 +26,10 @@ describe('PC の選択中の行は2行まで（graph.md §9.4。T4-3-20）', () 
     expect(cssValueOf('.graph-selection', 'white-space', 'pc')).not.toBe('nowrap');
   });
 
-  it('T4-3: スマホ（既定の規則）の .graph-selection は高さを決めず、折り返す（今のまま）（T4-3-20）', () => {
-    expect(cssValueOf('.graph-selection', 'height', 'mobile')).toBeUndefined();
-    expect(cssValueOf('.graph-selection', '-webkit-line-clamp', 'mobile')).toBeUndefined();
+  // Sprint 5 の S4-1-28 (1)・mobile.md §4.3 で「スマホも2行の高さに固定」へ読み替え（以前は「高さを決めず折り返す」）
+  it('T4-3: スマホの .graph-selection も PC と同じく2行の高さに固定し、-webkit-line-clamp: 2（S4-1-28 (1) で読み替え）（T4-3-20）', () => {
+    expect(cssValueOf('.graph-selection', 'height', 'mobile')?.replace(/\s+/g, ' ')).toBe(TWO_LINES);
+    expect(cssValueOf('.graph-selection', '-webkit-line-clamp', 'mobile')).toBe('2');
   });
 });
 

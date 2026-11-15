@@ -133,8 +133,8 @@
 
 | 部品 | 要素 | 内容 |
 |---|---|---|
-| お知らせ | `<button type="button" class="header-button header-button--notice" aria-controls="detail">` の中に、鈴の印（SVG、`aria-hidden`）・`<span>お知らせ</span>`・件数のバッジ `<span class="count-badge" aria-hidden="true">3</span>`・`<span class="visually-hidden">（未読 3件）</span>` | 押すと詳細のペインを「お知らせ」の表示にし、`GET /notifications` を呼び、フォーカスを `#detail-title` へ移す（`notifications.md`）。お知らせの表示の時に押しても取り直す（開閉の切り替えにはしない） |
-| 件数のバッジ | 上の `count-badge` | 未読が1件以上の時だけ出す。数字はそのまま、100件以上は「99+」。**0件の時はバッジも隠した文も出さない**（ボタンの名前は「お知らせ」だけ。PG-3-20 の「0 の時の出し方」）。読み上げの名前は「お知らせ（未読 3件）」（100件以上でも実際の件数を読む） |
+| お知らせ | `<button type="button" class="header-button header-button--notice" aria-controls="detail" aria-label="お知らせ（未読 3件）">` の中に、鈴の印（SVG、`aria-hidden`）・`<span>お知らせ</span>`・件数のバッジ `<span class="count-badge" aria-hidden="true">3</span>`。読み上げの名前は `aria-label` の1つだけで決め（見える文字「お知らせ」で始める）、隠した文（`visually-hidden`）は置かない（Sprint 5 サイクル2。隠した文と見える文字をつなぐと、ブラウザによって間に空白が入るため） | 押すと詳細のペインを「お知らせ」の表示にし、`GET /notifications` を呼び、フォーカスを `#detail-title` へ移す（`notifications.md`）。お知らせの表示の時に押しても取り直す（開閉の切り替えにはしない） |
+| 件数のバッジ | 上の `count-badge` | 未読が1件以上の時だけ出す。数字はそのまま、100件以上は「99+」。**0件の時はバッジを出さず、`aria-label` も「お知らせ」だけにする**（PG-3-20 の「0 の時の出し方」）。未読がある時の `aria-label` は「お知らせ（未読 3件）」（100件以上でも実際の件数を読む） |
 | ピアグループを作る | `<button type="button" class="header-button">ピアグループを作る</button>` | 押すと詳細のペインを「作る」の表示にし、フォーカスを `#detail-title` へ移す（`peer-group.md` §2） |
 
 - 件数の値の決め方は `notifications.md` §3.3（ログイン時は `Me.unreadNotificationCount`）。**Sprint 3: メイン画面の間は30秒ごとに `GET /me` で取り直す**（文書が隠れている間は止め、見えたらすぐ1回。失敗は黙って前の値のまま、401 はアプリ全体の規則。`notifications.md` §8.5。FB2-4）。お知らせの一覧を出している間だけは、`GET /me` の代わりに `GET /notifications` を呼び、件数はその `unreadCount` を使う（一覧は差し替えず、新しいお知らせの案内を出すかの比べに使う。Sprint 3 サイクル1 デザインレビュー 指摘2）
@@ -170,3 +170,26 @@ type AppState =
 - 401 の検出は API クライアントの1か所で行い（`ApiClientError` の `status === 401`）、アプリの状態を `login`（`notice: 'session-ended'`）にする関数を呼ぶ。各部品で 401 を個別に分岐しない
 - 401 で戻った後に、それまでの要求の応答が届いても画面を書き換えない（中断するか、世代の番号で捨てる）
 - `data-screen` の値は上の4つ。CSS の切り替えもこの属性で行う
+
+## 8. Sprint 5 で足す・変えること（Sprint 5 サイクル1 デザイン、2026-11-09。スマホだけ）
+全体は `mobile.md`。PC（幅 1024px 以上）のヘッダー・全体の高さは変えない。
+
+### 8.1 ヘッダー（§5・§5.1 のスマホの列を置き換える）
+- スマホの配置では、ヘッダーはブランド部（名前・デモモードの印）だけ。右側（「お知らせ」「ピアグループを作る」・ログイン中の人・ログアウト）は**描かない**（`mobile.md` §2）。お知らせは下のタブ「お知らせ」、ほかは下のタブ「自分」（`mobile.md` §3・§8）
+- 描き分けは JS（「PC の配置か」の hook）で行う。CSS だけで隠さない（同じ名前のボタンが2つ文書にあると、読み上げの一覧・テストで紛れるため）
+- 件数の値・30秒ごとの取り直し（§5.1・`notifications.md` §8.5）は今のまま。出す所が下のタブのバッジに替わるだけ
+- ログアウトの送信中・失敗（§5、`errors.md` §4）は、自分のタブのログアウトのボタンで同じ決まり。失敗の帯はヘッダーの下
+
+### 8.2 全体の高さ（§6 のスマホを置き換える）
+- スマホの配置でも `.app` の高さを `100dvh` にし、行を「ヘッダー・帯・本文・下のタブ」の4つにする（`grid-template-rows: auto auto minmax(0, 1fr) auto`）。**ページはスクロールしない**。本文の中のパネル・シートが自分の中でスクロールする（`mobile.md` §1.3）
+- 本文（`.main-layout`）は `position: relative; overflow: hidden`。パネルとシートを重ねる台
+- 下のタブは本文の外（grid の最後の行）なので、シート・パネルと重ならない
+- `<meta name="viewport">` に `viewport-fit=cover` を足す（下端の安全領域 `env(safe-area-inset-bottom)` を下のタブの内側に使うため。足さないと値が 0 になり、iPhone で下のタブが端末の下の横線にかかる）。`packages/web/index.html` は developer が直す
+
+### 8.3 フォーカスの移し方（§4 に足す）
+| 切り替え | フォーカスの移り先 |
+|---|---|
+| ログイン → メイン（スマホ） | 中心の見出し（今のまま。つながりのタブ） |
+| 下のタブを押した | そのタブの見出し（`mobile.md` §3.1） |
+| 幅が 1024px をまたいで、フォーカスしていた部品が消えた（ヘッダーの右側・下のタブ・シートの帯） | 出す方の同じ役の部品の見出し（`mobile.md` §9 の最後の項） |
+| 幅を 1023px 以下にして、フォーカスしていた部品が消えた・隠れた（ヘッダーの右側・左のペインの「たたむ」・左のペインの中など） | 出すタブの見出し（`mobile.md` §9 の「PC → スマホのフォーカス」。上の行より優先） |

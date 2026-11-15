@@ -1,5 +1,5 @@
 // 「相手を探す」（docs/design/ui/search.md §2〜§4・§6）。探す欄と探した結果を出す。状態は useSearch が持つ。
-// PC は左のペイン、スマホは図の上の折りたたみに入る（入れ物は SidePane）
+// PC は左のペイン、スマホは下のタブ「探す・一覧」のパネルに入る（入れ物は SidePane。mobile.md §6）
 import type { InterfaceItem, Network, PeerSummary } from '@scb/shared';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { StatusView } from '../components/StatusView';
@@ -27,7 +27,7 @@ const SEARCH_FIX_HINT = '条件を見直して、もう一度探してくださ�
 type Props = {
   search: Search;
   layout: 'pc' | 'mobile';
-  /** 開いているか（スマホは最初は閉じる。開閉は利用者のものを保つ。search.md §1.2） */
+  /** 開いているか（PC・スマホとも最初は開く。開閉は利用者のものを保つ。mobile.md §6） */
   open: boolean;
   onToggle: (open: boolean) => void;
   /** インターフェースの一覧（作る画面と同じものを使い回す） */
@@ -42,6 +42,8 @@ type Props = {
   network: Network | null;
   selectedId: string | null;
   onSelect: (kind: 'peer' | 'group', id: string, name: string) => void;
+  /** スマホの結果の見出しの右の「図で見る」（つながりのタブに替える。mobile.md §6） */
+  onViewGraph: () => void;
 };
 
 export function SearchPanel({
@@ -57,6 +59,7 @@ export function SearchPanel({
   network,
   selectedId,
   onSelect,
+  onViewGraph,
 }: Props) {
   const keywordRef = useRef<HTMLInputElement>(null);
   const resultsTitleRef = useRef<HTMLHeadingElement>(null);
@@ -250,9 +253,9 @@ export function SearchPanel({
             {result && (
               <div className="search-results__actions">
                 {layout === 'mobile' && (
-                  <a href="#graph-center-title" className="search-jump">
+                  <button type="button" className="button-sub search-jump" onClick={onViewGraph}>
                     図で見る
-                  </a>
+                  </button>
                 )}
                 <button type="button" className="button-sub" onClick={clear}>
                   結果を消す
@@ -278,6 +281,7 @@ export function SearchPanel({
               subnet={search.lastQuery.subnet}
               outside={outside}
               selectedId={selectedId}
+              showJump={layout === 'pc'}
               onSelect={onSelect}
             />
           )}

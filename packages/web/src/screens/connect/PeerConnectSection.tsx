@@ -4,7 +4,13 @@ import { type ConnectionRequest, ERROR_CODE, type PeerDetail } from '@scb/shared
 import { useRef, useState } from 'react';
 import { isUnauthorized } from '../../api/client';
 import { createConnectionRequest, respondToConnectionRequest } from '../../api/connections';
-import { errorCode, isUnreachable, plainError, retryLaterError } from '../../connections/action-error';
+import {
+  errorCode,
+  isAlreadySettled,
+  isUnreachable,
+  plainError,
+  retryLaterError,
+} from '../../connections/action-error';
 import { messageError, normalizeMessage } from '../../connections/message';
 import { peerConnectState } from '../../connections/view';
 import { formatJpDateTime } from '../../format/date';
@@ -196,7 +202,8 @@ export function PeerConnectSection({
       if (isUnauthorized(e)) return;
       if (shouldRefreshSearchAfterError(e)) onRelationChanged();
       if (!feedback.isMounted()) return;
-      if (errorCode(e).code === ERROR_CODE.REQUEST_NOT_PENDING) {
+      // 404（申請がもう無い）も 409 と同じく、message を出して詳細を今の状態で取り直す（T5-3-01）
+      if (isAlreadySettled(e, [ERROR_CODE.REQUEST_NOT_PENDING])) {
         feedback.fail(plainError(e));
         void refreshQuietly();
       } else {

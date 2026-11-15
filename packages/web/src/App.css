@@ -240,8 +240,11 @@ summary:focus-visible {
   cursor: pointer;
 }
 
-.header-button:hover:not([aria-disabled='true']) {
-  background: var(--color-primary-hover);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .header-button:hover:not([aria-disabled='true']) {
+    background: var(--color-primary-hover);
+  }
 }
 
 .header-button:focus-visible {
@@ -306,8 +309,11 @@ summary:focus-visible {
   font-weight: var(--font-weight-bold);
 }
 
-.button-main:hover {
-  background: var(--color-primary-hover);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .button-main:hover {
+    background: var(--color-primary-hover);
+  }
 }
 
 .button-sub,
@@ -318,9 +324,12 @@ summary:focus-visible {
   color: var(--color-text);
 }
 
-.button-sub:hover:not(:disabled),
-.button-retry:hover {
-  background: var(--color-surface-muted);
+/* タッチの端末で押した後に灰色が残らないよう、ホバーの背景はホバーできる端末だけ（mobile.md §13） */
+@media (hover: hover) {
+  .button-sub:hover:not(:disabled),
+  .button-retry:hover {
+    background: var(--color-surface-muted);
+  }
 }
 
 /* 送信中（aria-disabled。disabled は使わない）。主ボタンは主色の上で読める補助の文字色（7.3:1）、
