@@ -1,12 +1,17 @@
 openapi: 3.1.0
 info:
   title: SCB つながりマップ API
-  version: 0.5.0
+  version: 0.5.1
   description: |
     SCB つながりマップ MVP の API 仕様（論理モデルの正本）。
     実装（物理モデル）はこの仕様に合わせる。変更手順は `/api-change` スキルを参照。
     型は `docker compose exec api npm run gen:types` で `packages/shared/src/openapi.d.ts` に生成する。
     エラー応答はすべて `Error`（`{ code, message }`）形式で返す。`code` は `ErrorCode` の値のいずれか。
+
+    0.5.1（Sprint 6「ネットワーク表示」。ADR 0013）: 説明だけの変更。パス・応答の形・振る舞いは変えていない。
+    (1) 画面のネットワーク表示は `GET /peers/{id}/network` の応答だけから、点どうしの似ている度を計算して配置する（新しいパス・項目は作らない）。
+        そのため `Interface` の説明に「種別と名前の組で1つのインターフェースが決まる」ことを書いた（`NetworkNode.interfaces`・`NetworkGroup.interfaces` に id が無くても、集合として比べられる）
+    (2) `Network` の説明に、同心円とネットワーク表示で同じ応答を使うことを書いた
 
     0.5.0（Sprint 4「相手を探す」）の変更（ADR 0011）:
     (1) 新しいパス: 相手を探す `GET /search`（S2-1）。候補はピアとピアグループで、一覧を分けて返す（ユーザー決定 2026-10-29）。
@@ -1877,7 +1882,11 @@ components:
       example: skill
     Interface:
       type: object
-      description: インターフェース（つながるもとになる社会関係資本。思い・技術・活動）。ピアもピアグループも持つ
+      description: |
+        インターフェース（つながるもとになる社会関係資本。思い・技術・活動）。ピアもピアグループも持つ。
+        種別（`category`）と名前（`name`）の組で1つのインターフェースが決まる（同じ組のインターフェースは2つ無い）。
+        そのため、id を持たない一覧（`NetworkNode.interfaces`・`NetworkGroup.interfaces`）どうしも、この組で比べれば id の集合として比べたのと同じになる
+        （画面のネットワーク表示の似ている度。ADR 0013・`docs/design/network.md` §13.2）。名前だけで比べてはいけない（種別の違う同じ名前は別のもの）
       additionalProperties: false
       required: [category, name]
       properties:
@@ -2283,6 +2292,8 @@ components:
         memberships は groups のグループと nodes のピアの所属すべて（範囲外のメンバーへの線は含めない）、
         groupConnections は nodes のピアとピアグループの接続すべて、groupGroupConnections は両端がともに groups にあるピアグループどうしの接続すべて
         （ピアグループどうしの接続をたどって groups を増やすことはしない）。並び順は `docs/design/network.md` §6・§10・§11
+        画面は同心円とネットワーク表示（Sprint 6）の両方を、この同じ応答から描く。ネットワーク表示の配置に使う点どうしの似ている度は、
+        画面が `nodes[].interfaces`・`groups[].interfaces` から計算する（`docs/design/network.md` §13。ADR 0013）。表示を切り替えても、この API は呼び直さない
       additionalProperties: false
       required: [center, depth, nodes, edges, groups, memberships, groupConnections, groupGroupConnections]
       properties:
