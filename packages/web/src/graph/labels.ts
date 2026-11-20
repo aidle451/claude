@@ -15,6 +15,8 @@ export type LabelPerson = {
   label: string;
   hop: number;
   degree: number;
+  /** 重なり順（data('z')）。段1・2 の名前の側だけに使う（§13.5・§18.6.1）。無ければ手前の点に数えない */
+  z?: number;
 };
 
 export type LabelGroup = {
@@ -25,6 +27,8 @@ export type LabelGroup = {
   label: string;
   degree: number;
   labelRoom: boolean;
+  /** 重なり順（data('z')）。人と同じ */
+  z?: number;
 };
 
 export type LabelPlacementArgs = {
@@ -117,6 +121,7 @@ export function toLabelItems(
       inner: isSelf || isCenter || p.hop === 1,
       // 奥の帯の人。名前が出なかった段3 の点を外側の点にするかに使う（§13.4 の (ii)・§13.5）
       back: !isSelf && !isCenter && p.hop >= 2,
+      ...(p.z !== undefined ? { z: p.z } : {}),
     });
   }
   for (const g of groups) {
@@ -139,6 +144,7 @@ export function toLabelItems(
       halo: isMatch,
       inner: false,
       back: false,
+      ...(g.z !== undefined ? { z: g.z } : {}),
     });
   }
   return items;
@@ -162,7 +168,15 @@ export function applyLabelPlacement(cy: Core, args: LabelPlacementArgs): void {
   cy.nodes().forEach((n) => {
     if (n.hasClass('ring-guide')) return;
     const pos = n.position();
-    const base = { id: n.id(), x: pos.x, y: pos.y, size: Number(n.data('size')), label: String(n.data('label') ?? '') };
+    const base = {
+      id: n.id(),
+      x: pos.x,
+      y: pos.y,
+      size: Number(n.data('size')),
+      label: String(n.data('label') ?? ''),
+      // 重なり順。中心の名前を手前の点の陰に置かないために使う（§18.6.1。数でない値は placeLabels が無いものとして扱う）
+      ...(n.data('z') !== undefined ? { z: Number(n.data('z')) } : {}),
+    };
     const degree = Number(n.data('degree') ?? 0);
     if (isGroupNode(n)) groups.push({ ...base, degree, labelRoom: n.data('labelRoom') === true });
     else if (n.data('hop') !== undefined) persons.push({ ...base, degree, hop: Number(n.data('hop')) });

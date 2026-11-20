@@ -3,6 +3,7 @@ import type { Network, NetworkEdge, NetworkNode } from '@scb/shared';
 import { type Hop, ringPositions } from './layout';
 import type { GraphScale } from './scale';
 import { edgeWidth, nodeSize } from './size';
+import { GRAPH_TOKENS } from './tokens';
 
 export type GraphNodeData = {
   id: string;
@@ -28,11 +29,12 @@ const FRONT_Z_MIN = 1400;
 const FRONT_Z_MAX = 1960;
 
 /**
- * 2つの帯の上の端・下の端（graph-style.md §7）。奥の帯は 2次・3次の人（y が ±380 の内側で 1000 − y）、
+ * 2つの帯の上の端・下の端（graph-style.md §7）。奥の帯は 2次・3次の人（y が ±ring3 の内側で PERSON_Z_BASE − y）、
  * 手前の帯は自分・中心・1次の人とピアグループ。ネットワーク表示の z（§7 の「ネットワーク表示の z」）はこの幅に比例で縮める
  */
 export const Z_BANDS = {
-  back: { top: 1380, bottom: 620 },
+  // 奥の帯の式（PERSON_Z_BASE − y）と3周目の半径から作る（どちらかを変えた時に帯の幅だけ古い値で残らないように）
+  back: { top: PERSON_Z_BASE + GRAPH_TOKENS.ring3, bottom: PERSON_Z_BASE - GRAPH_TOKENS.ring3 },
   front: { top: FRONT_Z_MAX, bottom: FRONT_Z_MIN },
 } as const;
 

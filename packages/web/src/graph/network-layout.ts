@@ -122,7 +122,8 @@ function collectPoints(network: Network): LayoutPoint[] {
       x: 0,
       y: 0,
       isCenter,
-      body: nodeSize(n.degree, isCenter, 1),
+      // 多さが数でない時は 0 とみなす（1点の NaN が距離の計算を通じて全点の位置に広がらないように。groupSize と同じ扱い）
+      body: nodeSize(Number.isFinite(n.degree) ? n.degree : 0, isCenter, 1),
       interfaces: interfaceKeys(n.interfaces),
     };
   });
