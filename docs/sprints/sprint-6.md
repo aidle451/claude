@@ -201,6 +201,7 @@ E2E（PC 1280 とスマホ 375 の両方。ADR 0012）
 | 2026-11-20 | C1 | 設計・デザインレビュー | 0/9/10。全件反映（`reports/sprint-6-C1-design-review.md`・`-design-fix.md`・`-design-fix2.md`・`-ui-fix.md`・`-ui-fix2.md`・`-dev-gentypes.md`） |
 | 2026-11-20 | C1 | 配置の値の確かめ・確定 | 誤差の許し 1e-9・四角は対角線・ほどく回数 200。1次の名前の数は値では直らず、案1 に決定（範囲の線引き 10。`reports/sprint-6-C1-dev-calc.md`・`-ui-values.md`・`-ui-fix3.md`・`-design-fix3.md`） |
 | 2026-11-20 | C1 | テスト設計 | 単体・画面・E2E・トークン・CSS のテストと手順書 `sprint-6-checklist.md`。実装の無い所は落ちることを確認（web 28＋読めない5ファイル170、shared 9、E2E 12）。既存は成功（`reports/sprint-6-C1-test.md`） |
+| 2026-11-20 | C1 | テスト設計レビュー | 0/2/6。要修正2・提案5を反映、提案1は見送り（`reports/sprint-6-C1-test-review.md`・`-test-fix.md`） |
 
 ## レビュー記録
 | サイクル | 工程 | 報告 | 指摘（重大/要修正/提案） | 扱い |

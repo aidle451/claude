@@ -9,15 +9,14 @@
 import type { Network } from '@scb/shared';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { selfLabel } from './elements';
-import { type LabelPlacementArgs, toLabelItems } from './labels';
+import type { LabelPlacementArgs } from './labels';
 import { type LabelItem, type LabelSide, placeLabels } from './label-place';
 import { networkPositions } from './network-layout';
-import { groupSize, nodeSize } from './size';
 import { type Box, type PlacedPoint, boxesOverlap, dotBoxOf, labelBoxOf, overlapsOf } from '../test/label-boxes';
 import { placeLabelsByScan } from '../test/label-place-reference';
 import { FIXED_INPUTS, copyOf } from '../test/network-fixtures';
 import { type Fitted, bodyOverlap, fitToCanvas, screenBodies } from '../test/network-geometry';
+import { SEED_NO_MATCH, seedNetworkLabelItems } from '../test/network-label-items';
 import { SEED_NETWORK, SEED_YAMADA_ID, seedIdOf } from '../test/seed-network-response';
 
 /** S2-3-17・S2-3-88 のキャンバス（graph-style.md §18.3 の表・§18.10。552×436 は T6-3） */
@@ -78,44 +77,8 @@ function layoutOf(net: Network): ReadonlyMap<string, { x: number; y: number }> {
   return made;
 }
 
-const NO_MATCH: LabelPlacementArgs = {
-  selectedId: null,
-  selfId: SEED_YAMADA_ID,
-  centerId: SEED_YAMADA_ID,
-  peerMatch: new Set(),
-  groupMatch: new Set(),
-  matchOrder: [],
-};
-
-/** シードのネットワーク表示の名前の間引きの入力（§18.6: 人は nodeSize、グループは groupSize・labelRoom false） */
-function seedItems(fit: Fitted, args: LabelPlacementArgs): LabelItem[] {
-  const net = SEED_NETWORK;
-  const persons = net.nodes.map((n) => {
-    const p = fit.pos.get(n.id)!;
-    return {
-      id: n.id,
-      x: p.x,
-      y: p.y,
-      size: nodeSize(n.degree, n.id === net.center, fit.scale.node),
-      label: n.id === args.selfId ? selfLabel(n.name) : n.name,
-      hop: n.hop,
-      degree: n.degree,
-    };
-  });
-  const groups = net.groups.map((g) => {
-    const p = fit.pos.get(g.id)!;
-    return {
-      id: g.id,
-      x: p.x,
-      y: p.y,
-      size: groupSize(g.degree, fit.scale.node),
-      label: g.name,
-      degree: g.degree,
-      labelRoom: false,
-    };
-  });
-  return toLabelItems(persons, groups, args);
-}
+const NO_MATCH: LabelPlacementArgs = SEED_NO_MATCH;
+const seedItems = (fit: Fitted, args: LabelPlacementArgs): LabelItem[] => seedNetworkLabelItems(fit, args);
 
 function placedPoints(items: readonly LabelItem[], res: ReadonlyMap<string, LabelSide>): PlacedPoint[] {
   return items.map((it) => {
@@ -182,23 +145,26 @@ function hideReasons(items: readonly LabelItem[], res: ReadonlyMap<string, Label
   return reasons;
 }
 
-describe('ネットワーク表示の名前（範囲の線引き 10。1次の名前の数は記録だけ。S2-3-17）', () => {
-  const records: string[] = [];
+/** S2-3-17 (1) の記録の1行（数の期待値は書かない。範囲の線引き 10） */
+function recordLine(label: string, w: number, h: number): string {
+  const { fit, items, res, hiddenHop1 } = initial(w, h);
+  const shown = (pred: (it: LabelItem) => boolean) =>
+    items.filter((it) => pred(it) && res.get(it.id) !== 'hidden').length;
+  const isGroup = (it: LabelItem) => SEED_NETWORK.groups.some((g) => g.id === it.id);
+  const hopOf = (it: LabelItem) => SEED_NETWORK.nodes.find((n) => n.id === it.id)?.hop ?? -1;
+  return (
+    `S2-3-17 (1) ${label}（拡大率 ${fit.zoom.toFixed(3)}）: 中心 ${shown((it) => hopOf(it) === 0)}・` +
+    `1次 ${shown((it) => hopOf(it) === 1)}/${HOP1.length}・グループ ${shown(isGroup)}/${SEED_NETWORK.groups.length}・` +
+    `2次 ${shown((it) => hopOf(it) === 2)}・3次 ${shown((it) => hopOf(it) === 3)}・` +
+    `人 ${shown((it) => !isGroup(it))}/${SEED_NETWORK.nodes.length}。名前の出ていない 1次: ${hiddenHop1.map(nameOf).join('・') || 'なし'}`
+  );
+}
 
+describe('ネットワーク表示の名前（範囲の線引き 10。1次の名前の数は記録だけ。S2-3-17）', () => {
   for (const [label, w, h] of CANVASES) {
     it(`S2-3: ${label} の最初の表示（選択なし・候補なし）で、出ている名前の数と名前の出ていない 1次の人を記録し、中心の名前（あなた（山田 太郎））が出ていて、その箱にほかの出ている名前の箱が重ならない（S2-3-17 (1)(2)）`, () => {
-      const { fit, items, res, hiddenHop1 } = initial(w, h);
-      const shown = (pred: (it: LabelItem) => boolean) =>
-        items.filter((it) => pred(it) && res.get(it.id) !== 'hidden').length;
-      const isGroup = (it: LabelItem) => SEED_NETWORK.groups.some((g) => g.id === it.id);
-      const hopOf = (it: LabelItem) => SEED_NETWORK.nodes.find((n) => n.id === it.id)?.hop ?? -1;
-      const line =
-        `S2-3-17 (1) ${label}（拡大率 ${fit.zoom.toFixed(3)}）: 中心 ${shown((it) => hopOf(it) === 0)}・` +
-        `1次 ${shown((it) => hopOf(it) === 1)}/${HOP1.length}・グループ ${shown(isGroup)}/${SEED_NETWORK.groups.length}・` +
-        `2次 ${shown((it) => hopOf(it) === 2)}・3次 ${shown((it) => hopOf(it) === 3)}・` +
-        `人 ${shown((it) => !isGroup(it))}/${SEED_NETWORK.nodes.length}。名前の出ていない 1次: ${hiddenHop1.map(nameOf).join('・') || 'なし'}`;
-      console.info(line);
-      records.push(line);
+      const { fit, items, res } = initial(w, h);
+      console.info(recordLine(label, w, h));
       // (2) 中心の名前
       const center = items.find((it) => it.id === SEED_YAMADA_ID)!;
       expect(center.label).toBe('あなた（山田 太郎）');
@@ -213,7 +179,8 @@ describe('ネットワーク表示の名前（範囲の線引き 10。1次の名
     });
   }
 
-  it('S2-3: 7つのキャンバスのすべてで (1) の記録が出ている（S2-3-17 (1)）', () => {
+  it('S2-3: 7つのキャンバスのすべてで (1) の記録が出る（このテストの中で7つとも記録を作る。ほかのテストの実行に頼らない）（S2-3-17 (1)）', () => {
+    const records = CANVASES.map(([label, w, h]) => recordLine(label, w, h));
     expect(records).toHaveLength(CANVASES.length);
     for (const r of records) expect(r).toMatch(/1次 \d+\/7/);
   });

@@ -258,7 +258,25 @@ describe('詳細シートが開いている時の切り替え（graph-style.md �
   it('S2-3: シートが低く開いたまま同心円に戻した時も、まず同心円の最初の表示にしてからずらす（拡大率は viewportFor のまま）（S2-3-29）', async () => {
     install();
     await openWithGraph();
-    const target = lowestInNetwork();
+    // 同心円の最初の表示でいちばん下に来る人を選ぶ（同心円に戻した時にずらす量が 0 でない形にする。テスト設計レビュー C1 提案）
+    const ringPos = (id: string) => latestCy().$id(id).position();
+    const target = {
+      id: NET_VIEW.nodes
+        .filter((n) => n.id !== NET_VIEW.center)
+        .map((n) => n.id)
+        .reduce((a, b) => (ringPos(b).y > ringPos(a).y ? b : a)),
+    };
+    const ring = ringPos(target.id);
+    const ringFirst = { x: ring.x * VP.zoom + VP.pan.x, y: ring.y * VP.zoom + VP.pan.y };
+    const ringD = revealPan(
+      ringFirst,
+      VP.pan,
+      { top: 0, left: 0, right: CANVAS.width, bottom: LOW_TOP - CANVAS.top },
+      M,
+    );
+    // 前提: その点は同心円の最初の表示でシートより上の枠の外に来て、revealPan のずらす量が 0 でない
+    expect(ringD, 'revealPan がずらす量を返す形').not.toBeNull();
+    expect(ringD!.dx !== 0 || ringD!.dy !== 0, `${target.id} は同心円でシートより上にいる（ずらす量が 0）`).toBe(true);
     await tapNode(target.id);
     await waitForSheet(true);
     chooseView('ネットワーク');
@@ -274,12 +292,11 @@ describe('詳細シートが開いている時の切り替え（graph-style.md �
     // 同心円の位置で revealPan を数え直した量だけずれている
     const p = cy.$id(target.id).position();
     const first = { x: p.x * VP.zoom + VP.pan.x, y: p.y * VP.zoom + VP.pan.y };
-    const d = revealPan(first, VP.pan, { top: 0, left: 0, right: CANVAS.width, bottom: LOW_TOP - CANVAS.top }, M) ?? {
-      dx: 0,
-      dy: 0,
-    };
-    expect(Math.abs(cy.pan().x - (VP.pan.x + d.dx))).toBeLessThanOrEqual(1e-6);
-    expect(Math.abs(cy.pan().y - (VP.pan.y + d.dy))).toBeLessThanOrEqual(1e-6);
+    const d = revealPan(first, VP.pan, { top: 0, left: 0, right: CANVAS.width, bottom: LOW_TOP - CANVAS.top }, M);
+    expect(d, '同心円の位置で revealPan がずらす量を返す').not.toBeNull();
+    expect(d!.dx !== 0 || d!.dy !== 0, 'ずらす量が 0 でない（ずらさない実装を見分けられる）').toBe(true);
+    expect(Math.abs(cy.pan().x - (VP.pan.x + d!.dx))).toBeLessThanOrEqual(1e-6);
+    expect(Math.abs(cy.pan().y - (VP.pan.y + d!.dy))).toBeLessThanOrEqual(1e-6);
     expect(isSheetOpen()).toBe(true);
   });
 });

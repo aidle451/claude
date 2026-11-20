@@ -1,11 +1,13 @@
 // ネットワーク表示をシードを写した応答で描いた時の画面のテスト（Sprint 6。S2-3）。
 // 受入条件 S2-3-85（キャンバスへの合わせ方）・S2-3-86（z の値）・S2-3-12（z の帯と、キャンバスの大きさを変えて作り直しても z が変わらない）・
-// S2-3-84（シードのグループの labelRoom がすべて false）・S2-3-17 (6)（名前の出ていない 1次の人を点・一覧で選べる）
+// S2-3-84（シードのグループの labelRoom がすべて false）・S2-3-17 (3)（切り替えた時に名前の間引きをネットワークの位置でやり直す。
+// テスト設計レビュー C1 要修正1）・S2-3-17 (6)（名前の出ていない 1次の人を点・一覧で選べる）
 // 画面仕様: graph-style.md §7（ネットワーク表示の z）・§18.3（x' = x × ringX × f、y' = y × ringY × f）・§18.6、graph.md §2.6（図の人を一覧で選ぶ）
 // 偽の API は、ログインする人をシードの 山田 太郎（db:seed の固定の id）にし、図の応答にシードを写した応答をそのまま返す。
 // キャンバスの大きさは clientWidth・clientHeight の差し替えで決める（テストごとに SIZE を替える）。
 // S2-3-17 (6) は 552×450（PC 1280 開）で、名前が隠れた 1次の人を Cytoscape.js のクラス（label-hidden）から見つけて選ぶ。
-// 隠れた人が0人だった時は、一覧と選択の部分を 鈴木 一郎 で確かめ、名前のクラスは単体（network-labels.test.ts の S2-3-17 (5)）に任せる
+// 画面で隠れた 1次の人の集まりは、まず単体と同じ入力（test/network-label-items.ts）から計算した集まりと一致することを確かめる。
+// そのうえで隠れた人が0人だった時は、一覧と選択の部分を 鈴木 一郎 で確かめ、名前のクラスは単体（network-labels.test.ts の S2-3-17 (5)）に任せる
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Network } from '@scb/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +19,9 @@ import { networkPositions } from './graph/network-layout';
 import { graphScale } from './graph/scale';
 import { GRAPH_TOKENS } from './graph/tokens';
 import { chooseView, networkLayoutMismatch, positionsOfCy, waitForNetworkLayout } from './test/graph-view-screen';
+import { overlapsOf, pointsOfCy } from './test/label-boxes';
 import { bandOf, bodiesOf, expectedNetworkZ, maxRadius } from './test/network-geometry';
+import { seedNetworkLabelSides } from './test/network-label-items';
 import { detailPane, openMain, peopleList, text } from './test/screen';
 import { SEED_NETWORK, SEED_SUBNET, SEED_YAMADA_ID, seedIdOf } from './test/seed-network-response';
 
@@ -87,7 +91,8 @@ function install() {
   return api;
 }
 
-async function openSeedNetwork(w: number, h: number) {
+/** 同心円のまま図が描かれるまで開く */
+async function openSeedConcentric(w: number, h: number) {
   SIZE.w = w;
   SIZE.h = h;
   install();
@@ -96,8 +101,45 @@ async function openSeedNetwork(w: number, h: number) {
     expect(personNodes(latestCy()).length).toBe(SEED_NETWORK.nodes.length + SEED_NETWORK.groups.length),
   );
   await settle(30);
+}
+
+async function openSeedNetwork(w: number, h: number) {
+  await openSeedConcentric(w, h);
   chooseView('ネットワーク');
   await waitForNetworkLayout(NET, w, h);
+}
+
+type Side = 'below' | 'above' | 'hidden';
+
+/** 図の点（輪の目安を除く）の名前の出し方をクラスから読む（label-hidden → hidden、label-above → above、どちらも無い → below） */
+function labelSidesOfCy(): Map<string, Side> {
+  const out = new Map<string, Side>();
+  latestCy()
+    .nodes()
+    .filter((n) => !n.hasClass('ring-guide'))
+    .forEach((n) => {
+      out.set(n.id(), n.hasClass('label-hidden') ? 'hidden' : n.hasClass('label-above') ? 'above' : 'below');
+    });
+  return out;
+}
+
+/** 画面の点の順（多さが同じ点の名前の順の決め方を、画面と同じ並びで計算するため） */
+function cyOrder(): string[] {
+  return latestCy()
+    .nodes()
+    .filter((n) => !n.hasClass('ring-guide'))
+    .map((n) => n.id());
+}
+
+/** ネットワーク表示の位置から計算した名前の出し方（単体と同じ入力。選択なし・候補なし）と、画面のクラスの違いの一覧 */
+function labelMismatch(w: number, h: number): string[] {
+  const want = seedNetworkLabelSides(w, h, undefined, cyOrder());
+  const got = labelSidesOfCy();
+  const name = (id: string) =>
+    SEED_NETWORK.nodes.find((n) => n.id === id)?.name ?? SEED_NETWORK.groups.find((g) => g.id === id)?.name ?? id;
+  return [...want]
+    .filter(([id, side]) => got.get(id) !== side)
+    .map(([id, side]) => `${name(id)}: 画面 ${got.get(id)} ≠ 計算 ${side}`);
 }
 
 function zOfCy(): Map<string, number> {
@@ -186,12 +228,43 @@ describe('ネットワーク表示の重なり順 z（graph-style.md §7・§18.
   });
 });
 
+describe('切り替えた時に名前の間引きをネットワークの位置でやり直す（S2-3-17 (3)。テスト設計レビュー C1 要修正1）', () => {
+  for (const [w, h] of [
+    [552, 450],
+    [398, 370],
+    [375, 517],
+  ] as const) {
+    it(`S2-3: キャンバス ${w}×${h} でネットワークに切り替えると、すべての点の名前の出し方（label-hidden・label-above のクラス）が、同じネットワークの位置と拡大率から本番の toLabelItems・placeLabels で計算した結果と一致し、画面の名前の箱どうしが重ならない（同心円の位置の結果を残さない・間引かずに全員を出さない）（S2-3-17 (3)）`, async () => {
+      await openSeedNetwork(w, h);
+      await waitFor(() => expect(labelMismatch(w, h)).toEqual([]));
+      const cy = latestCy();
+      expect(overlapsOf(pointsOfCy(cy), cy.zoom(), { dots: false })).toEqual([]);
+    });
+  }
+
+  it('S2-3: 552×450 でネットワークにしてから同心円に戻すと、すべての点の名前の出し方が、切り替える前の同心円の時と同じに戻る（同心円の位置で間引きをやり直す）（S2-3-17 (3)・S2-3-22）', async () => {
+    await openSeedConcentric(552, 450);
+    const before = labelSidesOfCy();
+    chooseView('ネットワーク');
+    await waitForNetworkLayout(NET, 552, 450);
+    await waitFor(() => expect(labelMismatch(552, 450)).toEqual([]));
+    chooseView('同心円');
+    await waitFor(() => expect(labelSidesOfCy()).toEqual(before));
+  });
+});
+
 describe('名前の出ていない 1次の人を点と一覧で選べる（範囲の線引き 10。S2-3-17 (6)）', () => {
   const HOP1 = SEED_NETWORK.nodes.filter((n) => n.hop === 1);
 
   async function hiddenHop1(): Promise<string[]> {
     await settle(50);
     return HOP1.filter((n) => latestCy().$id(n.id).hasClass('label-hidden')).map((n) => n.id);
+  }
+
+  /** 単体と同じ入力（ネットワークの位置・552×450 の拡大率・選択なし）から計算した、名前の出ていない 1次の人（応答の順） */
+  function expectedHiddenHop1(): string[] {
+    const sides = seedNetworkLabelSides(552, 450, undefined, cyOrder());
+    return HOP1.filter((n) => sides.get(n.id) === 'hidden').map((n) => n.id);
   }
 
   async function openFirstHopSection(): Promise<HTMLElement> {
@@ -221,6 +294,8 @@ describe('名前の出ていない 1次の人を点と一覧で選べる（範�
     console.info(
       `S2-3-17 (6) 552×450 の画面で名前の出ていない 1次: ${hidden.map((id) => SEED_NETWORK.nodes.find((n) => n.id === id)!.name).join('・') || 'なし'}`,
     );
+    // 置き換え（鈴木 一郎）で素通りしないよう、先に画面の隠れた 1次の人が、単体と同じ入力から計算した集まりと同じことを確かめる
+    expect(hidden).toEqual(expectedHiddenHop1());
     const target = hidden[0] ?? seedIdOf('鈴木 一郎');
     const name = SEED_NETWORK.nodes.find((n) => n.id === target)!.name;
     act(() => {
@@ -234,6 +309,7 @@ describe('名前の出ていない 1次の人を点と一覧で選べる（範�
   it('S2-3: ネットワーク表示でも「図の人を一覧で選ぶ」の 1次の段に 1次の人が全員（キャンバスで名前が出ていない人を含む）並び、その行から選ぶと同じ点が選択中で詳細の見出しがその人になる（S2-3-17 (6)）', async () => {
     await openSeedNetwork(552, 450);
     const hidden = await hiddenHop1();
+    expect(hidden).toEqual(expectedHiddenHop1());
     const section = await openFirstHopSection();
     for (const n of HOP1)
       expect(

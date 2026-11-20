@@ -102,11 +102,28 @@ function radio(page: Page, name: ViewName) {
   return viewSwitch(page).getByRole('radio', { name });
 }
 
-/** 切り替えの選択肢を押す（ラジオの丸は隠れているので、見えている文字（label の中）を押す）。表示が替わるまで待つ */
+/**
+ * 切り替えの選択肢を押す（ラジオの丸は隠れているので、見えている文字（label の中）を押す）。表示が替わるまで待つ。
+ * 輪の目安の数に加えて、点の位置が押す前から動き始め、続けて2回読んで同じになるまで待つ（輪の目安と位置の書き換えが
+ * 別の描画の回になる実装でも、書き換えの途中の位置を読まない。テスト設計レビュー C1 提案）
+ */
 async function choose(l: Layout, name: ViewName): Promise<void> {
+  const before = JSON.stringify(await positions(l.page));
   await press(l, viewSwitch(l.page).getByText(name, { exact: true }));
   await expect(radio(l.page, name)).toBeChecked();
   await expect.poll(() => ringGuides(l.page)).toBe(name === '同心円' ? 3 : 0);
+  let previous = '';
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify(await positions(l.page));
+        const settled = now !== before && now === previous;
+        previous = now;
+        return settled;
+      },
+      { message: '切り替えの後に点の位置が動いて落ち着く', intervals: [100, 100, 250, 500] },
+    )
+    .toBe(true);
 }
 
 function dist(a: XY, b: XY): number {

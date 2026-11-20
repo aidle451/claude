@@ -221,6 +221,45 @@ export const FN4: Network = build({
   ],
 });
 
+/**
+ * 塊A と名前が同じで種別だけ違うインターフェース {技術 a1・活動 a2・思い a3}（テスト設計レビュー C1 要修正2）。
+ * 種別と名前の組で比べると塊A との似ている度は 0、名前だけで比べると 1 になる
+ */
+const SET_A_ROTATED: Iface[] = [skill('a1'), activity('a2'), thought('a3')];
+
+/**
+ * F-N1 の塊B（B1〜B4）のインターフェースを {技術 a1・活動 a2・思い a3} にしたもの（S2-3-01・S2-3-07 の配置の側の確かめ）。
+ * 種別と名前の組で比べれば似ている度は F-N1 と同じ（塊の中 1・塊の間 0）。名前だけで比べると全組が 1（F-N6 と同じ）になる
+ */
+export const FN1_SAME_NAMES: Network = build({
+  center: 'C',
+  persons: FN1_PERSONS.map((p) => (B.includes(p.id as (typeof B)[number]) ? { ...p, interfaces: SET_A_ROTATED } : p)),
+  groups: [{ id: 'G', interfaces: SET_A }],
+  edges: FN1_EDGES,
+  memberships: [
+    ['G', 'A1'],
+    ['G', 'A2'],
+  ],
+});
+
+/**
+ * F-N4 の塊B のインターフェースを {技術 a1・活動 a2・思い a3} にしたもの（同上）。線は塊をまたぐ組だけなので、
+ * 名前だけで比べる配置では塊が分かれる手がかりが無くなる
+ */
+export const FN4_SAME_NAMES: Network = build({
+  center: 'C',
+  persons: [
+    { id: 'C', hop: 0, interfaces: SET_A },
+    ...A.map((id) => ({ id, hop: 1, interfaces: SET_A })),
+    ...B.map((id) => ({ id, hop: 1, interfaces: SET_A_ROTATED })),
+  ],
+  edges: [
+    ...A.map((id): [string, string] => ['C', id]),
+    ...B.map((id): [string, string] => ['C', id]),
+    ...A.map((id, i): [string, string] => [id, B[i]!]),
+  ],
+});
+
 /** F-N5: F-N1 に、インターフェース0件の XA（A3 とだけ線）・XB（B3 とだけ線）を足したもの */
 export function fn5(xa = 'XA', xb = 'XB'): Network {
   return build({

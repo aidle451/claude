@@ -24,9 +24,12 @@ import {
   FIXED_INPUTS,
   FN1,
   FN1_PLUS_Y,
+  FN1_SAME_NAMES,
   FN1_WITH_CONNECTIONS,
   FN2,
+  FN3,
   FN4,
+  FN4_SAME_NAMES,
   FN5,
   FN8,
   FN9,
@@ -149,6 +152,38 @@ describe('配置に使う似ている度（network.md §13.2。S2-3-01）', () =
       expect(wrong).toEqual([]);
     });
   }
+});
+
+describe('配置の関数が種別と名前の組で似ている度を数える（S2-3-01・S2-3-02 の配置の側。テスト設計レビュー C1 要修正2）', () => {
+  it('S2-3: 前提: 塊B を「塊A と名前が同じで種別だけ違う」インターフェースにした F-N1・F-N4 は、種別と名前の組で比べると塊の間の似ている度が 0、名前だけで比べると 1（S2-3-01）', () => {
+    const nameOnly = (a: readonly { name: string }[], b: readonly { name: string }[]) =>
+      jaccardOf(
+        a.map((i) => ({ category: '', name: i.name })),
+        b.map((i) => ({ category: '', name: i.name })),
+      );
+    for (const net of [FN1_SAME_NAMES, FN4_SAME_NAMES]) {
+      const byId = new Map(net.nodes.map((n) => [n.id, n.interfaces]));
+      expect(jaccardOf(byId.get('A1')!, byId.get('B1')!)).toBe(0);
+      expect(jaccardOf(byId.get('B1')!, byId.get('B2')!)).toBe(1);
+      expect(nameOnly(byId.get('A1')!, byId.get('B1')!)).toBe(1);
+    }
+  });
+
+  for (const [label, net] of [
+    ['F-N1 の塊B を名前が同じで種別だけ違う形にしたもの', FN1_SAME_NAMES],
+    ['F-N4 の塊B を名前が同じで種別だけ違う形にしたもの', FN4_SAME_NAMES],
+  ] as const) {
+    it(`S2-3: ${label}でも、塊A・塊B の中の最大の距離が A と B の最小の距離より小さい（配置は名前だけでなく種別と名前の組で比べる。名前だけで比べると全組の似ている度が 1 になり塊が分かれない）（S2-3-01・S2-3-07）`, () => {
+      const r = clustersSeparated(positions(net));
+      expect(r.ok, r.text).toBe(true);
+    });
+  }
+
+  it('S2-3: α（netAttract）を 0 にした配置では、F-N4 の塊B を名前が同じで種別だけ違う形にしたものの上の条件が落ちる（似ている度でまとまっていることの確かめ。たまたま通る入力でない）（S2-3-01・S2-3-14）', async () => {
+    const withoutAlpha = await layoutWith({ netAttract: 0 });
+    const r = clustersSeparated(withoutAlpha(FN4_SAME_NAMES));
+    expect(r.ok, `α = 0 でも通ってしまう: ${r.text}`).toBe(false);
+  });
 });
 
 describe('同じ入力で同じ位置（network.md §13.3 の 5。S2-3-03〜S2-3-05）', () => {
@@ -515,6 +550,8 @@ describe('テストの道具（前提）', () => {
   it('jaccardOf は F-N2 の P・Q で 2/3、F-N3 の P・Q で 0。pairKey は向きによらない', () => {
     const byId = new Map(FN2.nodes.map((n) => [n.id, n.interfaces]));
     expect(jaccardOf(byId.get('P')!, byId.get('Q')!)).toBeCloseTo(2 / 3, 12);
+    const fn3 = new Map(FN3.nodes.map((n) => [n.id, n.interfaces]));
+    expect(jaccardOf(fn3.get('P')!, fn3.get('Q')!)).toBe(0);
     expect(pairKey('B', 'A')).toBe(pairKey('A', 'B'));
   });
 });

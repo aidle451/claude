@@ -2,7 +2,7 @@
 // Sprint 6 のトークンのテスト。受入条件 S2-3-87（ネットワーク表示の配置の数の値 11個の照合）・T6-4-01〜T6-4-03（ほかから名前の出てこないトークン）。
 // 画面仕様: graph-style.md §18.8（TS の名前・CSS 変数・値）・§8（トークンの渡し方。正は tokens.css）、tokens.css の冒頭のコメント（T6-4 の整理）
 // T6-4-03 の確かめ方は tester が決める（sprint-6.md）: tokens.css の CSS 変数ごとに、packages/web/src の tokens.css のほかのファイル
-// （CSS・TS・TSX。テストを含む）に名前が出てくるかを、このテストの中で文字の検索で数える
+// （CSS・TS・TSX。テストを含む）の注釈の外に名前が出てくるかを、このテストの中で文字の検索で数える（T6-4-01 の「消した12個」は注釈も含めて数える）
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -47,6 +47,30 @@ function files() {
 function usedElsewhere(name: string): string[] {
   const re = new RegExp(`${name.replace(/[-]/g, '\\-')}(?![a-z0-9-])`);
   return files()
+    .filter((f) => re.test(f.text))
+    .map((f) => f.path.slice(SRC.length + 1));
+}
+
+/**
+ * 注釈を除いた文（T6-4-03 で「使われている」と数えるのは注釈の外だけ。テスト設計レビュー C1 提案）。
+ * CSS は「/*」から「*／」まで、TS・TSX はそれに加えて行の // から後ろ（http:// のような「:」の直後は注釈とみなさない）。
+ * GRAPH_TOKEN_SOURCE の '--名前' のような文字列は注釈でないので残る
+ */
+function withoutComments(path: string, text: string): string {
+  const block = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  return path.endsWith('.css') ? block : block.replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+let codeCorpus: { path: string; text: string }[] | null = null;
+function codeFiles() {
+  codeCorpus ??= files().map((f) => ({ path: f.path, text: withoutComments(f.path, f.text) }));
+  return codeCorpus;
+}
+
+/** 名前（-- 付き）がほかのファイルの注釈の外に出てくるか（T6-4-03） */
+function usedInCode(name: string): string[] {
+  const re = new RegExp(`${name.replace(/[-]/g, '\\-')}(?![a-z0-9-])`);
+  return codeFiles()
     .filter((f) => re.test(f.text))
     .map((f) => f.path.slice(SRC.length + 1));
 }
@@ -123,7 +147,8 @@ describe('ほかから名前の出てこないトークン（tokens.css の冒�
     const vars = declared();
     // tokens.css の中で、ほかの変数の値（var(--x)）から使われているものは使われているとみなす
     const usedInside = new Set([...TOKENS_CSS.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!));
-    const unused = [...vars.keys()].filter((name) => !usedInside.has(name) && usedElsewhere(name).length === 0);
+    // 注釈の中にだけ名前が出てくるもの（例: 「// --space-6 は使わない」）は使われていないと数える
+    const unused = [...vars.keys()].filter((name) => !usedInside.has(name) && usedInCode(name).length === 0);
     console.info(`T6-4-03 ほかから名前の出てこないトークン: ${unused.join('・') || 'なし'}`);
     expect(unused.filter((name) => !allowed.includes(name))).toEqual([]);
     // 残す3つは消していない（動きを減らす設定で止まる約束のため）

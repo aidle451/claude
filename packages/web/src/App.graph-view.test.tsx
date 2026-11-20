@@ -60,7 +60,17 @@ import {
   waitForCenter,
   waitForScreen,
 } from './test/screen';
-import { RESULT_A, SEARCH, matchIds, peerRow, sideText, submitSearch, waitForResults } from './test/search-screen';
+import {
+  RESULT_A,
+  SEARCH,
+  matchIds,
+  peerRow,
+  searchCalls,
+  searchQuery,
+  sideText,
+  submitSearch,
+  waitForResults,
+} from './test/search-screen';
 
 vi.mock('./graph/createCy', async () => {
   const m = await import('./test/cy-registry');
@@ -379,6 +389,46 @@ describe('表示はそのまま、新しい応答の配置で描く（network.md
     fireEvent.click(within(await findNotice(noticeId(1))).getByRole('button', { name: '承認する' }));
     await waitFor(() => expect(api.callsOf(PATH.network('self')).length).toBeGreaterThan(before));
     await waitForNetworkLayout(NET_VIEW_AFTER, W, H);
+    expect(currentView()).toBe('ネットワーク');
+    expect(ringGuideCount()).toBe(0);
+  });
+
+  it('S2-3: 探した結果がある時にネットワーク表示のまま、お知らせで承認すると、最後の条件で GET /search を1回呼び直し（ADR 0011 決定 13 は今までどおり）、表示はネットワークのまま新しい応答の配置で描かれる（S2-3-27）', async () => {
+    const api = install();
+    api.on(
+      PATH2.notifications,
+      json(
+        200,
+        noticeList([
+          requestNotice(
+            1,
+            'connection_request',
+            'sato',
+            { id: REQUEST_ID.fromSato, status: 'pending', message: '' },
+            false,
+          ),
+        ]),
+      ),
+    );
+    api.on(
+      PATH3.accept(REQUEST_ID.fromSato),
+      json(200, connectionRequestBody(REQUEST_ID.fromSato, 'sato', 'self', 'accepted')),
+    );
+    api.on(PATH.me, json(200, { ...ME, unreadNotificationCount: 0 }));
+    await openWithGraph();
+    submitSearch('防災');
+    await waitForResults();
+    chooseView('ネットワーク');
+    await waitForNetworkLayout(NET_VIEW, W, H);
+    api.on(PATH.network('self'), json(200, NET_VIEW_AFTER));
+    const before = searchCalls(api).length;
+    await openNotices();
+    fireEvent.click(within(await findNotice(noticeId(1))).getByRole('button', { name: '承認する' }));
+    await waitFor(() => expect(searchCalls(api)).toHaveLength(before + 1));
+    expect(searchQuery(searchCalls(api)[before]!).q).toEqual(['防災']);
+    await waitForNetworkLayout(NET_VIEW_AFTER, W, H);
+    await settle(100);
+    expect(searchCalls(api)).toHaveLength(before + 1);
     expect(currentView()).toBe('ネットワーク');
     expect(ringGuideCount()).toBe(0);
   });
