@@ -39,9 +39,20 @@ afterEach(() => {
 // Sprint 4 で読み替え（sprint-4.md の読み替えの表。graph-style.md §14.6。FB2-7）
 const GROUP_NOTE = '四角は輪には数えません（メンバーの近くに置きます）';
 
+/**
+ * 読み上げに入る文（aria-hidden="true" の中を除く）。Sprint 6 で読み替え（graph.md §11.3）: 凡例の最初の項目とピアグループの補足は、
+ * 同心円とネットワークの両方の文を DOM に置き、今の表示でない方を aria-hidden にする。今の表示（同心円）の文だけを比べる
+ */
+function readText(el: Element | null): string {
+  if (!el) return '';
+  const copy = el.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return text(copy);
+}
+
 function legendTexts(): string[] {
   const ul = graphPane().querySelector('ul.graph-legend');
-  return ul ? [...ul.querySelectorAll('li')].map((li) => text(li)) : [];
+  return ul ? [...ul.querySelectorAll('li')].map((li) => readText(li)) : [];
 }
 
 describe('図の要素（PG-6-20 の画面の部分）', () => {
@@ -86,7 +97,7 @@ describe('凡例・キャンバスの読み上げ名（PG-6-22）', () => {
     expect(texts[at + 1]).toBe(GROUP_NOTE);
     const note = graphPane().querySelector('ul.graph-legend li.graph-legend__item--group-note');
     expect(note, '補足の項目に graph-legend__item--group-note のクラスが無い').not.toBeNull();
-    expect(text(note)).toBe(GROUP_NOTE);
+    expect(readText(note)).toBe(GROUP_NOTE);
   });
 
   it('PG-6: グループがいない図の凡例には補足の項目が無い（PG-6-22）', async () => {

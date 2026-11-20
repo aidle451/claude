@@ -1,0 +1,81 @@
+// 名前の間引き（graph-style.md §13.3〜§13.5）を「全件の走査」で行う比べる用の写し（Sprint 6。T6-2）。
+// T6-2 で本番の placeLabels（graph/label-place.ts）の重なりの比べ方を全件の走査から BoxIndex（graph/box-index.ts）へ替える。
+// 替えた後も結果が全件の走査と同じであることを確かめるため、替える前（Sprint 5 の終わり）の placeLabels の手順をここに写して残す。
+// 決まり（§13.4 の段・側・外側の点・拡大率 0.5 未満は段0 だけ）を変える時は、この写しも同じ変更で直す（T6-2 の比べる元）
+import type { Box } from '../graph/box-index';
+import type { LabelItem, LabelSide } from '../graph/label-place';
+import { labelWidth } from '../graph/label-width';
+import { GRAPH_TOKENS } from '../graph/tokens';
+
+const LABEL_BOX_H = 20;
+const SELECTED_RING = 12;
+
+function overlapsRef(a: Box, b: Box, clearance: number): boolean {
+  return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + clearance && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + clearance;
+}
+
+function nameBoxRef(x: number, y: number, size: number, width: number, side: 'below' | 'above', zoom: number): Box {
+  const off = size / 2 + GRAPH_TOKENS.labelGap / zoom + LABEL_BOX_H / 2 / zoom;
+  return { x, y: side === 'below' ? y + off : y - off, w: width / zoom, h: LABEL_BOX_H / zoom };
+}
+
+function dotBoxRef(item: Pick<LabelItem, 'x' | 'y' | 'size' | 'halo'>): Box {
+  const side = item.size + (item.halo ? GRAPH_TOKENS.matchHalo * 2 : SELECTED_RING);
+  return { x: item.x, y: item.y, w: side, h: side };
+}
+
+function compareRef(a: LabelItem, b: LabelItem): number {
+  if (a.tier !== b.tier) return a.tier - b.tier;
+  if (a.order !== b.order) return a.order - b.order;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** 全件の走査の名前の間引き（Sprint 5 の終わりの placeLabels と同じ手順） */
+export function placeLabelsByScan(items: readonly LabelItem[], zoom: number): Map<string, LabelSide> {
+  const clearance = GRAPH_TOKENS.labelClearance / zoom;
+  const sorted = [...items].sort(compareRef);
+  const dots = sorted.map((it) => ({ id: it.id, box: dotBoxRef(it), inner: it.inner === true, outer: it.tier >= 6 }));
+  const placed: { box: Box; tier0: boolean }[] = [];
+  const result = new Map<string, LabelSide>();
+  const smallZoom = zoom < GRAPH_TOKENS.labelMainMinZoom;
+  const hitsDot = (id: string, box: Box, which: 'all' | 'inner' | 'notOuter') =>
+    dots.some(
+      (d) =>
+        d.id !== id &&
+        (which === 'all' || (which === 'inner' ? d.inner : !d.outer)) &&
+        overlapsRef(box, d.box, clearance),
+    );
+  const hitsName = (box: Box, tier0Only: boolean) =>
+    placed.some((p) => (!tier0Only || p.tier0) && overlapsRef(box, p.box, clearance));
+  for (const [i, it] of sorted.entries()) {
+    if (smallZoom && it.tier !== 0) {
+      result.set(it.id, 'hidden');
+      continue;
+    }
+    const width = labelWidth(it.label);
+    const below = nameBoxRef(it.x, it.y, it.size, width, 'below', zoom);
+    const above = nameBoxRef(it.x, it.y, it.size, width, 'above', zoom);
+    let side: LabelSide;
+    if (it.tier === 0) {
+      if (!hitsDot(it.id, below, 'all')) side = 'below';
+      else if (!hitsDot(it.id, above, 'all')) side = 'above';
+      else if (!hitsDot(it.id, below, 'inner')) side = 'below';
+      else if (!hitsDot(it.id, above, 'inner')) side = 'above';
+      else side = 'below';
+    } else if (it.tier === 4 || it.tier === 5) {
+      const fits = (box: Box) => !hitsName(box, false) && !hitsDot(it.id, box, 'notOuter');
+      side = fits(below) ? 'below' : fits(above) ? 'above' : 'hidden';
+    } else {
+      const free = (box: Box) => !hitsDot(it.id, box, 'all') && !hitsName(box, false);
+      if (free(below)) side = 'below';
+      else if (free(above)) side = 'above';
+      else if (it.tier <= 2) side = !hitsName(below, true) ? 'below' : !hitsName(above, true) ? 'above' : 'below';
+      else side = 'hidden';
+    }
+    result.set(it.id, side);
+    const dot = dots[i];
+    if (it.tier === 3 && side === 'hidden' && it.back === true && dot) dot.outer = true;
+    if (side !== 'hidden') placed.push({ box: side === 'below' ? below : above, tier0: it.tier === 0 });
+  }
+  return result;
+}
