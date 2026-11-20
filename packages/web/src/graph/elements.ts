@@ -28,6 +28,20 @@ const FRONT_Z_MIN = 1400;
 const FRONT_Z_MAX = 1960;
 
 /**
+ * 2つの帯の上の端・下の端（graph-style.md §7）。奥の帯は 2次・3次の人（y が ±380 の内側で 1000 − y）、
+ * 手前の帯は自分・中心・1次の人とピアグループ。ネットワーク表示の z（§7 の「ネットワーク表示の z」）はこの幅に比例で縮める
+ */
+export const Z_BANDS = {
+  back: { top: 1380, bottom: 620 },
+  front: { top: FRONT_Z_MAX, bottom: FRONT_Z_MIN },
+} as const;
+
+/** 手前の帯に描く人か（自分・中心・1次）。2次・3次の人は奥の帯（§7 の「2つの帯」） */
+export function isFrontPerson(hop: number, isSelf: boolean, isCenter: boolean): boolean {
+  return isSelf || isCenter || hop <= 1;
+}
+
+/**
  * 手前の帯の重なり順。1次とグループの名前は 2次・3次の円の上に重ねて出すことがあるので（§13.4 の段4・段5）、
  * 2次・3次の人より後に描く。帯の中は上にある物ほど手前。帯の外（3周目の外のグループ）は端にそろえる
  */
@@ -76,7 +90,7 @@ export function toGraphElements(network: GraphSource, selfId: string, scale: Gra
         isCenter,
         size: nodeSize(n.degree, isCenter, scale.node),
         // 自分・中心・1次は手前の帯、2次・3次は奥の帯（hop と位置だけで決め、候補・選択では変えない）
-        z: isSelf || isCenter || n.hop <= 1 ? frontZ(position.y) : PERSON_Z_BASE - Math.round(position.y),
+        z: isFrontPerson(n.hop, isSelf, isCenter) ? frontZ(position.y) : PERSON_Z_BASE - Math.round(position.y),
       },
       position,
     };

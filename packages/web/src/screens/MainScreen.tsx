@@ -9,6 +9,7 @@
 import type { Me } from '@scb/shared';
 import { type RefObject, useCallback, useState } from 'react';
 import { inviteToGroup } from '../api/groups';
+import type { GraphView } from '../graph/view-layout';
 import { useIsPc } from '../hooks/useIsPc';
 import type { ApiGuard } from './api-guard';
 import { BottomTabs } from './BottomTabs';
@@ -89,6 +90,9 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef, unread = 0, 
   const [searchOpen, setSearchOpen] = useState(true);
   // 図の一覧の開閉は中心ごとではなくペインの状態として1つ持つ（中心を変えても開いたままにする。graph.md §2.6）
   const [peopleOpen, setPeopleOpen] = useState(false);
+  // 図の表示（同心円・ネットワーク）。画面を開いている間だけ覚え、中心の切り替え・取り直し・タブの移動では変えない。
+  // ログアウト・401 ではこの画面ごと外れるので、ログインし直すと同心円から（graph.md §11.8・mobile.md §16.4）
+  const [graphView, setGraphView] = useState<GraphView>('concentric');
   const { beginCount, pollRef: noticesPollRef } = useUnreadCount(guard, onUnreadChange);
 
   const actions = useMainActions({
@@ -202,6 +206,8 @@ export function MainScreen({ me, guard, onUnreadChange, controlRef, unread = 0, 
           measureSheet={measureSheet}
           sheetMoved={sheetMoved}
           onOpenDetail={onOpenDetail}
+          view={graphView}
+          onViewChange={setGraphView}
         />
         <DetailPane
           title={paneTitle(pane.view, detail)}

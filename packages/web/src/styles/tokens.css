@@ -52,7 +52,7 @@
  *       --z-header、--z-bottom-tab、--z-panel、--z-toast）。--duration-fast・--duration-base・--easing は使っていないが、
  *       動きを足す時に動きを減らす設定で止まる約束（下の @media と README「アクセシビリティの原則」）のために残す。
  *       --graph-label-sub-scale は照合テストの写し（GRAPH_TOKENS.labelSubScale）からしか使われていないので、
- *       developer が写しと一緒に消す（このファイルだけ先に消すと照合テストが落ちる。graph-style.md §18.8）
+ *       developer が写しと一緒に消す（このファイルだけ先に消すと照合テストが落ちる。graph-style.md §18.8）。Sprint 6 サイクル1 の実装で消した
  *       Sprint 6 サイクル1 の設計・デザインレビューの修正（要修正6）で、ほどく時の組ごとの間隔に使う
  *       --graph-net-overflow-max を追加した（graph-style.md §18.2 の手順 6。照合テストの対象。ネットワーク表示の値は11個）。
  *       ネットワーク表示の値は手での見積もりで、テスト設計の前に developer の計算（graph-style.md §18.10）で確かめてから確定する。
@@ -341,12 +341,6 @@
                                        （図全体を同じ割合で縮める）。不具合2の修正で 0.3 から変更（輪の間隔 83 × 0.39 = 32.4 が
                                        最大の円の直径 32 を上回る最小の値。スマホ 390×844 の縦の縮尺 0.395 はこれ以上で、拡大率 1） */
   --graph-node-scale-min: 0.5;      /* 円・線の縮尺の下限（単位なし）。円が小さくなりすぎないように */
-  --graph-label-sub-scale: 0.44;    /* 2次・3次の名前を出す境目（単位なし）。縦の縮尺×拡大率 がこれ以上の時に出す
-                                       （アプリが判定。graph-style.md §6.1。楕円にした後も、狭い方の縦の縮尺で判定する）
-                                       Sprint 4 から名前の出し分けは §13 の間引きに替わり、この値は使わない。照合テストから
-                                       外して消すかは developer が実装の時に決める（値は変えない）。
-                                       Sprint 6 の T6-4 で「消す」に決めた: developer が GRAPH_TOKENS・GRAPH_TOKEN_SOURCE の labelSubScale と
-                                       この行を同じ変更で消す（graph-style.md §18.8） */
   /* Sprint 1 で追加: ノードの名前（ノードの下、白の文字背景）。R2 で大きさと隠す境目を変更 */
   --graph-label-size: 12px;         /* 拡大率 1 の時の画面の大きさ（縮尺をかけない） */
   --graph-label-gap: 4px;           /* ノードと名前の間 */

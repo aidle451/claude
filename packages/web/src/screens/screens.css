@@ -240,11 +240,25 @@
   inset: var(--space-0);
 }
 
-/* 状態の重ね場所。キャンバスの操作を邪魔しないよう、中のボタンだけ押せるようにする */
-.graph-state {
+/* 図の上に重ねる帯（graph.md §11.2）。スマホの「図の見方」（左）→ 図の表示の切り替え（右）→ 状態の文（次の行）を流れで並べ、
+   文字を大きくして1行に入らない時は折り返す（重ならない）。キャンバスの操作を邪魔しないよう、中の押せる物だけ押せるようにする */
+.graph-overlay {
   position: absolute;
-  inset: var(--space-0) var(--space-0) auto;
-  padding: var(--space-4);
+  z-index: 1;
+  inset: var(--space-0);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  pointer-events: none;
+}
+
+/* 状態の重ね場所。帯の幅いっぱいの次の行から始める。内側は帯の内側と合わせて --space-4 になるように --space-2 */
+.graph-state {
+  flex-basis: 100%;
+  padding: var(--space-2);
   pointer-events: none;
 }
 
@@ -254,6 +268,78 @@
 
 .graph-message {
   color: var(--color-text-sub);
+}
+
+/* 図の表示の切り替え（graph.md §11.2 の「見た目」）。2つのラジオを区切り付きの1つの枠に見せ、キャンバスの右上に置く。
+   選択肢のフォーカスの枠は外側に描くので、枠で切り取らない（overflow を使わず、角丸は端の選択肢に付ける） */
+.graph-view-switch {
+  display: inline-flex;
+  margin-left: auto;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.graph-view-switch__option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: var(--space-0) var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.graph-view-switch__option:first-child {
+  border-start-start-radius: var(--radius-sm);
+  border-end-start-radius: var(--radius-sm);
+}
+
+.graph-view-switch__option:last-child {
+  border-start-end-radius: var(--radius-sm);
+  border-end-end-radius: var(--radius-sm);
+}
+
+.graph-view-switch__option + .graph-view-switch__option {
+  border-left: var(--border-width) solid var(--color-border-strong);
+}
+
+/* 選ばれている方は主色の塗り・白の文字・太字（色相だけに頼らない。読み上げは「選択済み」） */
+.graph-view-switch__option:has(input:checked) {
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+/* フォーカスは選択肢の外側（白い図の面の上）に描く。主色の塗りの上に青は見えないため内側には描かない */
+.graph-view-switch__option:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ホバーは指で触った後に色が残らないよう、ホバーできる機器だけ（mobile.md §13） */
+@media (hover: hover) {
+  .graph-view-switch__option:not(:has(input:checked)):hover {
+    background: var(--color-surface-muted);
+  }
+}
+
+/* 凡例の表示で替わる項目は、2つの文を同じ升に重ねる（項目の幅は長い方の文の幅で、表示で行の数が変わらない。graph.md §11.3）。
+   今でない方は読み上げ・ページ内の検索から外し、幅だけを残す */
+.graph-legend__swap {
+  display: inline-grid;
+}
+
+.graph-legend__swap > * {
+  grid-area: 1 / 1;
+}
+
+.graph-legend__swap > [aria-hidden='true'] {
+  visibility: hidden;
 }
 
 .graph-message__empty {

@@ -30,7 +30,6 @@ export const GRAPH_TOKENS = {
   outerMargin: 28,
   scaleMin: 0.39,
   nodeScaleMin: 0.5,
-  labelSubScale: 0.44,
   labelSize: 12,
   labelGap: 4,
   labelPad: 2,
@@ -79,6 +78,18 @@ export const GRAPH_TOKENS = {
   // Sprint 5: 近くに置き場所の無いグループの段2.5（graph-style.md §17.3）・シートに隠れた点をずらす余白（§15.6。画面の px）
   groupReachWide: 144,
   revealMargin: 48,
+  // Sprint 6: ネットワーク表示の配置の数の値（graph-style.md §18.8。配置の関数 network-layout.ts だけが読む）
+  netIterations: 300,
+  netLength: 60,
+  netInitSpread: 300,
+  netAttract: 1,
+  netEdge: 0.2,
+  netGravity: 0.15,
+  netStep: 60,
+  netMinGap: 56,
+  netOverflowMax: 1.1,
+  netSeparatePasses: 200,
+  netEpsilon: 0.01,
 } as const;
 
 export type GraphTokens = typeof GRAPH_TOKENS;
@@ -113,7 +124,6 @@ export const GRAPH_TOKEN_SOURCE = {
   outerMargin: '--graph-outer-margin',
   scaleMin: '--graph-scale-min',
   nodeScaleMin: '--graph-node-scale-min',
-  labelSubScale: '--graph-label-sub-scale',
   labelSize: '--graph-label-size',
   labelGap: '--graph-label-gap',
   labelPad: '--graph-label-pad',
@@ -154,4 +164,15 @@ export const GRAPH_TOKEN_SOURCE = {
   labelMatchFirst: '--graph-label-match-first',
   groupReachWide: '--graph-group-reach-wide',
   revealMargin: '--graph-reveal-margin',
+  netIterations: '--graph-net-iterations',
+  netLength: '--graph-net-length',
+  netInitSpread: '--graph-net-init-spread',
+  netAttract: '--graph-net-attract',
+  netEdge: '--graph-net-edge',
+  netGravity: '--graph-net-gravity',
+  netStep: '--graph-net-step',
+  netMinGap: '--graph-net-min-gap',
+  netOverflowMax: '--graph-net-overflow-max',
+  netSeparatePasses: '--graph-net-separate-passes',
+  netEpsilon: '--graph-net-epsilon',
 } as const satisfies Record<GraphTokenName, string>;

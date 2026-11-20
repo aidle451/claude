@@ -5,7 +5,9 @@
 // 注目の線の脈打ちは useFocusPulse に分けた: 注目の点が変わった時のほか、自分の操作による取り直しで注目の線が増えた時も始める
 // （graph-style.md §15.1）。待ちの間に別のきっかけが来たら、待ちを捨てて後のきっかけで決める（§15.2）。
 // スマホでは、図が見えていない間は脈打たず見えた時に脈打つ（§15.5）。詳細シートに隠れた選んだ点と中心は、
-// シートを開いた時などに見える所へずらす（§15.6。量は純関数 revealPan が決める）
+// シートを開いた時などに見える所へずらす（§15.6。量は純関数 revealPan が決める）。
+// 図の表示（同心円・ネットワーク）の切り替えも図を作り直さず、点の位置・z・labelRoom と輪の目安だけを替えて最初の表示にする
+// （graph-style.md §18.1。脈打ち・選択・候補の印はそのまま）。ネットワークの配置は応答ごとに1回だけ計算して覚える
 import type { Network } from '@scb/shared';
 import type { Core, CytoscapeOptions, ElementDefinition, StylesheetJson } from 'cytoscape';
 import { type RefObject, useCallback, useEffect, useRef } from 'react';
@@ -15,11 +17,13 @@ import { toGroupElements } from '../graph/group-elements';
 import { applyLabelPlacement, applyLabelScale } from '../graph/labels';
 import { ringGuideElements } from '../graph/layout';
 import { applyMatch } from '../graph/match';
+import { type NetPoint, networkPositions } from '../graph/network-layout';
 import { revealPan } from '../graph/reveal';
 import { type GraphScale, closeScale, graphScale, sameScale, viewportFor } from '../graph/scale';
 import { applySelection } from '../graph/selection';
 import { buildGraphStyle } from '../graph/style';
 import { GRAPH_TOKENS } from '../graph/tokens';
+import { type GraphView, type NodeLayout, networkLayout } from '../graph/view-layout';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { PulseHold } from './GraphPane';
 import type { SheetSize } from './mobile-nav';
@@ -55,6 +59,31 @@ export type MatchSets = {
 
 export const NO_MATCH: MatchSets = { peerIds: new Set(), groupIds: new Set(), order: [] };
 
+/**
+ * ネットワーク表示の配置（応答ごとに1回。network.md §13.3 の 7）。同じ応答の物なら計算し直さない。
+ * 応答が替わった時（取り直し・中心の切り替え）は新しい応答で計算し、前の位置は使わない
+ */
+const NETWORK_POSITIONS = new WeakMap<Network, Map<string, NetPoint>>();
+
+function cachedNetworkPositions(network: Network): Map<string, NetPoint> {
+  let positions = NETWORK_POSITIONS.get(network);
+  if (positions === undefined) {
+    positions = networkPositions(network);
+    NETWORK_POSITIONS.set(network, positions);
+  }
+  return positions;
+}
+
+type NodeDefinition = { data: { id: string }; position: { x: number; y: number } };
+
+/** 要素の定義に表示ごとの値（位置・z・labelRoom）を当てた写し */
+function withLayout<T extends NodeDefinition>(node: T, layout: ReadonlyMap<string, NodeLayout>): T {
+  const l = layout.get(node.data.id);
+  if (!l) return node;
+  const data = { ...node.data, z: l.z, ...(l.labelRoom === undefined ? {} : { labelRoom: l.labelRoom }) };
+  return { ...node, data, position: { x: l.x, y: l.y } };
+}
+
 type Props = {
   /** 描く図。読み込み中・エラーの時は null（前の図を消す） */
   network: Network | null;
@@ -79,6 +108,8 @@ type Props = {
   measureSheet?: () => DOMRect | null;
   /** シートの上端が動くたびに1つ増える数（読み込み中の短いシートに詳細が届いて伸びた時など。§15.6 の表の最後の行） */
   sheetMoved?: number;
+  /** 図の表示（graph.md §11。読み込み中に替えても、届いた時に選ばれている表示で描く） */
+  view?: GraphView;
 };
 
 /** 見えている所（キャンバスの左上を 0 にした画面の px） */
@@ -98,6 +129,7 @@ export function GraphCanvas({
   sheet = 'closed',
   measureSheet,
   sheetMoved = 0,
+  view = 'concentric',
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -115,6 +147,7 @@ export function GraphCanvas({
     visible,
     sheet,
     measureSheet,
+    view,
   });
   useEffect(() => {
     latest.current = {
@@ -129,6 +162,7 @@ export function GraphCanvas({
       visible,
       sheet,
       measureSheet,
+      view,
     };
   });
   const pulse = useFocusPulse(cyRef, latest);
@@ -180,6 +214,9 @@ export function GraphCanvas({
   // 大きさが変わっていない知らせで作り直さないために覚えておく。縮尺は大きさが少し変わった時に作り直すかを決めるのに使う（§15.3）
   const drawnSize = useRef<{ width: number; height: number } | null>(null);
   const drawnScale = useRef<GraphScale | null>(null);
+  // 今の図の表示と、同心円の位置・z・labelRoom（ネットワークから同心円に戻す時に使う。作り直した時の縮尺の値。§18.1）
+  const drawnView = useRef<GraphView>('concentric');
+  const concentricLayout = useRef<Map<string, NodeLayout> | null>(null);
 
   /** 名前の間引きを今の拡大率・選択・候補でやり直す（graph-style.md §13.5） */
   const relabel = useCallback(() => {
@@ -210,23 +247,35 @@ export function GraphCanvas({
     const cy = cyRef.current;
     const container = containerRef.current;
     if (!cy || !container) return;
-    const { network: net, selfId: self, selectedId: selected } = latest.current;
+    const { network: net, selfId: self, selectedId: selected, view: shownView } = latest.current;
     const width = container.clientWidth;
     const height = container.clientHeight;
     const scale = graphScale(width, height);
     drawnSize.current = { width, height };
     drawnScale.current = scale;
+    drawnView.current = shownView;
+    concentricLayout.current = null;
     cy.batch(() => {
       cy.elements().remove();
       if (net) {
+        // 要素の data は表示によらず同じ（S2-3-23）なので、いつも同心円で作り、ネットワーク表示なら位置・z・labelRoom だけを替える。
+        // 同心円の値は、ネットワークから同心円に戻す時のために覚えておく
         const el = toGraphElements(net, self, scale);
         // ピアグループは人の位置と名前を避けて置くので、人の要素を作った後に作る（graph-style.md §2.1・§14）
         const groups = toGroupElements(net, el.nodes, scale, { width, height });
+        concentricLayout.current = new Map<string, NodeLayout>([
+          ...el.nodes.map((n) => [n.data.id, { ...n.position, z: n.data.z }] as const),
+          ...groups.nodes.map((n) => [n.data.id, { ...n.position, z: n.data.z, labelRoom: n.data.labelRoom }] as const),
+        ]);
+        const netLayout = shownView === 'network' ? networkLayout(net, cachedNetworkPositions(net), self, scale) : null;
+        const place = <T extends NodeDefinition>(list: T[]): T[] =>
+          netLayout ? list.map((n) => withLayout(n, netLayout)) : list;
         cy.add([
-          ...ringGuideElements(scale),
-          ...el.nodes,
+          // 輪の目安は同心円だけ（ネットワーク表示では要素を作らない。§18.5）
+          ...(netLayout ? [] : ringGuideElements(scale)),
+          ...place(el.nodes),
           ...el.edges,
-          ...groups.nodes,
+          ...place(groups.nodes),
           ...groups.edges,
         ] as ElementDefinition[]);
       }
@@ -245,6 +294,43 @@ export function GraphCanvas({
     // シートが開いたまま図を作り直した時は、作り直した後の位置でずらす（§15.6 の「呼ぶ時」）
     revealIfSheet();
   }, [rematch, syncFocus, revealIfSheet]);
+
+  /**
+   * 図の表示を切り替える（graph-style.md §18.1）。作り直さず、今ある点の位置・z・labelRoom を書き換え、輪の目安を出し入れし、
+   * その表示の最初の表示にしてから名前の間引きをやり直す。スマホで詳細シートが開いていれば、その後に選んだ点と中心をずらす（§18.7）
+   */
+  const switchView = useCallback(
+    (next: GraphView) => {
+      if (drawnView.current === next) return;
+      drawnView.current = next;
+      const cy = cyRef.current;
+      const container = containerRef.current;
+      const scale = drawnScale.current;
+      const { network: net, selfId: self } = latest.current;
+      // 図が無い間（読み込み中・エラー）は何もしない。届いた時に draw が選ばれている表示で描く（S2-3-28）
+      if (!cy || !container || !scale || !net) return;
+      const layout =
+        next === 'network' ? networkLayout(net, cachedNetworkPositions(net), self, scale) : concentricLayout.current;
+      if (!layout) return;
+      cy.batch(() => {
+        cy.nodes('.ring-guide').remove();
+        cy.nodes().forEach((n) => {
+          const l = layout.get(n.id());
+          if (!l) return;
+          n.position({ x: l.x, y: l.y });
+          n.data('z', l.z);
+          if (l.labelRoom !== undefined) n.data('labelRoom', l.labelRoom);
+        });
+        if (next === 'concentric') cy.add(ringGuideElements(scale) as ElementDefinition[]);
+      });
+      // 位置と最初の表示を先に当ててから間引く（名前の箱の大きさは拡大率で決まる）
+      cy.viewport(viewportFor(container.clientWidth, container.clientHeight, scale));
+      cy.style().update();
+      relabel();
+      revealIfSheet();
+    },
+    [relabel, revealIfSheet],
+  );
 
   /**
    * キャンバスの大きさが変わった（止まってから 200ms 後）。縮尺の差が小さければ作り直さず、大きさだけ合わせて
@@ -342,6 +428,7 @@ export function GraphCanvas({
       resetPulse();
       drawnSize.current = null;
       drawnScale.current = null;
+      concentricLayout.current = null;
       drawnCenter.current = null;
       revealSkipped.current = false;
       userMoved.current = false;
@@ -355,6 +442,11 @@ export function GraphCanvas({
   useEffect(() => {
     draw();
   }, [network, selfId, draw]);
+
+  // 図の表示が替わった時は作り直さずに位置だけ替える（作り直した時は draw が今の表示で描いているので、ここでは何もしない）
+  useEffect(() => {
+    switchView(view);
+  }, [view, switchView]);
 
   // 取り直しの待ちが始まった時は、注目の点が変わらなくても押す前の注目の点を覚える（今の図にいない人を選んだ時など）。
   // 注目の点が同じ描画で変わる時は syncFocus の中で先に覚えるので、どちらが先に走っても押す前の点になる

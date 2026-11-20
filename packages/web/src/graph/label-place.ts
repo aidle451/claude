@@ -1,7 +1,9 @@
 // 名前の間引き（docs/design/ui/graph-style.md §13.3〜§13.5）。
 // 名前を優先の順（段）に1つずつ置き、もう置いた名前・点と重ならないものだけを出す。描画なしで確かめられるよう純関数にし、
-// 見えている範囲は見ない（移動しても結果が変わらない。同じ入力なら同じ結果）
-import { type Box, overlaps } from './box-index';
+// 見えている範囲は見ない（移動しても結果が変わらない。同じ入力なら同じ結果）。
+// 重なりの比べ方は BoxIndex（マスに振り分けた索引）で、近くの物だけと比べる。点の多いネットワーク表示（Sprint 6）でも
+// 全件と比べずに済ませるため（T6-2）。結果は全件と比べた時と同じ
+import { type Box, BoxIndex } from './box-index';
 import { labelWidth } from './label-width';
 import { GRAPH_TOKENS } from './tokens';
 
@@ -73,19 +75,22 @@ export function placeLabels(items: readonly LabelItem[], zoom: number): Map<stri
     inner: it.inner === true,
     outer: it.tier >= 6,
   }));
-  /** 置いた名前の箱。tier0 は段0 の名前か（段1・2 の「段0 と重ならない方」に使う） */
-  const placed: { box: Box; tier0: boolean }[] = [];
+  const dotIndex = new BoxIndex(clearance);
+  for (const d of dots) dotIndex.add(d.box);
+  /** 置いた名前の箱。nameTier0 は段0 の名前か（段1・2 の「段0 と重ならない方」に使う）。番号は nameIndex に入れた順 */
+  const nameIndex = new BoxIndex(clearance);
+  const nameTier0: boolean[] = [];
   const result = new Map<string, LabelSide>();
   const smallZoom = zoom < t.labelMainMinZoom;
 
   /** which: all = どの点とも、inner = 内側の点とだけ、notOuter = 外側の点を除く点と比べる */
   const hitsDot = (id: string, box: Box, which: 'all' | 'inner' | 'notOuter') =>
-    dots.some(
-      (d) =>
-        d.id !== id && (which === 'all' || (which === 'inner' ? d.inner : !d.outer)) && overlaps(box, d.box, clearance),
-    );
+    dotIndex.someOverlap(box, (index) => {
+      const d = dots[index]!;
+      return d.id !== id && (which === 'all' || (which === 'inner' ? d.inner : !d.outer));
+    });
   const hitsName = (box: Box, tier0Only: boolean) =>
-    placed.some((p) => (!tier0Only || p.tier0) && overlaps(box, p.box, clearance));
+    nameIndex.someOverlap(box, (index) => !tier0Only || nameTier0[index] === true);
 
   for (const [i, it] of sorted.entries()) {
     if (smallZoom && it.tier !== 0) {
@@ -122,7 +127,10 @@ export function placeLabels(items: readonly LabelItem[], zoom: number): Map<stri
     // 名前の出なかった候補の輪には、1次・グループの名前を重ねてよい（輪の残りと一覧で分かる。§13.4 の補足）
     const dot = dots[i];
     if (it.tier === 3 && side === 'hidden' && it.back === true && dot) dot.outer = true;
-    if (side !== 'hidden') placed.push({ box: side === 'below' ? below : above, tier0: it.tier === 0 });
+    if (side !== 'hidden') {
+      nameIndex.add(side === 'below' ? below : above);
+      nameTier0.push(it.tier === 0);
+    }
   }
   return result;
 }

@@ -1,6 +1,7 @@
 // グラフのペインに出す文言を決める純関数（graph.md §2・§6・§7）。
 // matchMedia などの画面の状態は読まず、引数だけで決める（テストしやすくするため）
 import type { Network, NetworkNode } from '@scb/shared';
+import type { GraphView } from './view-layout';
 
 /** 中心の人。名前は network の応答より先に分かっている（自分、または詳細で中心にした人） */
 export type Center = { id: string; name: string };
@@ -52,6 +53,8 @@ export function canvasLabel(
   groupCount = 0,
   withMatch = false,
   layout: PaneLayout = 'pc',
+  /** 図の表示。ネットワーク表示の時だけ先頭の文を替える（graph.md §11.5） */
+  view: GraphView = 'concentric',
 ): string {
   const who = center.id === selfId ? `あなた（${center.name}）` : `${center.name}さん`;
   // 一覧は PC では左・スマホでは図の上にあり、PC では左をたたむこともあるので、向きの言葉を使わず、
@@ -63,7 +66,11 @@ export function canvasLabel(
   // 探した結果がある時だけ候補の見せ方を足す（数は凡例と一覧で読める。graph.md §9.6）
   const matchNote = withMatch ? '探した候補は黄色の輪で示しています。' : '';
   const where = layout === 'pc' ? 'この図より前の「探す・一覧」' : '下のタブの「探す・一覧」';
-  return `つながりの図。中心は${who}。${shown}は、${where}にある「${summary}」からも選べます。${matchNote}`;
+  const head =
+    view === 'network'
+      ? 'つながりの図（ネットワーク表示。似ている度の高い人ほど近くに置いています）。'
+      : 'つながりの図。';
+  return `${head}中心は${who}。${shown}は、${where}にある「${summary}」からも選べます。${matchNote}`;
 }
 
 /**
@@ -127,6 +134,28 @@ export function selectionLine(
   return `${who}を選んでいます`;
 }
 
+/** 凡例の項目。altText は今の表示でない方の文（表示で替わる項目だけ。同じ升に重ねて置き、読み上げから外す。graph.md §11.3） */
+export type LegendItem = { key: string; text: string; altText?: string };
+
+/** 表示で替わる凡例の文（graph.md §11.3 の表） */
+const VIEW_LEGEND = {
+  ring: {
+    concentric: '輪: 中心の人に近い順に 1次・2次・3次（1次＝直接のつながり）',
+    network: '近さ: 似ている度の高い人ほど近く・色: 濃い順に1次〜3次',
+  },
+  // 3周目の内側のメンバーの近くに置くので「置き場所は近さを表しません」は合わない（graph-style.md §14.6。FB2-7）
+  'group-note': {
+    concentric: '四角は輪には数えません（メンバーの近くに置きます）',
+    network: '四角も、似ている人やメンバーの近くに置きます',
+  },
+} as const;
+
+/** 表示で替わる項目の今の文ともう一方の文 */
+function viewItem(key: keyof typeof VIEW_LEGEND, view: GraphView): LegendItem {
+  const texts = VIEW_LEGEND[key];
+  return { key, text: texts[view], altText: texts[view === 'network' ? 'concentric' : 'network'] };
+}
+
 /**
  * 凡例の項目（graph.md §2.5）。「あなた」の2つの項目は network が成功した時だけ出し分ける。
  * ピアグループの2項目は、成功した図に groups が1つ以上ある時だけ足す（groupCount。並びは §2.5 のとおり）。
@@ -142,21 +171,19 @@ export function legendItems(
   connectionCount = 0,
   /** 探した候補の項目の文（matchLegendText。探した結果が無い時は null。graph.md §9.6） */
   matchText: string | null = null,
-): { key: string; text: string }[] {
+  /** 図の表示（最初の項目とピアグループの補足の文が替わる。graph.md §11.3） */
+  view: GraphView = 'concentric',
+): LegendItem[] {
   const shown = phase === 'ok' || phase === 'refreshing';
   const withGroups = shown && groupCount > 0;
-  const items = [
-    { key: 'ring', text: '輪: 中心の人に近い順に 1次・2次・3次（1次＝直接のつながり）' },
+  const items: LegendItem[] = [
+    viewItem('ring', view),
     // 多さに接続も数え、四角も多さで描くので「円・四角の」とする（graph.md §8.1。ユーザー決定 2026-10-28）
     { key: 'size', text: '円・四角の大きさ: つながりの多さ' },
   ];
   if (withGroups) {
     // 補足は PC・スマホとも項目として出し、PC では CSS で隠す（PC は一覧に同じ説明がある。graph.md §2.5）
-    items.push(
-      { key: 'group', text: '四角: ピアグループ' },
-      // 3周目の内側のメンバーの近くに置くので「置き場所は近さを表しません」は合わない（graph-style.md §14.6。FB2-7）
-      { key: 'group-note', text: '四角は輪には数えません（メンバーの近くに置きます）' },
-    );
+    items.push({ key: 'group', text: '四角: ピアグループ' }, viewItem('group-note', view));
   }
   items.push({ key: 'edge', text: '線の太さ: 似ている度の高さ' });
   const centerIsSelf = centerId === selfId;
