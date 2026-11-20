@@ -10,7 +10,9 @@
 // LabelItem に z?: number を足す（無い時は「手前に描かれる点」に数えない。段0 の点は z によらず数える）。
 //
 // このファイルで確かめること:
-//   (17) placeLabels の決めた入力（§13.8 (17) の (a)〜(g)）。(b)・(d) の z の小さい形・(f) の段0 の点・(g) は直す前の決まりで落ちる
+//   (17) placeLabels の決めた入力（§13.8 (17) の (a)〜(i)）。(b)・(d) の z の小さい形・(f) の段0 の点・(g)・(i) は直す前の決まりで落ちる
+//        z の大きい点は、点の箱でなく描いた形（本体。候補は黄色の帯の片側 7 を足す）と名前の箱（間なし）が 0 より大きく
+//        重なる時に「手前」と数える（2026-11-20 の決め直し。§18.6.1。(h)(i) で確かめる）。段0 の点は点の箱のまま
 //   (2) シードを写した応答（db:seed の固定の id）のネットワーク表示で、選択なし＋51 通りの選択 × キャンバス 12（見込み 7・実測 5）
 //       × 拡大率（最初の表示・2）: 中心の名前の箱に、中心より z の大きい点（選んでいる点を除く）の本体が 2px を超えて重ならない
 //   (3) 同心円でも同じ組で (2) が成り立ち、中心の名前の側が直す前の決まり（写しの legacyMustShow）と同じ
@@ -70,6 +72,14 @@ describe('(17) 段1・2（自分・中心）の名前の側（graph-style.md §1
     const it: ZItem = { id, x: 0, y: id === 'dn' ? 40 : -40, size: 24, label: id, tier, order: 9, halo: false };
     if (z !== null) it.z = z;
     return it;
+  }
+  /**
+   * (h)(i) の上の点（2026-11-20 の決め直し。§13.8 (17) の (h)(i)）: (0, y)・大きさ 24。y −50 では描いた形は y −62〜−38 で、
+   * c の上の名前の箱（y −36〜−16）にかからず、点の箱（一辺 36 → y −68〜−32）と間にだけかかる。候補（halo）なら描いた形は
+   * 片側 7 を足した一辺 38（y −69〜−31）で上の名前にかかる。y −48 は描いた形の縁（y −36）が名前の箱の縁にちょうど接する（重なり 0）
+   */
+  function upAt(y: number, z: number, halo = false): ZItem {
+    return { id: 'up', x: 0, y, size: 24, label: 'up', tier: halo ? 3 : 4, order: 9, halo, z };
   }
   function selected(form: 'nameBelow' | 'dotBelow', z: number | null = 1000): ZItem {
     const it: ZItem =
@@ -134,6 +144,28 @@ describe('(17) 段1・2（自分・中心）の名前の側（graph-style.md §1
       expect(place([center(tier, null), dot('dn', null, 6), dot('up', null, 6)], 1).get('c')).toBe('below');
     });
 
+    it(`S6-C1-要修正1: (17h) ${who} — 下が段0 の名前に、上が z の大きい点の点の箱と間にだけかかり描いた形にかからない → above`, () => {
+      const items = [center(tier), selected('nameBelow'), upAt(-50, 1600)];
+      const res = place(items, 1);
+      expect(res.get('s'), '前提: 段0 の名前は下').toBe('below');
+      expect(res.get('c')).toBe('above');
+    });
+
+    it(`S6-C1-要修正1: (17h) ${who} — 描いた形の縁が上の名前の箱にちょうど接する（重なり 0）のは、かからないと数える → above`, () => {
+      expect(place([center(tier), selected('nameBelow'), upAt(-48, 1600)], 1).get('c')).toBe('above');
+    });
+
+    it(`S6-C1-要修正1: (17i) ${who} — (h) と同じ配置で、上の点が候補（halo）で黄色の帯（片側 7）に上がかかる → below`, () => {
+      const items = [center(tier), selected('nameBelow'), upAt(-50, 1600, true)];
+      const res = place(items, 1);
+      expect(res.get('s'), '前提: 段0 の名前は下').toBe('below');
+      expect(res.get('c')).toBe('below');
+    });
+
+    it(`S6-C1-要修正1: (17i) ${who} — 候補でも z が中心より小さければ手前と数えない → above`, () => {
+      expect(place([center(tier), selected('nameBelow'), upAt(-50, 1400, true)], 1).get('c')).toBe('above');
+    });
+
     it(`S6-C1-要修正1: (17) ${who} — 写し（placeLabelsByScan）も同じ結果（直した決まりの写しの確かめ）`, () => {
       const cases: ZItem[][] = [
         [center(tier), dot('dn', 500, 6), dot('up', 1600)],
@@ -143,8 +175,12 @@ describe('(17) 段1・2（自分・中心）の名前の側（graph-style.md §1
         [center(tier), selected('dotBelow'), dot('up', 1600)],
         [center(tier), selected('dotBelow', 100), dot('up', 1400)],
         [center(tier, null), selected('dotBelow', null), dot('up', null)],
+        [center(tier), selected('nameBelow'), upAt(-50, 1600)],
+        [center(tier), selected('nameBelow'), upAt(-48, 1600)],
+        [center(tier), selected('nameBelow'), upAt(-50, 1600, true)],
+        [center(tier), selected('nameBelow'), upAt(-50, 1400, true)],
       ];
-      const want = ['below', 'below', 'above', 'above', 'below', 'above', 'above'];
+      const want = ['below', 'below', 'above', 'above', 'below', 'above', 'above', 'above', 'above', 'below', 'above'];
       expect(cases.map((c) => placeLabelsByScan(c, 1).get('c'))).toEqual(want);
     });
   }
@@ -175,6 +211,22 @@ describe('(17) 段1・2（自分・中心）の名前の側（graph-style.md §1
   it('S6-C1-要修正1: (17g) 段2 — 下が先に置いた段1（自分）の名前に、上が z の大きい点にかかる → below', () => {
     const res = place([center(2, Z_C, '中心の人'), self(), dot('up', 1600)], 1);
     expect(res.get('c')).toBe('below');
+  });
+
+  it('S6-C1-要修正1: (17) 前提: 上の点の描いた形と上の名前の箱の重なり（(a)(b)(d)(g) は 0 より大きい、(h) は 0 以下、(i) は 0 より大きい）', () => {
+    // 描いた形（人は円の直径の正方形、候補は片側 matchHalo を足す）と名前の箱（§13.3。間なし）の縦の重なり（グラフの座標）
+    const bodyOverlap = (c: ZItem, up: ZItem): number => {
+      const box = labelBoxOf(c, 'above', 1);
+      const half = up.size / 2 + (up.halo ? GRAPH_TOKENS.matchHalo : 0);
+      const w = Math.min(box.x + box.w / 2, up.x + half) - Math.max(box.x - box.w / 2, up.x - half);
+      const h = Math.min(box.y + box.h / 2, up.y + half) - Math.max(box.y - box.h / 2, up.y - half);
+      return Math.min(w, h);
+    };
+    expect(bodyOverlap(center(1), dot('up', 1600)), '(a)(b)(d)').toBeGreaterThan(0);
+    expect(bodyOverlap(center(2, Z_C, '中心の人'), dot('up', 1600)), '(g)').toBeGreaterThan(0);
+    expect(bodyOverlap(center(1), upAt(-50, 1600)), '(h)').toBeLessThan(0);
+    expect(bodyOverlap(center(1), upAt(-48, 1600)), '(h) 接する').toBe(0);
+    expect(bodyOverlap(center(1), upAt(-50, 1600, true)), '(i)').toBeGreaterThan(0);
   });
 
   it('S6-C1-要修正1: (17) 段3〜7 と段0 の側は z を足しても変わらない（z は段1・2 の側だけに使う）', () => {
@@ -238,8 +290,10 @@ function frontBodiesOnCenterName(items: readonly ZItem[], side: 'below' | 'above
   for (const it of items) {
     if (it.id === c.id || it.tier === 0) continue;
     if (it.z === undefined || c.z === undefined || !(it.z > c.z)) continue;
-    const w = Math.min(box.x + box.w / 2, it.x + it.size / 2) - Math.max(box.x - box.w / 2, it.x - it.size / 2);
-    const h = Math.min(box.y + box.h / 2, it.y + it.size / 2) - Math.max(box.y - box.h / 2, it.y - it.size / 2);
+    // 候補（halo）は黄色の帯の分として片側 matchHalo を本体に足す（§18.6.1。帯は点と同じ z で描かれ不透明）
+    const half = it.size / 2 + (it.halo ? GRAPH_TOKENS.matchHalo : 0);
+    const w = Math.min(box.x + box.w / 2, it.x + half) - Math.max(box.x - box.w / 2, it.x - half);
+    const h = Math.min(box.y + box.h / 2, it.y + half) - Math.max(box.y - box.h / 2, it.y - half);
     if (w * zoom > TOLERANCE_PX && h * zoom > TOLERANCE_PX) hits.push({ id: it.id, w: w * zoom, h: h * zoom });
   }
   return hits;

@@ -6,6 +6,8 @@
 //   上下とも点・名前にかかる時は「名前より手前に描かれる物（段0 の点と名前・先に置いた段0〜1 の名前・z が自分より大きい点）」と
 //   重ならない方（下 → 上）、それも無ければ下。直す前の決まり（段0 の名前と重ならない方）は opts.legacyMustShow で残す
 //   （同心円で中心の名前の側が直す前と同じことを比べるため。center-label.test.ts の (3)）
+//   z の大きい点は、点の箱でなく描いた形（本体。候補は黄色の帯を含む）を名前の箱（間なし）と比べる。段0 の点は点の箱のまま
+//   （2026-11-20 の決め直し。graph-style.md §18.6.1・§13.8 (17) の (h)(i)）
 import type { Box } from '../graph/box-index';
 import type { LabelItem, LabelSide } from '../graph/label-place';
 import { labelWidth } from '../graph/label-width';
@@ -31,6 +33,12 @@ function dotBoxRef(item: Pick<LabelItem, 'x' | 'y' | 'size' | 'halo'>): Box {
   return { x: item.x, y: item.y, w: side, h: side };
 }
 
+/** 点の描いた形（本体。人は円の直径・グループは四角の一辺の正方形。候補は黄色の帯の分として片側 matchHalo を足す） */
+function bodyBoxRef(item: Pick<LabelItem, 'x' | 'y' | 'size' | 'halo'>): Box {
+  const side = item.size + (item.halo ? GRAPH_TOKENS.matchHalo * 2 : 0);
+  return { x: item.x, y: item.y, w: side, h: side };
+}
+
 function compareRef(a: LabelItem, b: LabelItem): number {
   if (a.tier !== b.tier) return a.tier - b.tier;
   if (a.order !== b.order) return a.order - b.order;
@@ -48,6 +56,7 @@ export function placeLabelsByScan(
   const dots = sorted.map((it) => ({
     id: it.id,
     box: dotBoxRef(it),
+    body: bodyBoxRef(it),
     inner: it.inner === true,
     outer: it.tier >= 6,
     tier0: it.tier === 0,
@@ -92,13 +101,19 @@ export function placeLabelsByScan(
       else if (it.tier <= 2) {
         // 名前より手前に描かれる物: 段0 の点、先に置いた名前（段1・2 を置く時は段0〜1 の名前だけ）、z が自分より大きい点
         const z = it.z;
+        // 段0 の点は点の箱（size + 12）と間で比べ、z の大きい点は描いた形（本体。候補は黄色の帯の片側 matchHalo を足す）と
+        // 名前の箱（間なし）が 0 より大きく重なるかで比べる（graph-style.md §18.6.1。2026-11-20 の決め直し）
         const front = (box: Box) =>
           hitsName(box, false) ||
+          dots.some((d) => d.id !== it.id && d.tier0 && overlapsRef(box, d.box, clearance)) ||
           dots.some(
             (d) =>
               d.id !== it.id &&
-              (d.tier0 || (z !== undefined && d.z !== undefined && d.z > z)) &&
-              overlapsRef(box, d.box, clearance),
+              !d.tier0 &&
+              z !== undefined &&
+              d.z !== undefined &&
+              d.z > z &&
+              overlapsRef(box, d.body, 0),
           );
         side = !front(below) ? 'below' : !front(above) ? 'above' : 'below';
       } else side = 'hidden';
