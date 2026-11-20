@@ -2,12 +2,19 @@
 // T6-2 で本番の placeLabels（graph/label-place.ts）の重なりの比べ方を全件の走査から BoxIndex（graph/box-index.ts）へ替える。
 // 替えた後も結果が全件の走査と同じであることを確かめるため、替える前（Sprint 5 の終わり）の placeLabels の手順をここに写して残す。
 // 決まり（§13.4 の段・側・外側の点・拡大率 0.5 未満は段0 だけ）を変える時は、この写しも同じ変更で直す（T6-2 の比べる元）
+// Sprint 6 C1 の動作確認の要修正1（graph-style.md §13.4 の段1 の行・§18.6.1・§13.8 (17)）で、段1・2 の側の決め方を直した:
+//   上下とも点・名前にかかる時は「名前より手前に描かれる物（段0 の点と名前・先に置いた段0〜1 の名前・z が自分より大きい点）」と
+//   重ならない方（下 → 上）、それも無ければ下。直す前の決まり（段0 の名前と重ならない方）は opts.legacyMustShow で残す
+//   （同心円で中心の名前の側が直す前と同じことを比べるため。center-label.test.ts の (3)）
 import type { Box } from '../graph/box-index';
 import type { LabelItem, LabelSide } from '../graph/label-place';
 import { labelWidth } from '../graph/label-width';
 import { GRAPH_TOKENS } from '../graph/tokens';
 
 const LABEL_BOX_H = 20;
+
+/** 描く順 z（graph-style.md §13.5 の LabelItem の z）を持てる入力。z が無い時は「手前に描かれる点」に数えない */
+export type RefLabelItem = LabelItem & { z?: number };
 const SELECTED_RING = 12;
 
 function overlapsRef(a: Box, b: Box, clearance: number): boolean {
@@ -31,10 +38,21 @@ function compareRef(a: LabelItem, b: LabelItem): number {
 }
 
 /** 全件の走査の名前の間引き（Sprint 5 の終わりの placeLabels と同じ手順） */
-export function placeLabelsByScan(items: readonly LabelItem[], zoom: number): Map<string, LabelSide> {
+export function placeLabelsByScan(
+  items: readonly RefLabelItem[],
+  zoom: number,
+  opts: { legacyMustShow?: boolean } = {},
+): Map<string, LabelSide> {
   const clearance = GRAPH_TOKENS.labelClearance / zoom;
   const sorted = [...items].sort(compareRef);
-  const dots = sorted.map((it) => ({ id: it.id, box: dotBoxRef(it), inner: it.inner === true, outer: it.tier >= 6 }));
+  const dots = sorted.map((it) => ({
+    id: it.id,
+    box: dotBoxRef(it),
+    inner: it.inner === true,
+    outer: it.tier >= 6,
+    tier0: it.tier === 0,
+    z: it.z,
+  }));
   const placed: { box: Box; tier0: boolean }[] = [];
   const result = new Map<string, LabelSide>();
   const smallZoom = zoom < GRAPH_TOKENS.labelMainMinZoom;
@@ -69,8 +87,21 @@ export function placeLabelsByScan(items: readonly LabelItem[], zoom: number): Ma
       const free = (box: Box) => !hitsDot(it.id, box, 'all') && !hitsName(box, false);
       if (free(below)) side = 'below';
       else if (free(above)) side = 'above';
-      else if (it.tier <= 2) side = !hitsName(below, true) ? 'below' : !hitsName(above, true) ? 'above' : 'below';
-      else side = 'hidden';
+      else if (it.tier <= 2 && opts.legacyMustShow === true)
+        side = !hitsName(below, true) ? 'below' : !hitsName(above, true) ? 'above' : 'below';
+      else if (it.tier <= 2) {
+        // 名前より手前に描かれる物: 段0 の点、先に置いた名前（段1・2 を置く時は段0〜1 の名前だけ）、z が自分より大きい点
+        const z = it.z;
+        const front = (box: Box) =>
+          hitsName(box, false) ||
+          dots.some(
+            (d) =>
+              d.id !== it.id &&
+              (d.tier0 || (z !== undefined && d.z !== undefined && d.z > z)) &&
+              overlapsRef(box, d.box, clearance),
+          );
+        side = !front(below) ? 'below' : !front(above) ? 'above' : 'below';
+      } else side = 'hidden';
     }
     result.set(it.id, side);
     const dot = dots[i];
