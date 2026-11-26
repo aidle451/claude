@@ -9,3 +9,6 @@ coverage/
 playwright-report/
 test-results/
 .playwright-mcp/
+
+# 生成された E2E の報告（Playwright の HTML）はコミットしない
+docs/sprints/reports/*.html
