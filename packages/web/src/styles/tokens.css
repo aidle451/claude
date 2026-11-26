@@ -58,6 +58,8 @@
  *       ネットワーク表示の値は手での見積もりで、テスト設計の前に developer の計算（graph-style.md §18.10）で確かめてから確定する。
  *       2026-11-20 に計算の結果で確定した: 力の配置の値は今のまま、--graph-net-separate-passes を 100 → 200
  *       （ほかに graph-style.md §18.2 の手順 6 の比べ方の誤差の許しと、グループを四角の対角線で数えることを決めた。トークンは11個のまま）
+ *       Sprint 6 サイクル2（T6-4-03）で、重ねる帯の実装の後どこからも使われなくなった --legend-toggle-clearance を消した
+ *       （状態の文は帯の流れで「図の見方」・切り替えの行の下に回る。graph.md §11.2・mobile.md §4.2）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -282,12 +284,6 @@
                                        320px でタブ1つ 80px − 8 = 72px に「探す・一覧」（14px で約 70px）が1行で入る（mobile.md §3.4） */
   --legend-overlay-max-width: 320px; /* Sprint 5 で追加: スマホの「図の見方」を開いた時のカードの最大の幅（図の上に重ねる） */
   --legend-overlay-max-height: 60%; /* Sprint 5 で追加: 上のカードの最大の高さ（キャンバスの高さに対して。超える分は中で送る） */
-  --legend-toggle-clearance: calc(var(--space-2) + var(--tap-min) + var(--space-2));
-                                    /* Sprint 5 サイクル1 のコードレビュー 要修正1 で追加（60px）: スマホで図の状態の文（.graph-state。
-                                       読み込み中・エラー・空）の上の内側。左上の「図の見方」（上 8 + 高さ 44）の下に間 8 を空けて始める（mobile.md §4.2・§11）。
-                                       Sprint 6 で、図の見方・「図の表示」の切り替え・状態の文を1つの重ねる帯（.graph-overlay）に並べ、
-                                       状態の文は切り替えの行の後に流れで並ぶ形にした（graph.md §11.2）。そのため、この値は .graph-state で
-                                       使わなくなる。developer が CSS とそのテスト（layout-css-s5-legend.test.ts）を直した後に、ui-designer が消す */
   /* Sprint 1 で追加 */
   --login-max-width: 640px;         /* PC のログインのカードの最大幅 */
   --graph-min-height: 320px;        /* グラフのキャンバスの最小の高さ（PC・スマホの縦向き・横向きとも）。
