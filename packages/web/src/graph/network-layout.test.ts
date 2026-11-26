@@ -422,6 +422,20 @@ describe('有限・最小の間隔・全体の大きさ（graph-style.md §18.2 
     expect(p.size).toBe(200);
     for (const [id, q] of p) expect(Number.isFinite(q.x) && Number.isFinite(q.y), id).toBe(true);
   });
+
+  // サイクル2（総合レビュー C1 の提案。コードレビュー C1 提案3 の守りの回帰。sprint-6-C1-dev-fix.md §2）:
+  // 多さ（degree）が数でない人が1人いても、点の大きさの計算を通じて全点の位置が NaN に広がらない（collectPoints の守り）
+  it('S2-3: シードを写した応答で1人（1次の 鈴木 一郎）の degree を NaN にしても、すべての点の x・y が有限（S2-3-10 の有限の守り）', () => {
+    const net = copyOf(SEED_NETWORK);
+    const target = net.nodes.find((n) => n.name === '鈴木 一郎');
+    expect(target, 'シードを写した応答に 鈴木 一郎 がいる').toBeDefined();
+    // JSON の写しでは NaN が null になるので、写した後に入れる
+    target!.degree = Number.NaN;
+    const p = networkPositions(net);
+    expect(p.size).toBe(net.nodes.length + net.groups.length);
+    const broken = [...p].filter(([, q]) => !(Number.isFinite(q.x) && Number.isFinite(q.y))).map(([id]) => id);
+    expect(broken, '位置が有限でない点').toEqual([]);
+  });
 });
 
 describe('ほどく部分の関数（graph-style.md §18.2 の手順 6。S2-3-19）', () => {

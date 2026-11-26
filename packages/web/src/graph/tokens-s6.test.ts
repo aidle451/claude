@@ -142,8 +142,9 @@ describe('ほかから名前の出てこないトークン（tokens.css の冒�
     expect(declared().has('--graph-label-sub-scale')).toBe(false);
   });
 
-  it('T6-4: tokens.css の CSS 変数のうち、packages/web/src のほかのファイルに名前が出てこないものは、残す理由をコメントに書いた3つ（--duration-fast・--duration-base・--easing）と、サイクル2 で消す --legend-toggle-clearance だけ（T6-4-03）', () => {
-    const allowed = ['--duration-fast', '--duration-base', '--easing', '--legend-toggle-clearance'];
+  // サイクル2（総合レビュー C1 の直すべき点 #4・#6）: --legend-toggle-clearance は ui-designer が tokens.css から消したので、許す一覧から外した
+  it('T6-4: tokens.css の CSS 変数のうち、packages/web/src のほかのファイルに名前が出てこないものは、残す理由をコメントに書いた3つ（--duration-fast・--duration-base・--easing）だけ（T6-4-03）', () => {
+    const allowed = ['--duration-fast', '--duration-base', '--easing'];
     const vars = declared();
     // tokens.css の中で、ほかの変数の値（var(--x)）から使われているものは使われているとみなす
     const usedInside = new Set([...TOKENS_CSS.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!));
@@ -153,5 +154,17 @@ describe('ほかから名前の出てこないトークン（tokens.css の冒�
     expect(unused.filter((name) => !allowed.includes(name))).toEqual([]);
     // 残す3つは消していない（動きを減らす設定で止まる約束のため）
     for (const keep of ['--duration-fast', '--duration-base', '--easing']) expect(vars.has(keep), keep).toBe(true);
+  });
+
+  // 上の「ほかから名前の出てこないトークン」のテストだけでは、このトークンが tokens.css に残っても落ちない
+  // （layout-css-s5-legend.test.ts のテストの名前の文字列に「--名前」が出てくるので、使われていると数えられるため）。そこで別に確かめる。
+  // テストのファイルは「使っていないこと」を確かめるために名前を書くので数えない
+  it('T6-4: Sprint 5 の状態の文の上の内側のトークン（legend-toggle-clearance）は tokens.css に変数として無く、packages/web/src のテスト以外のファイルの注釈の外にも出てこない（帯の流れで並べる。graph.md §11.2。T6-4-03）', () => {
+    const name = '--legend-toggle-clearance';
+    expect(declared().has(name), `${name} が tokens.css に変数として残っている`).toBe(false);
+    expect(
+      usedInCode(name).filter((path) => !/\.test\.tsx?$/.test(path)),
+      `${name} を注釈の外で使っているファイル`,
+    ).toEqual([]);
   });
 });

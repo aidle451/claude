@@ -30,6 +30,21 @@ const CANVASES: [string, number, number][] = [
   ['スマホ 390×549', 390, 549],
 ];
 
+/**
+ * 動作確認 C1 の実測のキャンバス（Linux の Chromium の e2e のコンテナ。sprint-6-C1-check.md S2-3-95・graph-style.md §18.11）。
+ * サイクル2（総合レビュー C1 の提案）で名前どうしの重なり（S2-3-17 (3)・S2-3-88）にだけ足す。期待は見込みのキャンバスと同じ。
+ * 入れ方は center-label.test.ts の (2)(3) と同じ（名前に「実測」を付ける）。(1) の記録・(4)・T6-2 は見込みの7つのまま
+ */
+const MEASURED: [string, number, number][] = [
+  ['実測 PC 1280 開 552×462', 552, 462],
+  ['実測 PC 1280 たたむ 828×488', 828, 488],
+  ['実測 PC 1024 開 398×355', 398, 355],
+  ['実測 スマホ 375×513', 375, 513],
+  ['実測 スマホ 390×545', 390, 545],
+];
+/** 名前どうしの重なりを見るキャンバス（見込み 7・実測 5） */
+const OVERLAP_CANVASES: [string, number, number][] = [...CANVASES, ...MEASURED];
+
 /** 切り替えの箱（graph.md §11.2）: キャンバスの右上、上・右から --space-2、見込みの大きさ 176×44（画面の px） */
 const SWITCH_W = 176;
 const SWITCH_H = 44;
@@ -185,7 +200,7 @@ describe('ネットワーク表示の名前（範囲の線引き 10。1次の名
     for (const r of records) expect(r).toMatch(/1次 \d+\/7/);
   });
 
-  for (const [label, w, h] of CANVASES) {
+  for (const [label, w, h] of OVERLAP_CANVASES) {
     it(`S2-3: ${label} の最初の表示で、出ている名前の箱どうしが重ならない（段0〜2 どうしを除く）。名前の出ていない 1次の人はそれぞれ、下・上のどちらに置いても先に置いた名前か、かけてはいけない点の箱と重なる（隠れる理由がある）（S2-3-17 (3)）`, () => {
       const { fit, items, res, hiddenHop1 } = initial(w, h);
       expect(overlapsOf(placedPoints(items, res), fit.zoom, { dots: false })).toEqual([]);
@@ -293,7 +308,7 @@ describe('名前の重なりの検算をネットワーク表示の位置で（S
     matchOrder: CANDIDATES,
   };
 
-  for (const [label, w, h] of CANVASES) {
+  for (const [label, w, h] of OVERLAP_CANVASES) {
     it(`S2-3: ${label}・最初の表示・1.5・2・3 で、選択なし・候補なしの時も、自分・候補5人・選んでいる人がいる時も、出ている名前の箱どうしが重ならない（段0〜2 どうしを除く）。選択なし・候補なしでは、2・3 で出ている名前の数が最初の表示より減らない（S2-3-88${w === 552 && h === 436 ? '・T6-3-03' : ''}）`, () => {
       const fit = fitToCanvas(layoutOf(SEED_NETWORK), w, h);
       const counts = new Map<number, number>();
