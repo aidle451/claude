@@ -4,6 +4,7 @@
 - 対象: Sprint 0 で最初の5テーブルを作成した。Sprint 2 で2テーブルの名前を変え、5テーブルを足す（§3.1）。Sprint 3 で接続・接続の申請・賛否の4テーブルを足し、お知らせの表の列とピアグループの名前の一意を見直す（§2.11〜§2.16・§3.3。ADR 0010）
 - Sprint 4（相手を探す。ADR 0011）: 表・列・制約・インデックスの変更は無く、マイグレーションも足さない（§2.17・§3.4）。探す読み方（§2.17）とシードのデモの条件（§4.3）だけを足す
 - Sprint 5（スマホ対応・E2E）: 表・列・制約・インデックスの変更は無く、マイグレーションも足さない（§3.5）。E2E がシードをどう使うか（§4.6。ADR 0012）だけを足す
+- Sprint 6（ネットワーク表示。ADR 0013）: 表・列・制約・インデックスの変更は無く、マイグレーションも足さない（§3.6）。画面がインターフェースの同じ・違うを「種別と名前の組」で決めるので、§2.2 の `interfaces_category_name_unique` を外さないことだけを書き足す
 - 物理モデルである。API の応答形（論理モデル）は `spec/openapi.yaml` が正本で、列名・型をそのまま API に出さない
 - Drizzle のスキーマ定義（`packages/api/src/db/schema.ts`）はこの文書に合わせる。食い違ったらこの文書を正とし、変える場合は ADR を残す
 - 実装計画 `docs/superpowers/plans/2026-10-24-sprint0-kiban.md` は Sprint 0 時点の記録で、以後は更新しない（§4 の冒頭と同じ）
@@ -79,6 +80,7 @@
 - 制約（名前は Sprint 2 で改名後のもの）: `interfaces_category_check`: `CHECK (category IN ('thought','skill','activity'))`、`interfaces_category_name_unique`: `UNIQUE (category, name)`、`interfaces_name_not_empty`: `CHECK (name <> '')`
 - インデックス: UNIQUE 制約のインデックスで足りる
 - ピアもピアグループも、この同じ表のインターフェースを持つ（似ている度をピアどうし・ピアとピアグループで同じ集合の上で計算するため。ADR 0009）
+- Sprint 6（ADR 0013）: 図の応答（`NetworkNode.interfaces`・`NetworkGroup.interfaces`）は id を返さず種別と名前だけを返し、画面はネットワーク表示の似ている度を「種別と名前の組」で計算する（network.md §13.2）。そのため `interfaces_category_name_unique` は外さない。外す・名前の変更を許すなどの時は、先に ADR 0013 を見直す（図の応答に id を足すなど）
 
 ### 2.3 peer_interfaces（ピアのインターフェース。Sprint 1 までの `peer_tags`）
 | 列 | 型 | NULL | 既定値 | 説明 |
@@ -468,6 +470,10 @@
 ### 3.5 Sprint 5 のマイグレーション（無し）
 - Sprint 5（スマホ対応・E2E・FB4-1・T5-1〜T5-3）は画面と E2E の作業で、API（`spec/openapi.yaml` 0.5.0 のまま）も表・列・制約・インデックスも変えない。新しいマイグレーションを作らず、`schema.ts` も変えない。確かめ方は §3.4 と同じ
 - E2E は開発 DB `scb` にシードを入れ直して使う（§4.6。ADR 0012）。表は足さない
+
+### 3.6 Sprint 6 のマイグレーション（無し）
+- Sprint 6（ネットワーク表示・T6-1〜T6-4）は画面の作業で、API の応答の形（`spec/openapi.yaml` は 0.5.1 で説明だけを足した）も表・列・制約・インデックスも変えない。新しいマイグレーションを作らず、`schema.ts` も変えない。確かめ方は §3.4 と同じ
+- シードも変えない。ネットワーク表示のまとまりは、今のシードの「同じサブネットの中でインターフェースが重なりやすい」分布（§4.2）で見える見込み（受入条件 S2-3-41・S2-3-60）
 
 ## 4. ダミーデータ方針（シード）
 `docker compose up -d --build --wait` で api が healthy（マイグレーション完了）になった後、`docker compose exec api npm run db:seed`（`tsx src/db/seed-cli.ts`）で開発 DB `scb` に投入する。固定値の正本は `seed-catalog.ts` とこの節（§4）で、両者を一致させる。実装計画 Task 5 は Sprint 0 時点の記録であり、以後は更新しない。

@@ -750,7 +750,10 @@ export interface components {
          */
         InterfaceCategory: "thought" | "skill" | "activity";
         /**
-         * @description インターフェース（つながるもとになる社会関係資本。思い・技術・活動）。ピアもピアグループも持つ
+         * @description インターフェース（つながるもとになる社会関係資本。思い・技術・活動）。ピアもピアグループも持つ。
+         *     種別（`category`）と名前（`name`）の組で1つのインターフェースが決まる（同じ組のインターフェースは2つ無い）。
+         *     そのため、id を持たない一覧（`NetworkNode.interfaces`・`NetworkGroup.interfaces`）どうしも、この組で比べれば id の集合として比べたのと同じになる
+         *     （画面のネットワーク表示の似ている度。ADR 0013・`docs/design/network.md` §13.2）。名前だけで比べてはいけない（種別の違う同じ名前は別のもの）
          * @example {
          *       "category": "skill",
          *       "name": "データ分析"
@@ -1098,6 +1101,8 @@ export interface components {
          *     memberships は groups のグループと nodes のピアの所属すべて（範囲外のメンバーへの線は含めない）、
          *     groupConnections は nodes のピアとピアグループの接続すべて、groupGroupConnections は両端がともに groups にあるピアグループどうしの接続すべて
          *     （ピアグループどうしの接続をたどって groups を増やすことはしない）。並び順は `docs/design/network.md` §6・§10・§11
+         *     画面は同心円とネットワーク表示（Sprint 6）の両方を、この同じ応答から描く。ネットワーク表示の配置に使う点どうしの似ている度は、
+         *     画面が `nodes[].interfaces`・`groups[].interfaces` から計算する（`docs/design/network.md` §13。ADR 0013）。表示を切り替えても、この API は呼び直さない
          * @example {
          *       "center": "3b1f6c2e-8a4d-4e7b-9f10-5c2d7e8a9b01",
          *       "depth": 1,

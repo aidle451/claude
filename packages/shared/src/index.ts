@@ -186,3 +186,5 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = {
 export function apiError(code: ErrorCode): ApiError {
   return { code, message: ERROR_MESSAGES[code] };
 }
+
+export { interfaceKeys, interfaceSimilarity, similarity } from './similarity';

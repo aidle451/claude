@@ -522,6 +522,9 @@ const INPUT1 = ['5つ', '4つ', '6つ', '実シード'];
 
 const CANVASES: { label: string; w: number; h: number; kind: 'pc-wide' | 'narrow' | 'small' }[] = [
   { label: 'PC 1280 左を開く 552×450', w: 552, h: 450, kind: 'pc-wide' },
+  // Sprint 6（T6-3-02。graph.md §11.4）: 凡例の折り返しで縮んだ PC 1280 開（条件なしで探した後）。552×450 と同じ条件
+  // （w が 552 の枝: 段1〜段3 が全部で段1 が半分以上、段6 が無い、段1 のグループの名前が最初の表示で隠れない）
+  { label: 'PC 1280 左を開く・凡例が折り返した 552×436（T6-3-02）', w: 552, h: 436, kind: 'pc-wide' },
   { label: 'PC 1280 左をたたむ 828×471', w: 828, h: 471, kind: 'pc-wide' },
   { label: 'PC 1024 左をたたむ 626×441', w: 626, h: 441, kind: 'pc-wide' },
   { label: 'PC 1024 左を開く 398×370', w: 398, h: 370, kind: 'narrow' },

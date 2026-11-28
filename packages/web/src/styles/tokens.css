@@ -44,6 +44,22 @@
  *       --graph-height-mobile を消した（縦向きのキャンバスは本文の残りの高さ。mobile.md §4.4・§14）
  *       Sprint 5 サイクル1 デザインレビューの修正で、詳細の panel の見せ方の重なり順（--z-tab-panel-over）と
  *       下のタブの左右の内側（--bottom-tab-padding-inline）を追加（mobile.md §3.3・§3.4）
+ *       Sprint 6 サイクル1 デザインで、ネットワーク表示の配置の数の値（--graph-net-*。graph-style.md §18.8）を追加した。
+ *       図の上に重ねる部品を1つの帯に並べる形（graph.md §11.2）にしたので、--legend-toggle-clearance は実装の後に消す
+ *       （値の行のコメント）。T6-4（Sprint 5 S6-3）で、このファイルのほかから名前が出てこないトークンを調べ、
+ *       使い道の無い12個を消した（--color-warning-fg・-bg・-border、--color-interface-thought-accent・
+ *       --color-interface-skill-accent・--color-interface-activity-accent、--space-8、--font-weight-normal、
+ *       --z-header、--z-bottom-tab、--z-panel、--z-toast）。--duration-fast・--duration-base・--easing は使っていないが、
+ *       動きを足す時に動きを減らす設定で止まる約束（下の @media と README「アクセシビリティの原則」）のために残す。
+ *       --graph-label-sub-scale は照合テストの写し（GRAPH_TOKENS.labelSubScale）からしか使われていないので、
+ *       developer が写しと一緒に消す（このファイルだけ先に消すと照合テストが落ちる。graph-style.md §18.8）。Sprint 6 サイクル1 の実装で消した
+ *       Sprint 6 サイクル1 の設計・デザインレビューの修正（要修正6）で、ほどく時の組ごとの間隔に使う
+ *       --graph-net-overflow-max を追加した（graph-style.md §18.2 の手順 6。照合テストの対象。ネットワーク表示の値は11個）。
+ *       ネットワーク表示の値は手での見積もりで、テスト設計の前に developer の計算（graph-style.md §18.10）で確かめてから確定する。
+ *       2026-11-20 に計算の結果で確定した: 力の配置の値は今のまま、--graph-net-separate-passes を 100 → 200
+ *       （ほかに graph-style.md §18.2 の手順 6 の比べ方の誤差の許しと、グループを四角の対角線で数えることを決めた。トークンは11個のまま）
+ *       Sprint 6 サイクル2（T6-4-03）で、重ねる帯の実装の後どこからも使われなくなった --legend-toggle-clearance を消した
+ *       （状態の文は帯の流れで「図の見方」・切り替えの行の下に回る。graph.md §11.2・mobile.md §4.2）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -123,12 +139,8 @@
   --color-success-bg: #f0fdf4;
   --color-success-border: #15803d;
 
-  /* warning は Sprint 1 以降の「注意」用に残す。Sprint 0 の接続状態では使わない（DB不可も API不可も error にそろえる）。
-     -bg はデモモードの背景・検索候補・技術のインターフェースの黄系と近いため、使う時は文言とアイコンで区別する */
-  --color-warning-fg: #b45309;      /* 白に対して 5.0:1、--color-warning-bg に対して 4.8:1 */
-  --color-warning-bg: #fffbeb;
-  --color-warning-border: #b45309;
-
+  /* 注意（warning）の3つは Sprint 6 の T6-4 で消した（Sprint 0 から一度も使わなかった。黄系はデモモード・検索候補・
+     技術のインターフェースと意味が重なる。注意を出す画面ができた時に、文言とアイコンで区別する形で足し直す） */
   --color-error-fg: #b91c1c;        /* 白に対して 6.5:1、--color-error-bg に対して 5.9:1。接続状態の DB不可・API不可・その他のエラー */
   --color-error-bg: #fef2f2;
   --color-error-border: #b91c1c;
@@ -144,18 +156,16 @@
   /* ===== 色: インターフェースの種別（思い=緑系、技術=黄系、活動=紫系） ===== */
   /* Sprint 2 で Sprint 1 までの名前から改名（ADR 0008。値は同じ）。旧い名前は残さず、このファイルに旧い呼び名を書かない
      （受入条件 PG-1-06 の git grep に当たらないように。旧い名前は docs/design/ui/README.md「Sprint 2 で決めたこと」S2-1） */
-  /* -fg は -bg の上の文字（4.5:1 以上）。-accent はグラフや目印の図形用（白に対して 3:1 以上） */
+  /* -fg は -bg の上の文字（4.5:1 以上）。図形用の -accent の3つは Sprint 6 の T6-4 で消した（インターフェースは図に
+     出さないので使い道が無かった。graph-style.md §1。ネットワーク表示でも点の色相は足さない） */
   --color-interface-thought-fg: #166534;  /* 思い。--color-interface-thought-bg に対して 6.5:1、白に対して 7.1:1 */
   --color-interface-thought-bg: #dcfce7;
-  --color-interface-thought-accent: #16a34a; /* 白に対して 3.3:1 */
 
   --color-interface-skill-fg: #854d0e;    /* 技術。--color-interface-skill-bg に対して 6.4:1、白に対して 6.8:1 */
   --color-interface-skill-bg: #fef9c3;
-  --color-interface-skill-accent: #ca8a04; /* 白に対して 2.9:1。図形に使う時は --color-interface-skill-fg の枠を付ける */
 
   --color-interface-activity-fg: #6b21a8; /* 活動。--color-interface-activity-bg に対して 7.4:1、白に対して 8.7:1 */
   --color-interface-activity-bg: #f3e8ff;
-  --color-interface-activity-accent: #9333ea; /* 白に対して 5.4:1 */
 
   /* ===== 色: お知らせ（Sprint 2 で追加。docs/design/ui/notifications.md） ===== */
   --color-unread-bg: #eff6ff;       /* 未読のお知らせの背景。--color-text 13.5:1、--color-text-sub 6.9:1。色だけに頼らず「未読」の印と左の線も付ける */
@@ -220,7 +230,7 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 48px;
-  --space-8: 64px;
+  /* --space-8（64px）は Sprint 6 の T6-4 で消した（使い道が無かった。要る時は 4px 刻みで足し直す） */
 
   /* ===== 角丸 ===== */
   --radius-sm: 4px;                 /* 入力欄・小さいボタン */
@@ -237,8 +247,7 @@
   --font-size-lg: 1.125rem;         /* 18px: ヘッダーのタイトル（スマホ）・カード見出し（太字、--line-height-tight） */
   --font-size-xl: 1.25rem;          /* 20px: ヘッダーのタイトル（PC）・状態の主文言 */
   --font-size-2xl: 1.5rem;          /* 24px: ページ見出し */
-  --font-weight-normal: 400;
-  --font-weight-bold: 700;
+  --font-weight-bold: 700;          /* 太さはこれだけ（ふつうの太さは既定のまま。--font-weight-normal は Sprint 6 の T6-4 で消した） */
   --line-height-tight: 1.3;         /* 見出し・1行のラベル */
   --line-height-body: 1.6;          /* 本文（日本語は詰めすぎない） */
 
@@ -275,9 +284,6 @@
                                        320px でタブ1つ 80px − 8 = 72px に「探す・一覧」（14px で約 70px）が1行で入る（mobile.md §3.4） */
   --legend-overlay-max-width: 320px; /* Sprint 5 で追加: スマホの「図の見方」を開いた時のカードの最大の幅（図の上に重ねる） */
   --legend-overlay-max-height: 60%; /* Sprint 5 で追加: 上のカードの最大の高さ（キャンバスの高さに対して。超える分は中で送る） */
-  --legend-toggle-clearance: calc(var(--space-2) + var(--tap-min) + var(--space-2));
-                                    /* Sprint 5 サイクル1 のコードレビュー 要修正1 で追加（60px）: スマホで図の状態の文（.graph-state。
-                                       読み込み中・エラー・空）の上の内側。左上の「図の見方」（上 8 + 高さ 44）の下に間 8 を空けて始める（mobile.md §4.2・§11） */
   /* Sprint 1 で追加 */
   --login-max-width: 640px;         /* PC のログインのカードの最大幅 */
   --graph-min-height: 320px;        /* グラフのキャンバスの最小の高さ（PC・スマホの縦向き・横向きとも）。
@@ -331,10 +337,6 @@
                                        （図全体を同じ割合で縮める）。不具合2の修正で 0.3 から変更（輪の間隔 83 × 0.39 = 32.4 が
                                        最大の円の直径 32 を上回る最小の値。スマホ 390×844 の縦の縮尺 0.395 はこれ以上で、拡大率 1） */
   --graph-node-scale-min: 0.5;      /* 円・線の縮尺の下限（単位なし）。円が小さくなりすぎないように */
-  --graph-label-sub-scale: 0.44;    /* 2次・3次の名前を出す境目（単位なし）。縦の縮尺×拡大率 がこれ以上の時に出す
-                                       （アプリが判定。graph-style.md §6.1。楕円にした後も、狭い方の縦の縮尺で判定する）
-                                       Sprint 4 から名前の出し分けは §13 の間引きに替わり、この値は使わない。照合テストから
-                                       外して消すかは developer が実装の時に決める（値は変えない） */
   /* Sprint 1 で追加: ノードの名前（ノードの下、白の文字背景）。R2 で大きさと隠す境目を変更 */
   --graph-label-size: 12px;         /* 拡大率 1 の時の画面の大きさ（縮尺をかけない） */
   --graph-label-gap: 4px;           /* ノードと名前の間 */
@@ -399,6 +401,30 @@
   --graph-reveal-margin: 48px;        /* 選んだ点と中心を、見えている所（キャンバスのうちシートに隠れていない所）の端からこれだけ内側に
                                          入れる（画面の px）。点の半径（最大 16）＋選択の枠（6）＋名前の高さ（20）＋間 6。見えている所の
                                          高さか幅がこの2倍以下ならずらさない（graph-style.md §15.6。デザインレビュー C1 の要修正 1） */
+  /* Sprint 6 で追加: ネットワーク表示の配置（自前の力の配置の純関数。graph-style.md §18。ADR 0013 決定 2）。
+     どれも照合テストの対象（GRAPH_TOKENS.net…。var() を使わない）。単位なしの値は配置の計算の中の単位で、画面の px ではない。
+     計算の途中の単位は「長さ L」（--graph-net-length）を基準にし、最後に中心からいちばん遠い点を --graph-ring-3（380）に
+     合わせて縮める（同心円の3周目と同じ大きさの図にする）。--graph-net-min-gap だけは縮めた後の単位（縮尺 1 のグラフの座標） */
+  --graph-net-iterations: 300;        /* 力の計算を繰り返す回数（決まった回数。止まる判定に時間・収束を使わない） */
+  --graph-net-length: 60;             /* 長さ L。2点の引き合いと押し合いがつり合う距離の基準（似ている度 1 の2点は約 L で落ち着く） */
+  --graph-net-init-spread: 300;       /* 最初の置き場（中心から上下左右にこの値までの正方形。点の数で変えない。1人増えても他の人の最初の位置は同じ） */
+  --graph-net-attract: 1;             /* α: 似ている度で引き合う強さ（主） */
+  --graph-net-edge: 0.2;              /* β: 線（つながり・所属・接続）があると足す引き合う強さ（α より弱い。範囲の線引き 2） */
+  --graph-net-gravity: 0.15;          /* γ: すべての点を真ん中へ引く強さ（つながりもインターフェースも少ない点が遠くへ飛ばないように） */
+  --graph-net-step: 60;               /* 1回に動ける量の上限の最初の値（回数とともにまっすぐ 0 へ下げる） */
+  --graph-net-min-gap: 56px;          /* 2点の真ん中どうしの最小の間隔の下限（縮めた後。縮尺 1 のグラフの座標）。画面では × 縦の縮尺 × 拡大率で、
+                                         スマホ 375 で約 21px、PC 1280 開で約 27〜34px（graph-style.md §18.3）。大きな円・中心の組は、
+                                         点の大きさから組ごとに広げる（graph-style.md §18.2 の手順 6。受入条件 S2-3-10） */
+  --graph-net-overflow-max: 1.1;      /* ほどいた後に、中心からの距離が --graph-ring-3（380）を超えてよい割合の上限 V（graph-style.md §18.10 の合格の条件 3）。
+                                         キャンバスに合わせる時の縮み（§18.3 の f）は 1 ÷ V まで下がるので、組ごとの間隔
+                                         max(G, V × 2つの本体の大きさの平均 × --graph-node-scale-min ÷ --graph-scale-min) にもかけ、
+                                         どのキャンバスでも本体が重ならないようにする（設計・デザインレビュー C1 の要修正6）。
+                                         本体の大きさは人は円の直径、グループは四角の対角線（一辺 × √2。2026-11-20 に計算の結果で
+                                         一辺から直した。四角の角が中心の円にかからないように。√2 はトークンにしない） */
+  --graph-net-separate-passes: 200;   /* 最小の間隔より近い2点をほどく回数の上限（動く組が無くなれば、その後は何も変わらない）。
+                                         2026-11-20 に 100 → 200（シードは 64 回、固定の応答も 88 回までに終わる。余裕のため）。
+                                         比べ方の誤差の許し 1e-9 は計算の誤差の扱いなのでトークンにしない（graph-style.md §18.2 の手順 6） */
+  --graph-net-epsilon: 0.01;          /* 2点が重なったとみなす距離（これより近い時は id の小さい方を左へずらす向きで計算する。0 で割らない） */
 
   /* ===== 重なり順 ===== */
   --z-tab-panel: 50;                /* Sprint 5 で追加: スマホの本文の中で、今のタブのパネル（探す・一覧、自分）を
@@ -406,11 +432,8 @@
   --z-tab-panel-over: 60;           /* Sprint 5 デザインレビュー C1 の要修正 2 で追加: スマホの詳細の panel の見せ方（お知らせ・
                                        ピアグループを作る）。自分のパネル（--z-tab-panel）より上に出す（DOM の順は 詳細 → 自分 のため、
                                        同じ重なり順だと後の自分のパネルが上に描かれる）。作るの間、自分のパネルは inert で隠す（mobile.md §3.3） */
-  --z-header: 100;
-  --z-bottom-tab: 100;
-  --z-sheet: 200;
-  --z-panel: 300;                   /* PC の通知パネル */
-  --z-toast: 400;
+  --z-sheet: 200;                   /* スマホの詳細シート。ヘッダー・下のタブは本文の外なので重なり順を持たない
+                                       （--z-header・--z-bottom-tab・--z-panel・--z-toast は使い道が無く、Sprint 6 の T6-4 で消した） */
 
   /* ===== 動き ===== */
   --duration-fast: 120ms;

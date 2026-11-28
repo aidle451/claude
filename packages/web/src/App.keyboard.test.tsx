@@ -1,5 +1,5 @@
 // キーボードだけの操作のテスト。受入条件 S1-1-27、S1-3-25、T1-5-04 (3)（再びエラーになった後に Tab で再試行のボタンへ届く）
-// 画面仕様: login.md §4・§6、graph.md §2.6・§6、errors.md §2.2
+// 画面仕様: login.md §4・§6、graph.md §2.6・§6・§11.6（Sprint 6: 図の表示の切り替えが「全体を表示」と「もう一度読み込む」の間に入る）、errors.md §2.2
 // Tab の移動は jsdom だけでは起きないため @testing-library/user-event を使う（errors.md §2.2 のテストの書き方）
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,6 +8,7 @@ import App from './App';
 import { ERR, stubMatchMedia } from './test/fake-api';
 import { ID, NAME, PATH, installLoggedIn, installLoggedOut } from './test/fixtures';
 import { resetCreated } from './test/cy-registry';
+import { viewRadio } from './test/graph-view-screen';
 import {
   LOGIN_TITLE,
   detailPane,
@@ -130,7 +131,7 @@ describe('キャンバスを使わずにキーボードで人を選ぶ（S1-3-25
 });
 
 describe('再びエラーになった後、Tab で再試行のボタンへ届く（T1-5-04 (3)）', () => {
-  it('T1-5: グラフ（中心が自分）: 再試行 → 見出しにフォーカス → 再びエラー → Tab 1回で「もう一度読み込む」（T1-5-04 (3)）', async () => {
+  it('T1-5: グラフ（中心が自分）: 再試行 → 見出しにフォーカス → 再びエラー → Tab 1回目で図の表示の切り替え（選ばれている「同心円」）、2回目で「もう一度読み込む」（graph.md §11.6）（T1-5-04 (3)）', async () => {
     const api = installLoggedIn();
     api.on(PATH.network('self'), () => ERR.dbUnavailable());
     const user = userEvent.setup();
@@ -142,11 +143,14 @@ describe('再びエラーになった後、Tab で再試行のボタンへ届く
     await waitFor(() => expect(api.callsOf(PATH.network('self'))).toHaveLength(2));
     await waitFor(() => expect(within(graphPane()).queryByRole('button', { name: RETRY })).not.toBeNull());
     expect(document.activeElement?.id).toBe('graph-center-title');
+    // 「全体を表示」は図が無いので押せず飛ぶ。図の表示の切り替えは選ばれている方に1回だけ止まる（graph.md §11.2・§11.6）
+    await user.tab();
+    expect(document.activeElement).toBe(viewRadio('同心円'));
     await user.tab();
     expect(document.activeElement).toBe(within(graphPane()).getByRole('button', { name: RETRY }));
   });
 
-  it('T1-5: グラフ（中心が自分以外）: 再びエラーの後、Tab 2回目で「もう一度読み込む」（1回目は「自分を中心に戻す」）（T1-5-04 (3)）', async () => {
+  it('T1-5: グラフ（中心が自分以外）: 再びエラーの後、Tab 3回目で「もう一度読み込む」（1回目は「自分を中心に戻す」、2回目は図の表示の切り替え。graph.md §11.6）（T1-5-04 (3)）', async () => {
     const api = installLoggedIn();
     api.on(PATH.network('sato'), () => ERR.dbUnavailable());
     const user = userEvent.setup();
@@ -162,6 +166,8 @@ describe('再びエラーになった後、Tab で再試行のボタンへ届く
     await waitFor(() => expect(within(graphPane()).queryByRole('button', { name: RETRY })).not.toBeNull());
     await user.tab();
     expect(document.activeElement).toBe(within(graphPane()).getByRole('button', { name: '自分を中心に戻す' }));
+    await user.tab();
+    expect(document.activeElement).toBe(viewRadio('同心円'));
     await user.tab();
     expect(document.activeElement).toBe(within(graphPane()).getByRole('button', { name: RETRY }));
   });

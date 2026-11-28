@@ -3,6 +3,7 @@ import type { Network, NetworkEdge, NetworkNode } from '@scb/shared';
 import { type Hop, ringPositions } from './layout';
 import type { GraphScale } from './scale';
 import { edgeWidth, nodeSize } from './size';
+import { GRAPH_TOKENS } from './tokens';
 
 export type GraphNodeData = {
   id: string;
@@ -26,6 +27,21 @@ const FRONT_Z_BASE = 1680;
 const FRONT_Z_RATE = 0.7;
 const FRONT_Z_MIN = 1400;
 const FRONT_Z_MAX = 1960;
+
+/**
+ * 2つの帯の上の端・下の端（graph-style.md §7）。奥の帯は 2次・3次の人（y が ±ring3 の内側で PERSON_Z_BASE − y）、
+ * 手前の帯は自分・中心・1次の人とピアグループ。ネットワーク表示の z（§7 の「ネットワーク表示の z」）はこの幅に比例で縮める
+ */
+export const Z_BANDS = {
+  // 奥の帯の式（PERSON_Z_BASE − y）と3周目の半径から作る（どちらかを変えた時に帯の幅だけ古い値で残らないように）
+  back: { top: PERSON_Z_BASE + GRAPH_TOKENS.ring3, bottom: PERSON_Z_BASE - GRAPH_TOKENS.ring3 },
+  front: { top: FRONT_Z_MAX, bottom: FRONT_Z_MIN },
+} as const;
+
+/** 手前の帯に描く人か（自分・中心・1次）。2次・3次の人は奥の帯（§7 の「2つの帯」） */
+export function isFrontPerson(hop: number, isSelf: boolean, isCenter: boolean): boolean {
+  return isSelf || isCenter || hop <= 1;
+}
 
 /**
  * 手前の帯の重なり順。1次とグループの名前は 2次・3次の円の上に重ねて出すことがあるので（§13.4 の段4・段5）、
@@ -76,7 +92,7 @@ export function toGraphElements(network: GraphSource, selfId: string, scale: Gra
         isCenter,
         size: nodeSize(n.degree, isCenter, scale.node),
         // 自分・中心・1次は手前の帯、2次・3次は奥の帯（hop と位置だけで決め、候補・選択では変えない）
-        z: isSelf || isCenter || n.hop <= 1 ? frontZ(position.y) : PERSON_Z_BASE - Math.round(position.y),
+        z: isFrontPerson(n.hop, isSelf, isCenter) ? frontZ(position.y) : PERSON_Z_BASE - Math.round(position.y),
       },
       position,
     };

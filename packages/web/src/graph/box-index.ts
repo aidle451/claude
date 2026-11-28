@@ -1,4 +1,4 @@
-// 軸にそろった長方形（箱）の重なりを数える索引（ピアグループの置き場所の計算で使う。graph-style.md §4.6.2 の4・8）。
+// 軸にそろった長方形（箱）の重なりを数える索引（ピアグループの置き場所の計算と名前の間引きで使う。graph-style.md §4.6.2 の4・8、§13.3）。
 // 候補ごとにぶつかる物すべてと比べると、大きい画面・グループが多い時に主スレッドを長く止めるので（コードレビュー C1 要修正1）、
 // 箱を一定の大きさのマスに振り分け、候補の箱がかかるマスの物だけと比べる
 
@@ -47,6 +47,24 @@ export class BoxIndex {
         else this.cells.set(key, [index]);
       }
     }
+  }
+
+  /**
+   * query の箱と重なる物のうち、accept が true を返す物が1つでもあるか（名前の間引き。graph-style.md §13.3）。
+   * accept には add した順の番号を渡す。重なりの比べ方は countOverlaps と同じ
+   */
+  someOverlap(query: Box, accept: (index: number) => boolean): boolean {
+    for (let cx = cellOf(query.x - query.w / 2); cx <= cellOf(query.x + query.w / 2); cx += 1) {
+      for (let cy = cellOf(query.y - query.h / 2); cy <= cellOf(query.y + query.h / 2); cy += 1) {
+        const list = this.cells.get(keyOf(cx, cy));
+        if (!list) continue;
+        for (const index of list) {
+          // 同じ物が複数のマスに入っていても、答えは「あるか」なので数え直しを気にしなくてよい
+          if (overlaps(query, this.boxes[index]!, this.clearance) && accept(index)) return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

@@ -104,19 +104,10 @@
     min-height: var(--tap-min);
   }
 
-  /* 図の見方（凡例）は図の左上に重ねる（キャンバスの大きさを変えない。mobile.md §4.2）。
-     台いっぱいに置いて押す操作は通し、ボタンとカードだけ押せるようにする */
+  /* 図の見方（凡例）は図の上に重ねる帯の左上に置く（キャンバスの大きさを変えない。mobile.md §4.2・graph.md §11.2）。
+     押す操作は通し、ボタンとカードだけ押せるようにする。状態の文は帯の流れで、このボタンの行の下から始まる */
   .graph-legend-toggle {
-    position: absolute;
-    z-index: 1;
-    inset: var(--space-2);
     pointer-events: none;
-  }
-
-  /* 状態の文（読み込み中・エラー・空の文）は「図の見方」のボタンの下から始める（重ならないように。mobile.md §4.2）。
-     開いたカードは上の z-index: 1 で状態の文の上に描き、閉じれば下の文とボタンが見える */
-  .graph-state {
-    padding-top: var(--legend-toggle-clearance);
   }
 
   .graph-legend-toggle__summary {
@@ -132,10 +123,15 @@
     pointer-events: auto;
   }
 
+  /* 開いたカードは帯の並びを動かさないよう帯を基準に置き（ボタンの下）、切り替え・状態の文の上に描く。
+     閉じれば下の切り替えと文が見える（graph.md §11.2） */
   .graph-legend-toggle__card {
-    width: min(100%, var(--legend-overlay-max-width));
+    position: absolute;
+    z-index: 2;
+    top: calc(var(--space-2) + var(--tap-min) + var(--space-1));
+    left: var(--space-2);
+    width: min(calc(100% - 2 * var(--space-2)), var(--legend-overlay-max-width));
     max-height: var(--legend-overlay-max-height);
-    margin-top: var(--space-1);
     padding: var(--space-3);
     overflow-y: auto;
     border: var(--border-width) solid var(--color-border);
