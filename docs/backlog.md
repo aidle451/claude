@@ -164,3 +164,5 @@
 - 本格認証
 
 > Sprint 6（計画 `docs/sprints/sprint-6.md`、2026-11-16 作成）: S2-3 ネットワーク表示と、触る所の改善候補 T6-1（S6-2 MainScreen の切り出し）・T6-2（Sprint 4 改善候補 3 の BoxIndex）・T6-3（Sprint 4 改善候補 7 の凡例の折り返し）・T6-4（S6-3 トークンの確かめ）を done（2026-11-28 完了。機能レビュー会は意見なし）。S6-1・S6-4・Sprint 4 改善候補 2・B5〜B8 は後へ
+
+> Sprint 7（計画 `docs/sprints/sprint-7.md`、2026-12-06 作成）: 改善候補の片づけ T7-1〜T7-9 を doing（Sprint 6 の C1-2・C2-2・C3-1・C1-1・C2-1、Sprint 5 の S6-4・S6-1、Sprint 4 改善候補 2、Sprint 3 の B5〜B8）。承認の後の点の動き（C1-3）は入れない
