@@ -268,22 +268,69 @@ describe('途中の失敗（T7-8-06・T7-8-07）', () => {
     expect(state.error).toBe(fifth);
   });
 
-  it('S7-C2: 同期に投げる task（Promise を返す前に投げる）も失敗として受け止め、扱われない失敗にしない（T7-8-06）', async () => {
+  // 同期に投げる task: 走り手が task の呼び出しを try の外で行うと、同期の失敗が走り手から漏れ、Promise.all がすぐ失敗して、
+  // 先に出した task の終わりを待たずに投げてしまう。先頭の task を gate で止めたまま確かめ、この誤りを見分ける
+  it('S7-C2: 同期に投げる task（Promise を返す前に投げる）も失敗として受け止め、先に出した task が終わるまで投げない（T7-8-06・T7-8-07）', async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
     try {
+      const g = gates<number>(1);
       const thrown = new Error('同期の失敗');
-      await expect(
-        settleInOrder([
-          async () => 1,
+      const state = watch(
+        settleInOrder<[number, never]>([
+          g.list[0]!.task,
           () => {
             throw thrown;
           },
-          async () => Promise.reject(new Error('後の失敗')),
-        ] as const),
-      ).rejects.toBe(thrown);
+        ]),
+      );
       await flush();
+      expect(g.list[0]!.started()).toBe(true);
+      expect(state.done, '先頭がまだ走っているのに投げた').toBe(false);
+      g.list[0]!.succeed(1);
+      await flush();
+      expect(state.done).toBe(true);
+      expect(state.failed).toBe(true);
+      expect(state.error).toBe(thrown);
+      expect(g.running()).toBe(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('S7-C2: 同期に投げる task が最後にある時も、先に出した task の非同期の失敗を扱われない失敗にせず、出した順で最初の失敗を投げる（T7-8-06・T7-8-07）', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const g = gates<number>(2);
+      const thrown = new Error('同期の失敗');
+      const later = new Error('後で返る非同期の失敗');
+      const state = watch(
+        settleInOrder<[number, number, never]>([
+          g.list[0]!.task,
+          g.list[1]!.task,
+          () => {
+            throw thrown;
+          },
+        ]),
+      );
+      await flush();
+      // 同期に投げる task を最後に置いたので、先の2つは失敗の前に出る（3つ目も呼ばれて同期に投げ、出す順はここで尽きる）
+      expect(g.startedIndexes()).toEqual([0, 1]);
+      expect(state.done, '先に出した 2 つが走っているのに投げた').toBe(false);
+      g.list[0]!.succeed(0);
+      await flush();
+      expect(state.done, '番号 1 がまだ走っているのに投げた').toBe(false);
+      g.list[1]!.fail(later);
+      await flush();
+      expect(state.done).toBe(true);
+      expect(state.failed).toBe(true);
+      // 番号 1（非同期の失敗）は番号 2（同期の失敗）より先に出したので、こちらを投げる
+      expect(state.error).toBe(later);
+      expect(g.running()).toBe(0);
       expect(unhandled).toEqual([]);
     } finally {
       process.off('unhandledRejection', onUnhandled);

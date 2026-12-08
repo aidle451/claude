@@ -201,6 +201,8 @@ describe('同時に出す（T7-8-04）', () => {
 
   it('S7-C2: 1回の探すが同時に使う問い合わせは上限の 4 まで — 同時に走っている数の最大がちょうど 4（指定なし・指定ありの両方）（T7-8-08。network.md §12.5）', async () => {
     // 上限を外す（Infinity を渡す・既定値を消す）と 10 本を同時に使い、ほかの要求が接続の空きを待って 503 になりやすくなる
+    // 定数を取り込むのは、値が 4 であることを照らすためだけ。下の maxInFlight は定数でなく数字 4 で比べ、
+    // 上限の値を変えた時に、network.md §12.5 の数とこのテストを合わせて直すことに気づけるようにしている
     expect(PARALLEL_QUERY_LIMIT).toBe(4);
     const cookie = await cookieOfA();
     for (const withInterface of [false, true]) {

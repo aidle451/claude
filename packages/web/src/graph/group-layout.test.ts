@@ -835,7 +835,7 @@ describe('groupPositions の守る性質（graph-style.md §14.4 の H1〜H8・�
     });
   }
 
-  // Sprint 7（T7-6-02・T7-6-06。graph-style.md §17.5 の (b)・§17.6 の「Sprint 7 で足すこと」）: R2 を 192 にして、デモの流れの後の形
+  // Sprint 7（T7-6-02・T7-6-06。graph-style.md §17.5 の (b)・§17.6 の「Sprint 7 で足したこと」）: R2 を 192 にして、デモの流れの後の形
   // （'flow'。佐藤 花子が1次）の 375 の幅の3キャンバスで「防災テックの会」を段1・段2・段2.5 にし、選んだ名前を守る
   for (const [w, h] of [
     [375, 513],
