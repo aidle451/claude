@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '../db/schema';
+import { PARALLEL_QUERY_LIMIT } from '../settle-in-order';
 import { createTestDb } from '../test/db';
 import { type GraphG4, insertGraphG4, insertGraphG4g } from '../test/graph-g4';
 import { call, expectError, login, makeApp } from '../test/app-helpers';
@@ -195,6 +196,19 @@ describe('同時に出す（T7-8-04）', () => {
       const res = await call(makeApp({ db: s.db }), searchPath(withInterface), { cookie });
       expect(res.status).toBe(200);
       expect(s.maxInFlight(), `指定${withInterface ? 'あり' : 'なし'}の同時に走った数の最大`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('S7-C2: 1回の探すが同時に使う問い合わせは上限の 4 まで — 同時に走っている数の最大がちょうど 4（指定なし・指定ありの両方）（T7-8-08。network.md §12.5）', async () => {
+    // 上限を外す（Infinity を渡す・既定値を消す）と 10 本を同時に使い、ほかの要求が接続の空きを待って 503 になりやすくなる
+    expect(PARALLEL_QUERY_LIMIT).toBe(4);
+    const cookie = await cookieOfA();
+    for (const withInterface of [false, true]) {
+      // 成功の結果を遅らせ、上限が無ければ 10 本が同時に走る形にする
+      const s = scriptedDb(testDb.pool, { step: () => 'ok', okDelay: 10 });
+      const res = await call(makeApp({ db: s.db }), searchPath(withInterface), { cookie });
+      expect(res.status).toBe(200);
+      expect(s.maxInFlight(), `指定${withInterface ? 'あり' : 'なし'}の同時に走った数の最大`).toBe(4);
     }
   });
 
