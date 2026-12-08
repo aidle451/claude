@@ -60,6 +60,9 @@
  *       （ほかに graph-style.md §18.2 の手順 6 の比べ方の誤差の許しと、グループを四角の対角線で数えることを決めた。トークンは11個のまま）
  *       Sprint 6 サイクル2（T6-4-03）で、重ねる帯の実装の後どこからも使われなくなった --legend-toggle-clearance を消した
  *       （状態の文は帯の流れで「図の見方」・切り替えの行の下に回る。graph.md §11.2・mobile.md §4.2）
+ *       Sprint 7 サイクル1 デザインで、--graph-group-reach-wide を 144px → 192px にした（T7-6。sprint-7.md 範囲の線引き 5、
+ *       ユーザー決定 2026-12-08。根拠は docs/sprints/reports/sprint-7-C1-dev-calc.md。graph-style.md §17.3・§17.7）。
+ *       照合の写し（GRAPH_TOKENS.groupReachWide）と照合テストの期待は developer・tester が合わせる（それまで照合テストは落ちる）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -395,8 +398,10 @@
   /* Sprint 4 で追加: キャンバスの大きさが変わった時（graph-style.md §15.3） */
   --graph-rescale-threshold: 0.05;    /* 横・縦の縮尺と拡大率の差がどれもこれ以下なら、図を作り直さず大きさだけ合わせる（単位なし） */
   /* Sprint 5 で追加: 近くに置き場所の無いグループ（FB4-1。graph-style.md §17）。照合テストの対象（GRAPH_TOKENS.groupReachWide） */
-  --graph-group-reach-wide: 144px;    /* 段2.5: 選んだ時の名前が中心・1次に重ならない所を、目標からこの距離まで探す（グラフの座標。
-                                         縮尺をかけない。--graph-group-reach 96 の 1.5倍）。R 以内（段1・段2）が先で、無い時だけ使う */
+  --graph-group-reach-wide: 192px;    /* 段2.5: 選んだ時の名前が中心・1次に重ならない所を、目標からこの距離まで探す（グラフの座標。
+                                         縮尺をかけない。--graph-group-reach 96 の 2倍）。R 以内（段1・段2）が先で、無い時だけ使う。
+                                         Sprint 5 は 1.5倍の 144。Sprint 7 で 192 に上げた（T7-6。範囲の線引き 5。点線は最大 192 まで。
+                                         計算で 144 を超える点線は 11本・153〜187。graph-style.md §17.3・§17.7） */
   /* Sprint 5 で追加: 詳細シートに隠れた点を見える所へずらす（graph-style.md §15.6）。照合テストの対象（GRAPH_TOKENS.revealMargin） */
   --graph-reveal-margin: 48px;        /* 選んだ点と中心を、見えている所（キャンバスのうちシートに隠れていない所）の端からこれだけ内側に
                                          入れる（画面の px）。点の半径（最大 16）＋選択の枠（6）＋名前の高さ（20）＋間 6。見えている所の
