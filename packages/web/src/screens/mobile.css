@@ -90,6 +90,16 @@
     font-size: var(--font-size-sm);
   }
 
+  /* つながりが無い時に人数のまとめの代わりに見せる空の文（Sprint 7 T7-5。mobile.md §17.3）。
+     文字の大きさは行の --font-size-sm を受け継ぐ。全文を見せるため行の数を切らず、長い名前はどこでも折り返す */
+  .graph-summary__empty {
+    flex-basis: 100%;
+    margin: var(--space-0);
+    color: var(--color-text-sub);
+    line-height: var(--line-height-body);
+    overflow-wrap: anywhere;
+  }
+
   /* 選択中の行は2行の高さに固定（文が替わってもキャンバスの高さが変わらない。全文は title と読み上げ。mobile.md §4.3） */
   .graph-selection {
     display: -webkit-box;

@@ -12,6 +12,8 @@
 //   NET_GAP_TOLERANCE                                                          … 手順 6 の比べ方の誤差の許し（1e-9。名前の付いた定数）
 // α・β を 0 にした配置（S2-3-14・S2-3-15）は、配置の関数の引数を増やさず（S2-3-05）、GRAPH_TOKENS の読み込みを差し替えて作る
 // （vi.doMock で ./tokens を差し替え、配置のファイルを読み込み直す。graph-style.md §18.11）
+// node:fs は先頭で読み込む（T7-3。テストの中の動的な読み込みは、全件を流す時の混み具合で数秒かかり、時間切れの元になるため）
+import { readFileSync } from 'node:fs';
 import type { Network } from '@scb/shared';
 import * as shared from '@scb/shared';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -244,8 +246,7 @@ describe('同じ入力で同じ位置（network.md §13.3 の 5。S2-3-03〜S2-3
     expect(networkPositions.length).toBe(1);
   });
 
-  it('S2-3: 配置の関数のファイルに、配置の数の値（§18.8 の値と 380）を直書きしない（GRAPH_TOKENS から読む。S2-3-87）', async () => {
-    const { readFileSync } = await import('node:fs');
+  it('S2-3: 配置の関数のファイルに、配置の数の値（§18.8 の値と 380）を直書きしない（GRAPH_TOKENS から読む。S2-3-87）', () => {
     const src = readFileSync(new URL('./network-layout.ts', import.meta.url), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');

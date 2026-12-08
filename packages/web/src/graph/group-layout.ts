@@ -173,7 +173,7 @@ export function groupPositions(
   const t = GRAPH_TOKENS;
   const grid = t.groupGrid;
   const reach = t.groupReach;
-  // 段2.5 の距離の上限（Sprint 5。FB4-1。段2 と同じ条件の所を、R の 1.5倍まで探す。graph-style.md §17.3）
+  // 段2.5 の距離の上限（Sprint 5。FB4-1。段2 と同じ条件の所を、R の 2倍（Sprint 7 で 1.5倍から変えた。T7-6）まで探す。graph-style.md §17.3）
   const reachWide = t.groupReachWide;
   const z = scale.zoom;
   const { X, Y } = drawableArea(scale, canvas);

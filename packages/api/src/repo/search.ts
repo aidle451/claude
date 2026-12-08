@@ -4,7 +4,7 @@ import type { PendingGroupRequestToMe, PendingInvitation, PendingRequestToMe } f
 import { sql } from 'drizzle-orm';
 import type { SearchGroupRow, SearchInterfaceRow, SearchMembershipRow, SearchPeerRow } from '../domain/search';
 import type { Executor } from './executor';
-import { isoUtc, peerSummaryJson, reachCte } from './sql-helpers';
+import { isoUtc, peerSummaryJson, pendingRequestColumns, reachCte } from './sql-helpers';
 
 /** (2) 全ピアのプロフィール。サブネットで SQL の段階では絞らない（自分のインターフェースが読めず似ている度が 0 になるため。§12.5） */
 export async function allPeerProfiles(q: Executor): Promise<SearchPeerRow[]> {
@@ -33,8 +33,7 @@ export async function hopsFrom(q: Executor, meId: string, maxHop: number): Promi
 export async function pendingPeerRequestsOf(q: Executor, meId: string): Promise<Map<string, PendingRequestToMe>> {
   const res = await q.execute<PendingRequestToMe & { other: string }>(sql`
     SELECT (CASE WHEN r.from_peer_id = ${meId} THEN r.to_peer_id ELSE r.from_peer_id END)::text AS other,
-      r.id::text AS id, CASE WHEN r.from_peer_id = ${meId} THEN 'outgoing' ELSE 'incoming' END AS direction,
-      r.message, ${isoUtc(sql`r.created_at`)} AS "createdAt"
+      ${pendingRequestColumns(meId)}
     FROM connection_requests r
     WHERE r.status = 'pending' AND (r.from_peer_id = ${meId} OR r.to_peer_id = ${meId})`);
   return new Map(res.rows.map(({ other, ...request }) => [other, request]));
@@ -79,11 +78,16 @@ export async function pendingGroupRequestsOfPeer(
 ): Promise<Map<string, PendingGroupRequestToMe>> {
   const res = await q.execute<PendingGroupRequestToMe & { groupId: string }>(sql`
     SELECT COALESCE(r.to_group_id, r.from_group_id)::text AS "groupId",
-      r.id::text AS id, CASE WHEN r.from_peer_id = ${meId} THEN 'outgoing' ELSE 'incoming' END AS direction,
-      r.stage, r.message, ${isoUtc(sql`r.created_at`)} AS "createdAt"
+      ${pendingRequestColumns(meId)}, r.stage
     FROM group_connection_requests r
     WHERE r.status = 'pending' AND (r.from_peer_id = ${meId} OR r.to_peer_id = ${meId})`);
-  return new Map(res.rows.map(({ groupId, ...request }) => [groupId, request]));
+  // 列の並びは共通の部品に合わせて変わったので、応答の項目の並びを今までどおり（id・direction・stage・message・createdAt）に組み直す
+  return new Map(
+    res.rows.map(({ groupId, id, direction, stage, message, createdAt }) => [
+      groupId,
+      { id, direction, stage, message, createdAt },
+    ]),
+  );
 }
 
 /** (10) 自分あての返事待ちの誘いを、グループの id ごとに（1つのグループから1人へ最大1件） */

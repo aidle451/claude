@@ -93,6 +93,11 @@ const VIEW_OPTIONS: readonly [GraphView, string][] = [
   ['network', 'ネットワーク'],
 ];
 
+/** 見た目だけ隠す時は .visually-hidden を足す（display: none にしないのは、読み上げと画面のテストに残すため） */
+function withHidden(className: string, hidden: boolean): string {
+  return hidden ? `${className} visually-hidden` : className;
+}
+
 /**
  * 凡例の1項目の中身。表示で替わる項目は、両方の文を同じ升に重ねて置き、今でない方を読み上げから外す
  * （項目の幅を表示で変えず、凡例の行の数とキャンバスの大きさを保つ。graph.md §11.3）
@@ -174,6 +179,10 @@ export function GraphPane({
   const hint = freshHint ?? keptHint;
   const fullLine = `${line}${line !== '' && hint !== '' ? '。' : ''}${hint}`;
   const mobile = layout === 'mobile';
+  // スマホでつながりが無い時だけ、人数のまとめの代わりに空の文を図の外に見せる（Sprint 7 T7-5 案1。mobile.md §17）。
+  // 文字 200% では図の中に置くと中心の点に重なるため。出し分けは @media でなく layout で決める（見える文が2つ・0個にならないように。§17.9）。
+  // 見出しと人数は読み上げと PC と同じ中身のために DOM に残し、見た目だけ隠す
+  const emptyInSummary = mobile && empty;
 
   const legend = (
     <ul className="graph-legend" aria-label="図の見方">
@@ -219,12 +228,12 @@ export function GraphPane({
       </div>
 
       {load.kind !== 'error' && (
-        <div className="graph-summary-row">
-          <h3 className="graph-summary__title">{summaryTitle(center, selfId)}</h3>
+        <div className="graph-summary-row" data-empty={emptyInSummary ? 'true' : undefined}>
+          <h3 className={withHidden('graph-summary__title', emptyInSummary)}>{summaryTitle(center, selfId)}</h3>
           {load.kind === 'loading' ? (
             <p className="graph-summary__loading">人数を読み込み中…</p>
           ) : (
-            <dl className="graph-summary">
+            <dl className={withHidden('graph-summary', emptyInSummary)}>
               {(
                 [
                   ['1次', counts[1]],
@@ -239,6 +248,12 @@ export function GraphPane({
                 </div>
               ))}
             </dl>
+          )}
+          {/* 見える文は読み上げない（読み上げは帯の中の .graph-message の1回だけ。mobile.md §17.5） */}
+          {emptyInSummary && (
+            <p className="graph-summary__empty" aria-hidden="true">
+              {emptyMessage(center, selfId)}
+            </p>
           )}
         </div>
       )}
@@ -308,7 +323,11 @@ export function GraphPane({
               {load.kind === 'ok' && graph.switched && (
                 <span className="visually-hidden">{switchedMessage(center, selfId)}</span>
               )}
-              {empty && <span className="graph-message__empty">{emptyMessage(center, selfId)}</span>}
+              {empty && (
+                <span className={withHidden('graph-message__empty', emptyInSummary)}>
+                  {emptyMessage(center, selfId)}
+                </span>
+              )}
             </div>
           </div>
         </div>

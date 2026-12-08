@@ -10,6 +10,10 @@
 //   ここで従来の名前解決（getaddrinfo）に回すと、さらに約4秒待ってから同じ失敗になっていた
 // - それ以外の失敗（ESERVFAIL・ECONNREFUSED など、DNS がたまたま答えられなかったもの）・住所が0件:
 //   従来の名前解決に任せる（中継そのものを失敗させないため。Sprint 2 と同じ動き）
+//
+// 前提（Sprint 3 総合レビュー B6・T7-9-03）: 中継先は compose のサービス名（api。vite.config.ts の固定の値）であること。
+// localhost や外の名前に替えると、名前が無い（ENOTFOUND・ENODATA）・打ち切りの時に従来の名前解決（hosts のファイルなど）に回らず、
+// すぐ失敗になる。中継先を替える予定は無いので、すぐ失敗をサービス名の時だけにする分け方はしていない
 import { lookup as systemLookup, resolve4, type LookupAddress, type LookupOptions } from 'node:dns';
 
 export type LookupCallback = (

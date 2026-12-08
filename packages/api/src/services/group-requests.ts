@@ -5,7 +5,7 @@
 import { ERROR_CODE, type GroupConnectionRequest } from '@scb/shared';
 import { sql, type SQL } from 'drizzle-orm';
 import type { GroupRequestStage, VoteValue } from '../db/schema';
-import { isMajority, orderedPair } from '../domain/connection-rules';
+import { judgeVotes, orderedPair } from '../domain/connection-rules';
 import type { CreateGroupConnectionRequestInput, EndInput } from '../domain/request-input';
 import { isUniqueViolation } from '../error-chain';
 import { AppError } from '../errors';
@@ -127,24 +127,27 @@ async function judge(q: Executor, requestId: string, row: RequestRow, decidedBy:
   const { approvals, rejections } = counts.rows[0]!;
   const size = await sideSize(q, sideOf(row, side));
 
-  if (isMajority(approvals, size) && side === 'from') {
-    await updatePending(q, requestId, sql`stage = 'to'`);
-    // 申請する側の賛否はもう要らない。相手側へ届ける
-    await markAskNoticesRead(q, requestId, { side: 'from' });
-    await insertAskNotices(q, requestId, 'to');
-    return;
-  }
-  if (isMajority(approvals, size)) {
-    await updatePending(q, requestId, sql`status = 'accepted', responded_at = now()`);
-    await insertGroupConnection(q, row);
-    await insertOutcomeNotices(q, requestId, 'group_request_accepted', decidedBy);
-    await markAskNoticesRead(q, requestId);
-    return;
-  }
-  if (isMajority(rejections, size)) {
-    await updatePending(q, requestId, sql`status = 'declined', responded_at = now()`);
-    await insertOutcomeNotices(q, requestId, 'group_request_declined', decidedBy);
-    await markAskNoticesRead(q, requestId);
+  // 決め方は純関数に任せ、ここは決まった結果の書き込みだけをする（側で先に分ける。Sprint 3 総合レビュー B5）
+  switch (judgeVotes({ side, approvals, rejections, size })) {
+    case 'forward':
+      await updatePending(q, requestId, sql`stage = 'to'`);
+      // 申請する側の賛否はもう要らない。相手側へ届ける
+      await markAskNoticesRead(q, requestId, { side: 'from' });
+      await insertAskNotices(q, requestId, 'to');
+      return;
+    case 'accepted':
+      await updatePending(q, requestId, sql`status = 'accepted', responded_at = now()`);
+      await insertGroupConnection(q, row);
+      await insertOutcomeNotices(q, requestId, 'group_request_accepted', decidedBy);
+      await markAskNoticesRead(q, requestId);
+      return;
+    case 'declined':
+      await updatePending(q, requestId, sql`status = 'declined', responded_at = now()`);
+      await insertOutcomeNotices(q, requestId, 'group_request_declined', decidedBy);
+      await markAskNoticesRead(q, requestId);
+      return;
+    case 'undecided':
+      return;
   }
 }
 
@@ -214,7 +217,8 @@ export async function createGroupConnectionRequest(
       await tx.execute(sql`
         INSERT INTO group_connection_votes (request_id, side, peer_id, vote) VALUES (${id}, 'from', ${meId}, 'approve')`);
       const size = await memberCountOf(tx, from.id);
-      if (isMajority(1, size)) {
+      // 申請の時は反対がまだ無いので、結果は「相手へ届ける」か「まだ」だけ
+      if (judgeVotes({ side: 'from', approvals: 1, rejections: 0, size }) === 'forward') {
         await tx.execute(sql`UPDATE group_connection_requests SET stage = 'to' WHERE id = ${id}`);
         await insertAskNotices(tx, id, 'to');
       } else {
