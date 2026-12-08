@@ -331,6 +331,45 @@ export const CENTER_ONLY: Network = build({
   persons: [{ id: 'C', hop: 0, interfaces: [thought('a1')] }],
 });
 
+// ---- Sprint 7 T7-4（グループを力の計算に入れることの確かめ。sprint-7.md の F-N10・F-N11）----
+
+/**
+ * F-N10: F-N1 に、グループ H（インターフェース {b1・b2・b3}＝塊B と同じ。メンバーは A1・A2。接続なし）を足したもの（G は残す）。
+ * H と塊B の点の似ている度は 1、塊A・C とは 0。「メンバーの重心に置く」作りなら H は塊A の側に来る
+ */
+export const FN10: Network = build({
+  center: 'C',
+  persons: FN1_PERSONS,
+  groups: [
+    { id: 'G', interfaces: SET_A },
+    { id: 'H', interfaces: SET_B },
+  ],
+  edges: FN1_EDGES,
+  memberships: [
+    ['G', 'A1'],
+    ['G', 'A2'],
+    ['H', 'A1'],
+    ['H', 'A2'],
+  ],
+});
+
+/**
+ * F-N11: F-N1 から G を除き、グループ K（インターフェース {a1・a2・a3}＝塊A と同じ。図にいるメンバーは無し（memberships 無し、
+ * memberCount は 2）。groupConnections に K–B1 を1本）を足したもの。K と塊A・C の似ている度は 1、塊B とは 0。
+ * K–B1 の strength は 0、K の degree は 1、B1 の degree は F-N1 の値 + 1。「線の相手に置く」作りなら K は B1 の近く（塊B の側）に来る
+ */
+export const FN11: Network = (() => {
+  const net = build({
+    center: 'C',
+    persons: FN1_PERSONS,
+    groups: [{ id: 'K', interfaces: SET_A }],
+    edges: FN1_EDGES,
+    groupConnections: [['K', 'B1']],
+  });
+  // 図にいないメンバーが2人いるグループ（memberCount は応答の値で、memberships の数と違ってよい。network.md §3）
+  return { ...net, groups: net.groups.map((grp) => ({ ...grp, memberCount: 2 })) } as Network;
+})();
+
 /** S2-3-10・S2-3-18 の固定の応答の一覧（F-N1〜F-N9 と F-N1＋Y） */
 export const FIXED_INPUTS: readonly [string, Network][] = [
   ['F-N1', FN1],
