@@ -181,60 +181,86 @@ function placeInitial(points: LayoutPoint[]): void {
   }
 }
 
-/** 力の計算を決まった回数くり返す（手順 4）。すべての点の変位を出してから、まとめて動かす */
+/**
+ * 力の計算を決まった回数くり返す（手順 4）。すべての点の変位を出してから、まとめて動かす。
+ * 点 i が受ける力は、ほかの点 j を id の順（j の小さい順）に「押し合い → 引き合い」の順で足す。
+ * 組 (i, j) の力は (j, i) の力の符号を変えただけ（差・積・商は符号について対称で、丸めも同じ）なので、組は i < j の
+ * 1回だけ計算し、i には足し、j には引く。外の i も小さい順に回すので、どの点でも足す順は前と同じ j の小さい順のままになり、
+ * 結果は1ビットも変わらない（Sprint 7 T7-2。計算を半分にして、中心を替えた時の作り直しを短くする）
+ */
 function relax(points: LayoutPoint[], w: Float64Array): void {
   const t = GRAPH_TOKENS;
   const count = points.length;
   const rounds = t.netIterations;
   const eps = t.netEpsilon;
   const l2 = t.netLength * t.netLength;
-  const dxs = new Float64Array(count);
-  const dys = new Float64Array(count);
+  // 位置は型付きの配列に写して計算し、最後に点へ戻す（中で点の位置を読むのはこの関数だけ）
+  const xs = new Float64Array(count);
+  const ys = new Float64Array(count);
+  for (let i = 0; i < count; i += 1) {
+    xs[i] = points[i]!.x;
+    ys[i] = points[i]!.y;
+  }
+  const sxs = new Float64Array(count);
+  const sys = new Float64Array(count);
   for (let k = 0; k < rounds; k += 1) {
     // 動ける量の上限は回数だけで決まる（時間・収束の判定を使わない）
     const limit = (t.netStep * (rounds - k)) / rounds;
+    sxs.fill(0);
+    sys.fill(0);
     for (let i = 0; i < count; i += 1) {
-      const a = points[i]!;
-      if (a.isCenter) continue;
-      let sx = 0;
-      let sy = 0;
-      for (let j = 0; j < count; j += 1) {
-        if (j === i) continue;
-        const b = points[j]!;
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
+      const ax = xs[i]!;
+      const ay = ys[i]!;
+      const row = i * count;
+      for (let j = i + 1; j < count; j += 1) {
+        let dx = ax - xs[j]!;
+        let dy = ay - ys[j]!;
         let d2 = dx * dx + dy * dy;
         if (Math.sqrt(d2) < eps) {
-          dx = a.id < b.id ? -eps : eps;
+          dx = points[i]!.id < points[j]!.id ? -eps : eps;
           dy = 0;
           d2 = eps * eps;
         }
-        // 押し合い（大きさ L² ÷ d）と引き合い（大きさ w × d）
-        sx += (dx * l2) / d2;
-        sy += (dy * l2) / d2;
-        const pull = w[i * count + j]!;
+        // 押し合い（大きさ L² ÷ d）と引き合い（大きさ w × d）。j の側は向きが逆なので、足す・引くを入れ替える
+        const rx = (dx * l2) / d2;
+        const ry = (dy * l2) / d2;
+        sxs[i] += rx;
+        sys[i] += ry;
+        sxs[j] -= rx;
+        sys[j] -= ry;
+        const pull = w[row + j]!;
         if (pull !== 0) {
-          sx -= dx * pull;
-          sy -= dy * pull;
+          const px = dx * pull;
+          const py = dy * pull;
+          sxs[i] -= px;
+          sys[i] -= py;
+          sxs[j] += px;
+          sys[j] += py;
         }
       }
+    }
+    for (let i = 0; i < count; i += 1) {
+      if (points[i]!.isCenter) continue;
       // 真ん中へ弱く引く（どことも似ていない・つながっていない点が遠くへ飛ばないように）
-      sx -= a.x * t.netGravity;
-      sy -= a.y * t.netGravity;
+      let sx = sxs[i]! - xs[i]! * t.netGravity;
+      let sy = sys[i]! - ys[i]! * t.netGravity;
       const m = Math.sqrt(sx * sx + sy * sy);
       if (m > limit) {
         sx = (sx * limit) / m;
         sy = (sy * limit) / m;
       }
-      dxs[i] = sx;
-      dys[i] = sy;
+      sxs[i] = sx;
+      sys[i] = sy;
     }
     for (let i = 0; i < count; i += 1) {
-      const p = points[i]!;
-      if (p.isCenter) continue;
-      p.x += dxs[i]!;
-      p.y += dys[i]!;
+      if (points[i]!.isCenter) continue;
+      xs[i] += sxs[i]!;
+      ys[i] += sys[i]!;
     }
+  }
+  for (let i = 0; i < count; i += 1) {
+    points[i]!.x = xs[i]!;
+    points[i]!.y = ys[i]!;
   }
 }
 
