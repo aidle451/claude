@@ -76,7 +76,8 @@ export const GRAPH_TOKENS = {
   // Sprint 4 サイクル2: 名前を先に置く候補（段3）の数（§13.4。ユーザー決定 2026-11-02）
   labelMatchFirst: 5,
   // Sprint 5: 近くに置き場所の無いグループの段2.5（graph-style.md §17.3）・シートに隠れた点をずらす余白（§15.6。画面の px）
-  groupReachWide: 144,
+  // Sprint 7: 段2.5 の探す距離を 144 → 192（R の 2倍）にした。375 幅のデモの承認の後の名前の重なりを避けるため（T7-6。範囲の線引き 5）
+  groupReachWide: 192,
   revealMargin: 48,
   // Sprint 6: ネットワーク表示の配置の数の値（graph-style.md §18.8。配置の関数 network-layout.ts だけが読む）
   netIterations: 300,
