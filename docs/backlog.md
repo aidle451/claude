@@ -170,4 +170,6 @@
 
 > Sprint 6（計画 `docs/sprints/sprint-6.md`、2026-11-16 作成）: S2-3 ネットワーク表示と、触る所の改善候補 T6-1（S6-2 MainScreen の切り出し）・T6-2（Sprint 4 改善候補 3 の BoxIndex）・T6-3（Sprint 4 改善候補 7 の凡例の折り返し）・T6-4（S6-3 トークンの確かめ）を done（2026-11-28 完了。機能レビュー会は意見なし）。S6-1・S6-4・Sprint 4 改善候補 2・B5〜B8 は後へ
 
-> Sprint 7（計画 `docs/sprints/sprint-7.md`、2026-12-06 作成）: 改善候補の片づけ T7-1〜T7-9 を doing（Sprint 6 の C1-2・C2-2・C3-1・C1-1・C2-1、Sprint 5 の S6-4・S6-1、Sprint 4 改善候補 2、Sprint 3 の B5〜B8）。承認の後の点の動き（C1-3）は入れない
+> Sprint 7（計画 `docs/sprints/sprint-7.md`、2026-12-06 作成）: 改善候補の片づけ T7-1〜T7-9 を done（2026-12-09 完了。機能レビュー会は意見なし。T7-2 は3割に届かず一部で閉じた）。Sprint 6 の C1-2・C2-2・C3-1・C1-1・C2-1、Sprint 5 の S6-4・S6-1、Sprint 4 改善候補 2、Sprint 3 の B5〜B8 を片づけた。承認の後の点の動き（Sprint 6 C1-3）は入れていない
+
+> Sprint 8 への申し送り: S8-1（画面の見た目）を扱う（ユーザー決定 2026-12-08）。Sprint 7 の改善候補 C1-1〜C1-8（`docs/sprints/sprint-7.md`。T7-2 の残り・中心のずれ・テストの読み込み・SQL の別名・文字 200% の重なりと隠れ・T7-2 の測り方）と、Sprint 6 の C1-3（承認の後の点の動き）・C1-4（実機の確かめ）は、次の計画で選ぶ
