@@ -78,3 +78,14 @@ export function peerSummaryJson(alias: PeerAlias): SQL {
   const p = sql.identifier(alias);
   return sql`json_build_object('id', ${p}.id::text, 'name', ${p}.name, 'affiliation', ${p}.affiliation, 'subnet', ${p}.subnet)`;
 }
+
+/**
+ * 返事待ちの申請を自分（me）から見た向きで読む列（openapi の PendingRequestToMe・PendingGroupRequestToMe に共通の
+ * id・direction・message・createdAt）。向き（me が申請した人なら outgoing）を作る式を1か所にするため（T7-8-03）、
+ * ピアどうしの申請（詳細・探す）とグループの接続の申請（探す）の読み出しはすべてここを使う。
+ * 申請の表は別名 r で FROM に置くこと（どちらの申請の表も from_peer_id・id・message・created_at を持つ）
+ */
+export function pendingRequestColumns(me: string): SQL {
+  return sql`r.id::text AS id, CASE WHEN r.from_peer_id = ${me} THEN 'outgoing' ELSE 'incoming' END AS direction,
+      r.message, ${isoUtc(sql`r.created_at`)} AS "createdAt"`;
+}

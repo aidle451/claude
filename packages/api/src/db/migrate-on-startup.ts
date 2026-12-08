@@ -1,6 +1,6 @@
 // 起動時のマイグレーション適用（ADR 0004）
 // DB に接続できない間は HTTP の待ち受けを続けたまま再試行し、それ以外の失敗は起動を中止する
-import { errorCode, logError, logInfo } from '../log';
+import { errorCode, logError, logInfo, logMigrationError } from '../log';
 import { isConnectionError } from './connection-error';
 
 /** 接続できない間の再試行の間隔 */
@@ -32,7 +32,7 @@ export function startMigrations(deps: {
         errorCode(err) === AUTH_FAILED
           ? 'データベースの認証に失敗したため起動を中止します'
           : 'マイグレーションに失敗したため起動を中止します';
-      logError(message, err);
+      logMigrationError(message, err);
       deps.exit(1);
     }
   };

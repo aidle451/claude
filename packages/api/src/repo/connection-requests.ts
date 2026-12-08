@@ -3,7 +3,7 @@ import type { ConnectionRequest, PendingRequestToMe } from '@scb/shared';
 import { sql } from 'drizzle-orm';
 import { orderedPair } from '../domain/connection-rules';
 import type { Executor } from './executor';
-import { isoUtc, peerSummaryJson } from './sql-helpers';
+import { isoUtc, peerSummaryJson, pendingRequestColumns } from './sql-helpers';
 
 /** 申請1件を応答の形で読む。無ければ undefined */
 export async function findConnectionRequest(q: Executor, id: string): Promise<ConnectionRequest | undefined> {
@@ -47,8 +47,7 @@ export async function pendingRequestToMe(q: Executor, me: string, other: string)
     return null;
   }
   const res = await q.execute<PendingRequestToMe>(sql`
-    SELECT r.id::text AS id, CASE WHEN r.from_peer_id = ${me} THEN 'outgoing' ELSE 'incoming' END AS direction,
-      r.message, ${isoUtc(sql`r.created_at`)} AS "createdAt"
+    SELECT ${pendingRequestColumns(me)}
     FROM connection_requests r
     WHERE r.status = 'pending'
       AND ((r.from_peer_id = ${me} AND r.to_peer_id = ${other}) OR (r.from_peer_id = ${other} AND r.to_peer_id = ${me}))`);
