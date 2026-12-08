@@ -62,7 +62,7 @@
  *       （状態の文は帯の流れで「図の見方」・切り替えの行の下に回る。graph.md §11.2・mobile.md §4.2）
  *       Sprint 7 サイクル1 デザインで、--graph-group-reach-wide を 144px → 192px にした（T7-6。sprint-7.md 範囲の線引き 5、
  *       ユーザー決定 2026-12-08。根拠は docs/sprints/reports/sprint-7-C1-dev-calc.md。graph-style.md §17.3・§17.7）。
- *       照合の写し（GRAPH_TOKENS.groupReachWide）と照合テストの期待は developer・tester が合わせる（それまで照合テストは落ちる）
+ *       照合の写し（GRAPH_TOKENS.groupReachWide）と照合テストの期待も 192（T7-6-06 の (1)(2)。developer・tester が合わせる）
  *
  * - グラフ（Cytoscape.js）に渡す値の正はこのファイル。TS の定数（GRAPH_TOKENS）はその写しで、
  *   照合テストで一致を確かめる（docs/design/ui/graph-style.md §8）。照合の対象の変数は
@@ -401,6 +401,7 @@
   --graph-group-reach-wide: 192px;    /* 段2.5: 選んだ時の名前が中心・1次に重ならない所を、目標からこの距離まで探す（グラフの座標。
                                          縮尺をかけない。--graph-group-reach 96 の 2倍）。R 以内（段1・段2）が先で、無い時だけ使う。
                                          Sprint 5 は 1.5倍の 144。Sprint 7 で 192 に上げた（T7-6。範囲の線引き 5。点線は最大 192 まで。
+                                         点線の長さ＝四角の目標からの距離で、上限が掛かるのは段1〜段3（段2.5 を含む）。段4〜段6 は除く。
                                          計算で 144 を超える点線は 11本・153〜187。graph-style.md §17.3・§17.7） */
   /* Sprint 5 で追加: 詳細シートに隠れた点を見える所へずらす（graph-style.md §15.6）。照合テストの対象（GRAPH_TOKENS.revealMargin） */
   --graph-reveal-margin: 48px;        /* 選んだ点と中心を、見えている所（キャンバスのうちシートに隠れていない所）の端からこれだけ内側に
