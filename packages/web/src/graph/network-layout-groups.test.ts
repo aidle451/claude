@@ -111,6 +111,24 @@ describe('グループはインターフェースの似ている度で置かれ�
   });
 });
 
+// テスト設計レビューの提案1（受入条件に無い確かめ。architect の確認待ち。要らないと決まれば消す）:
+// 「ピアの位置をグループ抜きで先に決め、後からグループだけを置く」作りでは、グループの力がピアに戻らず、T7-4-01〜05 はすべて通ってしまう。
+// Sprint 6 の範囲の線引き 5「ピアと同じ配置の計算に入れる」の確かめとして、H を足すとメンバー A1・A2 の位置も動くことを見る
+// （今の作りの実測: 塊B の重心までの距離 A1 376.6 → 358.5・A2 384.3 → 359.0）
+describe('グループの力はピアにも働く（範囲の線引き 5 の確かめ。T7-4 に足した確かめ）', () => {
+  it('T7-4: F-N10（F-N1 に H を足した）では、H のメンバー A1・A2 の位置が F-N1 と違い、どちらも F-N1 より塊B の4点の重心に近い（後からグループだけを置く作りで落ちる）', () => {
+    const before = positions(FN1);
+    const after = positions(FN10);
+    const toB = (p: Positions, id: string) => dist(p.get(id)!, centroid(CLUSTER_B.map((x) => p.get(x)!)));
+    for (const id of ['A1', 'A2']) {
+      const text = `${id}→B F-N1 ${toB(before, id).toFixed(1)}・F-N10 ${toB(after, id).toFixed(1)}`;
+      console.info(`T7-4 追加 ${text}`);
+      expect(after.get(id), `${id} の位置が H を足しても変わらない`).not.toEqual(before.get(id));
+      expect(toB(after, id), text).toBeLessThan(toB(before, id));
+    }
+  });
+});
+
 describe('F-N10・F-N11 も同じ位置・並びによらない・有限と間隔（T7-4-04。S2-3-03・S2-3-04・S2-3-10 の入力に足す）', () => {
   const tolerance = (): number => {
     const v = (layout as unknown as { NET_GAP_TOLERANCE?: number }).NET_GAP_TOLERANCE;

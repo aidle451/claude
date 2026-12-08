@@ -190,7 +190,11 @@ async function measure(page: Page, s: Shot): Promise<void> {
     );
   }
   check(center.label !== null, '中心の名前が出ていない');
-  // T7-5-03: 空の文・図の見方・切り替えの箱どうしが重ならない
+  // T7-5-03: 空の文・図の見方・切り替えの箱どうしが重ならない。スマホでは2つの箱が取れない時に黙って飛ばさない（テスト設計レビューの提案6）
+  if (s.mobile) {
+    check(sw !== null, '切り替え（図の表示）の箱が取れない（見えていない）');
+    check(legend !== null, '「図の見方」の箱が取れない（見えていない）');
+  }
   if (sw) check(!overlapRect(text, sw), '空の文が切り替えに重なる');
   if (legend) check(!overlapRect(text, legend), '空の文が「図の見方」に重なる');
   if (legend && sw) check(!overlapRect(legend, sw), '「図の見方」と切り替えが重なる');

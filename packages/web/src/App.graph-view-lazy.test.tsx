@@ -271,6 +271,65 @@ describe('切り替えた後の同心円の値は、同心円で作った図と�
     expect(differences(snapshot(), concentric).length, '552×440 で作り直した値が 552×450 と同じ').toBeGreaterThan(0);
   });
 
+  // テスト設計レビューの要修正1: 比べる相手を「前に同心円で作った図（同じ自分の応答・552×450）」以外にも広げる。
+  // 比べる相手の値は別の描画（cleanup して描き直す）で取り、切り替えの側の描画には、その値を作った応答・大きさの同心円の図が一度も無いようにする
+  // （前に同心円で作った図の応答・縮尺を使い回す作りを落とす）
+  it('T7-1: ネットワーク表示で佐藤を中心にした図を同心円に切り替えると、同心円のまま佐藤を中心にして作った図と完全に同じ（自分が中心の図の値ではない）（T7-1-06）', async () => {
+    install();
+    // 比べる相手: 同心円のまま佐藤を中心にした図（別の描画）
+    await openWithGraph();
+    const selfConcentric = snapshot();
+    await centerOn('sato');
+    await waitFor(() =>
+      expect(personNodes(latestCy()).length).toBe(NET_VIEW_SATO.nodes.length + NET_VIEW_SATO.groups.length),
+    );
+    await waitFor(() => expect(ringGuideCount()).toBe(3));
+    await settle(30);
+    const satoConcentric = snapshot();
+    expect(
+      differences(satoConcentric, selfConcentric).length,
+      '前提: 佐藤が中心の値は自分が中心の値と違う',
+    ).toBeGreaterThan(0);
+    cleanup();
+    resetCreated();
+
+    // 切り替える側: 同心円で作った図は自分が中心の最初の図だけ。佐藤が中心の図はネットワーク表示で作る
+    await openWithGraph();
+    chooseView('ネットワーク');
+    await waitForNetworkLayout(NET_VIEW, W, H);
+    await centerOn('sato');
+    await waitForNetworkLayout(NET_VIEW_SATO, W, H);
+    await settle(10);
+    chooseView('同心円');
+    await waitFor(() => expect(ringGuideCount()).toBe(3));
+    expect(differences(snapshot(), satoConcentric)).toEqual([]);
+  });
+
+  it('T7-1: ネットワーク表示で大きな大きさの変化（552×450 → 398×370）で作り直した後に同心円に切り替えると、398×370 で同心円のまま作った図と完全に同じ（552×450 の縮尺の値ではない）（T7-1-06）', async () => {
+    install();
+    // 比べる相手: 398×370 で同心円のまま作った図（別の描画）
+    size = { width: 398, height: 370 };
+    await openWithGraph();
+    await waitFor(() => expect(ringGuideCount()).toBe(3));
+    const small = snapshot();
+    cleanup();
+    resetCreated();
+
+    // 切り替える側: 552×450 の同心円で作り、ネットワーク表示にしてから 398×370 に変えて作り直す
+    size = { width: W, height: H };
+    await openWithGraph();
+    const wide = snapshot();
+    expect(differences(small, wide).length, '前提: 398×370 の値は 552×450 の値と違う').toBeGreaterThan(0);
+    chooseView('ネットワーク');
+    await waitForNetworkLayout(NET_VIEW, W, H);
+    resizeCanvas(398, 370);
+    await waitForNetworkLayout(NET_VIEW, 398, 370);
+    await settle(10);
+    chooseView('同心円');
+    await waitFor(() => expect(ringGuideCount()).toBe(3));
+    expect(differences(snapshot(), small)).toEqual([]);
+  });
+
   it('T7-1: 同心円で作った図でも、作り直さなかった小さな大きさの変化の後にネットワークから同心円へ戻すと、図を作った時の値のまま（今の作りと同じ。T7-1-06）', async () => {
     install();
     await openWithGraph();

@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERR, deferred, json, stubMatchMedia } from './test/fake-api';
-import { ID, NAME, NETWORK_SELF_EMPTY, PATH, installLoggedIn } from './test/fixtures';
+import { ID, NAME, NETWORK_SELF, NETWORK_SELF_EMPTY, PATH, installLoggedIn } from './test/fixtures';
 import { latestCy, personNodes, resetCreated } from './test/cy-registry';
 import { allCssRules, cssValueOf } from './test/css-rules';
 import { detailPane, findDetailName, graphPane, openMain, text, waitForCenter, waitForScreen } from './test/screen';
@@ -200,6 +200,52 @@ describe('スマホでつながりが無い時は、まとめの代わりに空�
     await waitFor(() => expect(graphPane().querySelector('.button-retry')).not.toBeNull());
     expect(summaryRow()).toBeNull();
     expect(visibleEmpty()).toBeNull();
+  });
+
+  // テスト設計レビューの要修正3: 空の図から中心を替えた時の、読み込み中・エラーへの移り変わり（前の図の空の形を引きずらない）
+  /** つながりのある自分の図 → 佐藤（つながりの無い図）を中心にして、空の形になるまで進める */
+  async function openSatoEmpty() {
+    const api = installLoggedIn();
+    api.on(PATH.network('sato'), json(200, NETWORK_SATO_EMPTY));
+    await openMain();
+    await waitFor(() => expect(summaryPairs()).toEqual(expect.arrayContaining([['合計', '4人']])));
+    await tapNode(ID.sato);
+    await findDetailName('sato');
+    fireEvent.click(await within(detailPane()).findByRole('button', { name: 'この人のつながりを見る' }));
+    await waitForCenter('sato');
+    await waitFor(() => expect(visibleEmpty()).not.toBeNull());
+    expectEmptyForm(SATO_EMPTY_TEXT);
+    return api;
+  }
+
+  it('T7-5: 空の図（佐藤が中心）から「自分を中心に戻す」で取り直す間は、今どおり「人数を読み込み中…」で、data-empty も見える空の文も無く、前の中心の空の文を見せない。応答が来たらまとめの形になる（T7-5-07）', async () => {
+    const api = await openSatoEmpty();
+    const gate = deferred();
+    api.on(PATH.network('self'), () => gate.promise);
+    fireEvent.click(within(graphPane()).getByRole('button', { name: '自分を中心に戻す' }));
+    await waitForCenter('self');
+    await waitFor(() => expect(text(summaryRow())).toContain('人数を読み込み中…'));
+    expect(summaryRow()!.hasAttribute('data-empty'), '読み込み中に data-empty が残っている').toBe(false);
+    expect(visibleEmpty(), '読み込み中に見える空の文が残っている').toBeNull();
+    expect(text(summaryRow())).not.toContain(SATO_EMPTY_TEXT);
+    expect(summaryRow()!.querySelector('.graph-summary__title')!.classList.contains('visually-hidden')).toBe(false);
+    await act(async () => {
+      gate.resolve(json(200, NETWORK_SELF));
+    });
+    await waitFor(() => expect(summaryPairs()).toEqual(expect.arrayContaining([['合計', '4人']])));
+    expectSummaryForm();
+    expect(messageEmpty()).toBeNull();
+  });
+
+  it('T7-5: 空の図（佐藤が中心）から「自分を中心に戻す」の取り直しがエラーになった時は、今どおりまとめの行を出さず、見える空の文も残さない（T7-5-07）', async () => {
+    const api = await openSatoEmpty();
+    api.on(PATH.network('self'), ERR.internal());
+    fireEvent.click(within(graphPane()).getByRole('button', { name: '自分を中心に戻す' }));
+    await waitForCenter('self');
+    await waitFor(() => expect(graphPane().querySelector('.button-retry')).not.toBeNull());
+    expect(summaryRow()).toBeNull();
+    expect(visibleEmpty()).toBeNull();
+    expect(text(graphPane())).not.toContain(SATO_EMPTY_TEXT);
   });
 });
 

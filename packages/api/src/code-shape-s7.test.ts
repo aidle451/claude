@@ -54,14 +54,45 @@ describe('MAX_HOP の置き場所（T7-8-02）', () => {
     }
   });
 
-  it('T7-8: services/ のファイルは、ほかの services/ のファイルから読み込まない（定数を services どうしで読まない）（T7-8-02）', () => {
-    const offenders = sources()
-      .filter((s) => s.path.startsWith('services/'))
-      .filter((s) => /from\s*'\.\/[^']+'/.test(s.code))
-      .map((s) => s.path);
+  // テスト設計レビューの提案3: 受入条件は「定数を読まない」なので、大文字の名前（定数）と、中身の見えない名前空間の読み込みだけを落とす
+  // （関数を services どうしで共有する読み込みは落とさない）
+  it('T7-8: services/ のファイルは、ほかの services/ のファイルから定数（大文字の名前）を読まない。名前空間（import * as）でも読まない（T7-8-02）', () => {
+    const offenders: string[] = [];
+    for (const s of sources().filter((x) => x.path.startsWith('services/'))) {
+      for (const m of s.code.matchAll(/import\s+(?:type\s+)?([^;]*?)\s+from\s*'\.\/([^']+)'/g)) {
+        const clause = m[1]!;
+        if (/\*\s+as\s+\w+/.test(clause)) offenders.push(`${s.path} ← ./${m[2]}（名前空間）`);
+        const named = /\{([^}]*)\}/.exec(clause)?.[1] ?? '';
+        for (const part of named.split(',')) {
+          const name = part
+            .trim()
+            .replace(/^type\s+/, '')
+            .split(/\s+as\s+/)[0]!
+            .trim();
+          if (/^[A-Z][A-Z0-9_]*$/.test(name)) offenders.push(`${s.path} ← ./${m[2]} の ${name}`);
+        }
+      }
+    }
     expect(offenders).toEqual([]);
   });
 });
+
+// テスト設計レビューの提案2: 数える物を「'outgoing' の文字」から「申請した人の列で向きを分ける CASE の式」に替えた
+// （'outgoing' を定数に置き替えるだけで素通りしないように）。あわせて、ピアどうしの申請（connection_requests）を読む関数の中には、
+// 部品の呼び出しのほかに向きの式が無いことを、repo の関数ごとに確かめる
+/**
+ * 申請した人の列（from_peer_id）で向きを分ける CASE の式。THEN の後が列（r.to_peer_id など。相手の id を選ぶ式）のものは向きの式でないので数えない。
+ * THEN の後が文字（'outgoing'）でも、定数の埋め込み（${OUTGOING}）でも数える
+ */
+const DIRECTION_CASE =
+  /CASE\s+(?:WHEN\s+[\w."]*from_peer_id"?\s*=\s*\$\{[^}]*\}|[\w."]*from_peer_id"?\s+WHEN\s+\$\{[^}]*\})\s+THEN\s+(?![\w"]+\.[\w"]+|[\w"]*peer_id)/gi;
+/** direction の列の名前を付ける所 */
+const DIRECTION_ALIAS = /\bAS\s+"?direction"?(?![\w"])/gi;
+
+/** ファイルを最上位の関数・定数ごとに分ける（次の function・const の前まで） */
+function chunksOf(code: string): string[] {
+  return code.split(/\n(?=(?:export\s+)?(?:async\s+)?function\s|(?:export\s+)?const\s)/);
+}
 
 describe('ピアどうしの返事待ちの申請の SQL の部品（T7-8-03）', () => {
   it('T7-8: pendingRequestToMe（詳細）と pendingPeerRequestsOf（探す）は、向き（direction）の式を自分で書かず、共通の部品を使う（T7-8-03）', () => {
@@ -71,15 +102,27 @@ describe('ピアどうしの返事待ちの申請の SQL の部品（T7-8-03）'
       ['pendingRequestToMe', detail],
       ['pendingPeerRequestsOf', search],
     ] as const) {
-      expect(body.includes("'outgoing'"), `${name} に direction の式が残っている`).toBe(false);
-      expect(body.includes("'incoming'"), `${name} に direction の式が残っている`).toBe(false);
+      expect(body.match(DIRECTION_CASE) ?? [], `${name} に向きの CASE の式が残っている`).toEqual([]);
+      expect(body.match(DIRECTION_ALIAS) ?? [], `${name} が direction の列を自分で作っている`).toEqual([]);
+      expect(body.includes("'outgoing'") || body.includes("'incoming'"), `${name} に向きの文字が残っている`).toBe(
+        false,
+      );
     }
   });
 
-  it("T7-8: repo の中の 'outgoing' の式は、ピアどうしの申請の部品の1か所と、グループの接続の申請（まとめるかは developer が決める）の高々1か所（T7-8-03）", () => {
-    const hits = sources()
-      .filter((s) => s.path.startsWith('repo/'))
-      .flatMap((s) => (s.code.match(/'outgoing'/g) ?? []).map(() => s.path));
+  it('T7-8: ピアどうしの申請（connection_requests）を読む repo の関数・定数のどれにも、向きの CASE の式が無い（部品の中にだけある）（T7-8-03）', () => {
+    const offenders: string[] = [];
+    for (const s of sources().filter((x) => x.path.startsWith('repo/'))) {
+      for (const chunk of chunksOf(s.code)) {
+        if (!/(?<!group_)\bconnection_requests\b/.test(chunk)) continue;
+        if ((chunk.match(DIRECTION_CASE) ?? []).length > 0) offenders.push(`${s.path}: ${chunk.slice(0, 60).trim()}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('T7-8: src の中の向きの CASE の式は、ピアどうしの申請の部品の1か所と、グループの接続の申請（まとめるかは developer が決める）の高々1か所（T7-8-03）', () => {
+    const hits = sources().flatMap((s) => (s.code.match(DIRECTION_CASE) ?? []).map(() => s.path));
     expect(hits.length, hits.join('・')).toBeGreaterThanOrEqual(1);
     expect(hits.length, hits.join('・')).toBeLessThanOrEqual(2);
   });

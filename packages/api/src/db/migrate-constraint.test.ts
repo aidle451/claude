@@ -3,8 +3,8 @@
 // T7-9-08（単体の (1)〜(3) と、本物の DB（scb_test）で一意のインデックスの作成の失敗に制約名が付くこと）・T7-9-10（単体の (4)）。
 // 関数の形（このテストで決めた）: log.ts に errorConstraint(err) → string | undefined を足す（errorCode と同じたどり方で code を見つけた例外の
 // constraint が識別子の形なら返す）。起動を中止するログ（startMigrations）は外から見える出力で確かめる。
-// db:migrate の失敗のログ（migrate-cli.ts）は、モジュールを読むと main が走る作りのため、ここでは確かめない（コードレビューで、
-// startMigrations と同じ組み立てを使っていることを見る）
+// db:migrate の失敗のログ（migrate-cli.ts）は、モジュールを読むと main が走る作りのため、環境・接続・適用を差し替えて読み込み、
+// 標準エラーの出力で確かめる（テスト設計レビューの提案5 で足した）
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as log from '../log';
@@ -135,6 +135,56 @@ describe('ログの形（T7-9-06・T7-9-07）', () => {
   it('T7-9: logError（業務の 500 などのほかのログ）は制約名があっても今の形「…（code: 23505）」のまま（T7-9-07）', () => {
     log.logError('予期しないエラーが発生しました', wrapped(uniqueViolation('peer_groups_name_key_uq')));
     expect(output()).toBe('予期しないエラーが発生しました（code: 23505）');
+  });
+});
+
+// テスト設計レビューの提案5: db:migrate の失敗のログ（migrate-cli.ts）も、外から見える出力で確かめる。
+// migrate-cli.ts は読むと main が走るので、環境・接続・適用の3つを差し替えてから読み込み、標準エラーと process.exit を見る
+describe('db:migrate の失敗のログ（migrate-cli.ts。T7-9-06）', () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+  });
+  afterEach(() => {
+    vi.doUnmock('../env');
+    vi.doUnmock('./client');
+    vi.doUnmock('./migrate');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  async function cliFailsWith(err: unknown): Promise<string> {
+    vi.resetModules();
+    vi.doMock('../env', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../env')>()),
+      loadEnv: () => ({ DATABASE_URL: 'postgres://db/scb' }),
+    }));
+    vi.doMock('./client', () => ({ createDb: () => ({ pool: { end: async () => {} } }) }));
+    vi.doMock('./migrate', () => ({ runMigrations: () => Promise.reject(err) }));
+    await import('./migrate-cli');
+    await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(1));
+    return errorSpy.mock.calls.map((args: unknown[]) => args.map(String).join(' ')).join('\n');
+  }
+
+  it('T7-9: db:migrate の失敗のログにも制約名を出す「マイグレーションの適用に失敗しました（code: 23505、制約: peer_groups_name_key_uq）」の1行で、例外の文言は出さない（T7-9-06）', async () => {
+    const out = await cliFailsWith(
+      wrapped(uniqueViolation('peer_groups_name_key_uq', 'could not create unique index postgres://scb@db:5432/scb')),
+    );
+    expect(out).toBe('マイグレーションの適用に失敗しました（code: 23505、制約: peer_groups_name_key_uq）');
+  });
+
+  it('T7-9: db:migrate の失敗のログは、制約名が無い時・形が外れた時は今と同じ「…（code: 23505）」（T7-9-06・T7-9-07）', async () => {
+    expect(await cliFailsWith(wrapped(Object.assign(new Error('x'), { code: '23505' })))).toBe(
+      'マイグレーションの適用に失敗しました（code: 23505）',
+    );
+    errorSpy.mockClear();
+    exitSpy.mockClear();
+    expect(await cliFailsWith(wrapped(uniqueViolation('bad name"; --')))).toBe(
+      'マイグレーションの適用に失敗しました（code: 23505）',
+    );
   });
 });
 
