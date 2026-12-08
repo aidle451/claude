@@ -3,7 +3,7 @@
 // グループのノードは hop を持たない（輪の位置・concentric の値・輪の楕円の計算の対象にしない。PG-6-20）
 import type { NetworkGroup, NetworkGroupConnection, NetworkGroupGroupConnection, NetworkMembership } from '@scb/shared';
 import { type GraphElements, frontZ } from './elements';
-import { groupPositions } from './group-layout';
+import { type GroupPlacement, groupPositions } from './group-layout';
 import type { GraphScale } from './scale';
 import { edgeWidth, groupSize } from './size';
 
@@ -69,25 +69,26 @@ export function membershipEdgeId(group: string, peer: string): string {
   return `m__${group}__${peer}`;
 }
 
+type GroupNetwork = {
+  groups: readonly Pick<NetworkGroup, 'id' | 'name' | 'memberCount' | 'degree'>[];
+  memberships: readonly NetworkMembership[];
+  /** Sprint 2 の形（接続の配列が無い）でも使えるよう省略できる */
+  groupConnections?: readonly NetworkGroupConnection[];
+  groupGroupConnections?: readonly NetworkGroupGroupConnection[];
+};
+
+/** 同心円のグループの要素（置き場所は groupPositions。graph-style.md §14・§17） */
 export function toGroupElements(
-  network: {
-    groups: readonly Pick<NetworkGroup, 'id' | 'name' | 'memberCount' | 'degree'>[];
-    memberships: readonly NetworkMembership[];
-    /** Sprint 2 の形（接続の配列が無い）でも使えるよう省略できる */
-    groupConnections?: readonly NetworkGroupConnection[];
-    groupGroupConnections?: readonly NetworkGroupGroupConnection[];
-  },
+  network: GroupNetwork,
   persons: GraphElements['nodes'],
   scale: GraphScale,
   canvas: { width: number; height: number },
 ): GroupElements {
   if (network.groups.length === 0) return { nodes: [], edges: [] };
-  const connections = network.groupConnections ?? [];
-  const groupGroup = network.groupGroupConnections ?? [];
   const positions = groupPositions(
     network.groups,
     // 目標はメンバーと接続しているピアの位置の平均（graph-style.md §10.3。グループどうしの接続は入れない）
-    [...network.memberships, ...connections],
+    [...network.memberships, ...(network.groupConnections ?? [])],
     persons.map((p) => ({
       id: p.data.id,
       hop: p.data.hop,
@@ -105,6 +106,22 @@ export function toGroupElements(
       centerId: persons.find((p) => p.data.isCenter)?.data.id ?? '',
     },
   );
+  return groupElementsAt(network, scale, positions);
+}
+
+/**
+ * 置き場所を渡してグループの要素を作る。ネットワーク表示で図を作る時は groupPositions を呼ばずに空の置き場所を渡し、
+ * 位置・z・labelRoom は呼ぶ側がネットワークの値で上書きする（graph-style.md §18.5 の (b)。Sprint 7 T7-1-05）。
+ * 置き場所の無いグループは (0, 0)・labelRoom false にする
+ */
+export function groupElementsAt(
+  network: GroupNetwork,
+  scale: GraphScale,
+  positions: ReadonlyMap<string, GroupPlacement>,
+): GroupElements {
+  if (network.groups.length === 0) return { nodes: [], edges: [] };
+  const connections = network.groupConnections ?? [];
+  const groupGroup = network.groupGroupConnections ?? [];
   const nodes = network.groups.map((g) => {
     const placed = positions.get(g.id) ?? { x: 0, y: 0, labelRoom: false };
     const position = { x: placed.x, y: placed.y };
