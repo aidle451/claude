@@ -34,8 +34,12 @@ export function errorCode(err: unknown): string | undefined {
  * 識別子の形でない値は出さない（T7-9-07）
  */
 export function errorConstraint(err: unknown): string | undefined {
-  const constraint = codedError(err)?.constraint;
-  return typeof constraint === 'string' && CONSTRAINT_SHAPE.test(constraint) ? constraint : undefined;
+  return safeConstraint(codedError(err)?.constraint);
+}
+
+/** 制約名として出してよい形（文字列で識別子の形）の時だけその値を返す。形の確かめだけを持つ */
+function safeConstraint(value: unknown): string | undefined {
+  return typeof value === 'string' && CONSTRAINT_SHAPE.test(value) ? value : undefined;
 }
 
 /** 日本語の説明と code（あれば）を標準エラーに出す */
@@ -49,13 +53,16 @@ export function logError(message: string, err?: unknown): void {
  * 業務 API の 500 などのほかのログは logError のまま変えない
  */
 export function logMigrationError(message: string, err: unknown): void {
-  const code = errorCode(err);
-  const constraint = errorConstraint(err);
-  if (!code) {
+  // 原因の鎖は1回だけたどり、code と制約名を同じ例外から取る（T7-9-06。2回たどって同じ結果になることに頼らない）
+  const found = codedError(err);
+  if (!found) {
     console.error(message);
-  } else {
-    console.error(constraint ? `${message}（code: ${code}、制約: ${constraint}）` : `${message}（code: ${code}）`);
+    return;
   }
+  const constraint = safeConstraint(found.constraint);
+  console.error(
+    constraint ? `${message}（code: ${found.code}、制約: ${constraint}）` : `${message}（code: ${found.code}）`,
+  );
 }
 
 /** 日本語の説明を標準出力に出す */

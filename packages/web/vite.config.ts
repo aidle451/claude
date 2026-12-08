@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 // 中継の名前解決（api が無い時にすぐ失敗にする。T3-3。テストできるよう src に置いた）。
 // 拡張子まで書く: Vite が将来の既定にする設定の読み込み方（configLoader: 'native'。Node が設定のファイルをそのまま読む）は
 // 拡張子の無い相対の読み込みを解決できず、今の Vite が起動のたびに警告を出すため（Sprint 3 総合レビュー B7・T7-9-04）。
-// 型チェックで .ts の拡張子を許す設定は tsconfig.base.json の allowImportingTsExtensions（noEmit なので出力には関わらない）
+// 型チェックで .ts の拡張子を許す設定は packages/web/tsconfig.json の allowImportingTsExtensions（web だけに効かせる。noEmit なので出力には関わらない）
 import { lookupWithoutThreadPool } from './src/dev-proxy/lookup.ts';
 
 // 開発サーバーの設定。テストの設定は vitest.config.ts に分けている
